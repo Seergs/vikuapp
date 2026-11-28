@@ -5,33 +5,48 @@ import VikunjaCore
 /// Explicit @concurrent token closure types match Core's protocol across the
 /// app target's NonisolatedNonsendingByDefault compilation setting.
 nonisolated struct UITestClientFactory: InstanceClientFactoryProtocol {
-    private struct Instance: Sendable {
+    struct Instance: Sendable {
+        let url: URL
         let tasks: UITestTaskRepository
         let projects: UITestProjectRepository
         let auxiliary = UITestAuxiliaryRepository()
         let capabilities: UITestCapabilityProvider
     }
 
+    private let instanceURLs: [URL]
     private let instances: [URL: Instance]
     private let unsupportedAuth = UITestAuxiliaryRepository()
 
-    init(directory: URL, scenario: UITestScenario, resetsState: Bool) throws {
+    init(
+        directory: URL, scenario: UITestScenario, resetsState: Bool, conditions: UITestServerConditions,
+    ) throws {
         let capabilities = UITestCapabilityProvider(
             version: scenario.version, supportsAPIV2: scenario != .capabilityLimited,
         )
+        self.instanceURLs = scenario.instances.map(\.baseURL)
         self.instances = try Dictionary(uniqueKeysWithValues: scenario.instances.enumerated().map { index, account in
             let path = directory.appendingPathComponent("instance-\(index)", isDirectory: true)
             if resetsState {
                 try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
             }
             return try (account.baseURL, Instance(
+                url: account.baseURL,
                 tasks: UITestTaskRepository(
                     directory: path, seed: resetsState ? scenario : nil, secondInstance: index == 1,
+                    conditions: conditions, baseURL: account.baseURL,
                 ),
-                projects: UITestProjectRepository(directory: path, seed: resetsState, secondInstance: index == 1),
+                projects: UITestProjectRepository(
+                    directory: path, seed: resetsState, secondInstance: index == 1,
+                    conditions: conditions, baseURL: account.baseURL,
+                ),
                 capabilities: capabilities,
             ))
         })
+    }
+
+    func instance(at index: Int) -> Instance? {
+        guard instanceURLs.indices.contains(index) else { return nil }
+        return instances[instanceURLs[index]]
     }
 
     private func instance(for url: URL) -> Instance {

@@ -1,5 +1,4 @@
 import Foundation
-import VikunjaPersistence
 import VikuWidgetKit
 
 extension AppContainer {
@@ -19,6 +18,8 @@ extension AppContainer {
     }
 
     #if DEBUG
+    private static var uiTestControlListener: UITestControlListener?
+
     private static func makeUITestContainer(process: ProcessInfo) throws -> AppContainer {
         let launch = try UITestLaunchConfiguration(environment: process.environment)
         try launch.prepareDirectory()
@@ -28,17 +29,27 @@ extension AppContainer {
         if launch.mode == .fresh {
             defaults.removePersistentDomain(forName: launch.suite)
         }
+        let conditions = UITestServerConditions(
+            isReachable: !process.arguments.contains("-UITestOffline"),
+            delaysInitialUpdate: process.arguments.contains("-UITestSlowReachability"),
+        )
+        let factory = try UITestClientFactory(
+            directory: launch.directory, scenario: launch.scenario, resetsState: launch.mode != .resume,
+            conditions: conditions,
+        )
+        if let port = process.environment["VIKU_UI_TEST_CONTROL_PORT"] {
+            let listener = try UITestControlListener(
+                port: port, runID: launch.id, conditions: conditions, factory: factory,
+            )
+            uiTestControlListener = listener
+            listener.start()
+        }
         return try AppContainer(
             accountStore: UITestAccountStore(directory: launch.directory, seed: launch.seed),
-            clientFactory: UITestClientFactory(
-                directory: launch.directory, scenario: launch.scenario, resetsState: launch.mode != .resume,
-            ),
+            clientFactory: factory,
             localStoreDirectory: launch.localStoreDirectory,
             defaults: defaults,
-            reachabilityMonitor: UITestReachability(
-                isReachable: !process.arguments.contains("-UITestOffline"),
-                delaysInitialUpdate: process.arguments.contains("-UITestSlowReachability"),
-            ),
+            reachabilityMonitor: conditions,
             isUITesting: true,
             appIconBadgePreference: AppIconBadgePreference(suiteName: launch.suite),
         )
@@ -60,6 +71,7 @@ private struct UITestLaunchConfiguration {
         case resume
     }
 
+    let id: UUID
     let directory: URL
     let suite: String
     let mode: Mode
@@ -79,6 +91,7 @@ private struct UITestLaunchConfiguration {
               let id = UUID(uuidString: environment["VIKU_UI_TEST_RUN_ID"] ?? UUID().uuidString)
         else { throw ConfigurationError.invalidEnvironment }
 
+        self.id = id
         self.mode = mode
         self.scenario = scenario
         self.suite = "dev.sergiosuarez.viku.uitesting.\(id.uuidString)"
@@ -107,27 +120,4 @@ private struct UITestLaunchConfiguration {
     }
 }
 
-/// Reachability describes the in-process fake server, not the simulator's Wi-Fi.
-nonisolated struct UITestReachability: ReachabilityMonitoring {
-    let isReachable: Bool
-    let delaysInitialUpdate: Bool
-
-    func reachabilityRegained() async -> AsyncStream<Void> {
-        AsyncStream { $0.finish() }
-    }
-
-    func reachabilityUpdates() async -> AsyncStream<Bool> {
-        if delaysInitialUpdate {
-            do {
-                try await Task.sleep(for: .seconds(6))
-            } catch {
-                return AsyncStream { $0.finish() }
-            }
-        }
-        return AsyncStream { continuation in
-            continuation.yield(isReachable)
-            continuation.finish()
-        }
-    }
-}
 #endif
