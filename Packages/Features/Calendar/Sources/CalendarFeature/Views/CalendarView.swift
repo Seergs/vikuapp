@@ -9,14 +9,37 @@ import VikuUI
 /// with the tapped day's tasks listed below. Tasks with no due date never
 /// appear here — only inside their own project (same rule as Today).
 struct CalendarView: View {
+    let viewModel: CalendarViewModel
+    @Environment(\.vikuReferenceDate) private var referenceDate
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        CalendarContent(viewModel: viewModel, calendar: calendar, referenceDate: referenceDate)
+            .id(calendar)
+    }
+}
+
+private struct CalendarContent: View {
     @Bindable var viewModel: CalendarViewModel
     @Environment(AppRouter.self) private var router
     @Environment(\.vikuPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let calendar = Calendar.current
-    @State private var selection = CalendarSelection()
+    private let calendar: Calendar
+    private let referenceDate: Date?
+    @State private var selection: CalendarSelection
     @State private var todayTapped = false
+
+    init(viewModel: CalendarViewModel, calendar: Calendar, referenceDate: Date?) {
+        self.viewModel = viewModel
+        self.calendar = calendar
+        self.referenceDate = referenceDate
+        self._selection = State(initialValue: CalendarSelection(now: referenceDate ?? Date(), calendar: calendar))
+    }
+
+    private var now: Date {
+        referenceDate ?? Date()
+    }
 
     var body: some View {
         content
@@ -44,13 +67,13 @@ struct CalendarView: View {
     }
 
     private var todayButton: some View {
-        let isVisible = selection.showsJumpToToday()
+        let isVisible = selection.showsJumpToToday(now: now)
 
         // Keep the toolbar host stable so UIKit doesn't replace the item
         // before SwiftUI can finish fading its content out.
         return Button {
             todayTapped.toggle()
-            selection.jumpToToday()
+            selection.jumpToToday(now: now)
         } label: {
             if #available(iOS 26, macOS 26, *) {
                 todayButtonLabel
@@ -67,6 +90,7 @@ struct CalendarView: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isVisible)
         .allowsHitTesting(isVisible)
         .accessibilityHidden(!isVisible)
+        .accessibilityIdentifier("calendar.jumpToToday")
     }
 
     private var todayButtonLabel: some View {
@@ -106,7 +130,7 @@ struct CalendarView: View {
     }
 
     private var month: CalendarMonth {
-        CalendarMonth(containing: selection.monthAnchor, tasks: viewModel.tasks, calendar: calendar)
+        CalendarMonth(containing: selection.monthAnchor, tasks: viewModel.tasks, now: now, calendar: calendar)
     }
 
     private var selectedTasks: [VikunjaTask] {
@@ -120,6 +144,7 @@ struct CalendarView: View {
                 MonthGrid(
                     month: month,
                     selectedDay: selection.selectedDay,
+                    calendar: calendar,
                     projectsByID: viewModel.projectsByID,
                     onSelect: { selection.selectedDay = $0 },
                 )
@@ -147,6 +172,7 @@ struct CalendarView: View {
             Spacer()
 
             Text(verbatim: month.title)
+                .accessibilityIdentifier("calendar.monthTitle")
                 .font(VikuFont.headline)
                 .foregroundStyle(Color.primary)
 
@@ -160,6 +186,7 @@ struct CalendarView: View {
                     .foregroundStyle(palette.textSecondary)
                     .frame(width: 32, height: 32)
             }
+            .accessibilityIdentifier("calendar.nextMonth")
         }
         .buttonStyle(.plain)
         .padding(.horizontal, VikuSpacing.md)
@@ -169,6 +196,7 @@ struct CalendarView: View {
     private var selectedDaySection: some View {
         HStack(spacing: VikuSpacing.xs) {
             Text(verbatim: selectedDayTitle)
+                .accessibilityIdentifier("calendar.selectedDay")
                 .fontWeight(.bold)
             if !selectedTasks.isEmpty {
                 Text(verbatim: "\(selectedTasks.count)")
@@ -194,6 +222,8 @@ struct CalendarView: View {
                     CalendarTaskRow(
                         task: task,
                         project: viewModel.projectsByID[task.projectID],
+                        now: now,
+                        calendar: calendar,
                         onToggle: { Task { await viewModel.toggleDone(task) } },
                         onOpen: { open(task) },
                     )
@@ -210,10 +240,16 @@ struct CalendarView: View {
     }
 
     private var selectedDayTitle: String {
-        if calendar.isDateInToday(selection.selectedDay) {
+        if calendar.isDate(selection.selectedDay, inSameDayAs: now) {
             return String(localized: "Today", bundle: .module)
         }
-        return selection.selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        var style = Date.FormatStyle.dateTime.weekday(.wide).month(.wide).day()
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        if let locale = calendar.locale {
+            style.locale = locale
+        }
+        return selection.selectedDay.formatted(style)
     }
 
     private func open(_ task: VikunjaTask) {
@@ -229,12 +265,12 @@ struct CalendarView: View {
 private struct MonthGrid: View {
     let month: CalendarMonth
     let selectedDay: Date
+    let calendar: Calendar
     let projectsByID: [EntityID: Project]
     let onSelect: (Date) -> Void
 
     @Environment(\.vikuPalette) private var palette
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
-    private let calendar = Calendar.current
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: VikuSpacing.xs) {
@@ -336,6 +372,8 @@ private struct CalendarTaskRow: View {
 
     let task: VikunjaTask
     let project: Project?
+    let now: Date
+    let calendar: Calendar
     let onToggle: () -> Void
     let onOpen: () -> Void
 
@@ -347,7 +385,7 @@ private struct CalendarTaskRow: View {
 
     private var isOverdue: Bool {
         guard let dueDate = task.dueDate, !task.isDone else { return false }
-        return dueDate < Date()
+        return dueDate < now
     }
 
     private var priorityColor: Color? {
@@ -410,7 +448,7 @@ private struct CalendarTaskRow: View {
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(palette.semanticDangerText)
                         } else if let dueDate = task.dueDate {
-                            Text(verbatim: DueDateFormatter.compact(dueDate))
+                            Text(verbatim: DueDateFormatter.compact(dueDate, relativeTo: now, calendar: calendar))
                                 .font(.system(size: 12.5, weight: .regular))
                                 .foregroundStyle(palette.textSecondary)
                         }

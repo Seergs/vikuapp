@@ -31,6 +31,9 @@ struct VikuApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(container: container)
+                #if DEBUG
+                .modifier(UITestPresentationModifier())
+                #endif
         }
         .onChange(of: scenePhase) { _, phase in
             // Refresh the widget timelines and icon badge whenever the app

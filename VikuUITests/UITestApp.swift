@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 @MainActor
@@ -11,6 +12,14 @@ final class UITestApp {
         case capabilityLimited
     }
 
+    struct Presentation {
+        var referenceDate: Date?
+        var timeZone: TimeZone?
+        var language = "en"
+        var locale = Locale(identifier: "en_US")
+        var textSize: UIContentSizeCategory?
+    }
+
     private enum LaunchMode: String {
         case fresh
         case preferencesOnly
@@ -19,11 +28,13 @@ final class UITestApp {
 
     let app = XCUIApplication()
     private let runID: UUID
+    private let presentation: Presentation
     let control: UITestControl?
 
-    init(controlled: Bool = false) {
+    init(controlled: Bool = false, presentation: Presentation = Presentation()) {
         let id = UUID()
         self.runID = id
+        self.presentation = presentation
         self.control = controlled ? UITestControl(runID: id) : nil
     }
 
@@ -67,7 +78,14 @@ final class UITestApp {
         app.launchEnvironment["VIKU_UI_TEST_SCENARIO"] = scenario.rawValue
         app.launchEnvironment["VIKU_UI_TEST_MODE"] = mode.rawValue
         app.launchEnvironment["VIKU_UI_TEST_CONTROL_PORT"] = control.map { String($0.port) }
-        app.launchArguments = ["-UITesting", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
+        app.launchEnvironment["VIKU_UI_TEST_REFERENCE_DATE"] = presentation.referenceDate.map {
+            String($0.timeIntervalSince1970)
+        }
+        app.launchEnvironment["VIKU_UI_TEST_TIME_ZONE"] = presentation.timeZone?.identifier
+        app.launchEnvironment["VIKU_UI_TEST_TEXT_SIZE"] = presentation.textSize?.rawValue
+        app.launchArguments = [
+            "-UITesting", "-AppleLanguages", "(\(presentation.language))", "-AppleLocale", presentation.locale.identifier,
+        ] + arguments
         if offline {
             app.launchArguments.append("-UITestOffline")
         }

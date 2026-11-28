@@ -30,6 +30,8 @@ public struct VikuTaskRow<Menu: View>: View {
     @ViewBuilder private let contextMenu: () -> Menu
 
     @Environment(\.vikuPalette) private var palette
+    @Environment(\.vikuReferenceDate) private var referenceDate
+    @Environment(\.calendar) private var calendar
     @Environment(\.visiblePendingSyncStatuses) private var pendingSyncStatuses
 
     private var syncStatus: SyncItemStatus? {
@@ -77,9 +79,13 @@ public struct VikuTaskRow<Menu: View>: View {
         project.flatMap { Color(vikuHex: $0.hexColor) } ?? palette.brand
     }
 
+    private var now: Date {
+        referenceDate ?? Date()
+    }
+
     private var isOverdue: Bool {
         guard let dueDate = task.dueDate, !task.isDone else { return false }
-        return dueDate < Date()
+        return dueDate < now
     }
 
     private var badge: (title: String, color: Color)? {
@@ -238,7 +244,7 @@ public struct VikuTaskRow<Menu: View>: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(palette.semanticDangerText)
                 } else if let dueDate = task.dueDate {
-                    Text(DueDateFormatter.compact(dueDate))
+                    Text(DueDateFormatter.compact(dueDate, relativeTo: now, calendar: calendar))
                         .font(.system(size: 12.5, weight: .regular))
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -284,6 +290,8 @@ private struct TaskRowExtraLabelsPill: View {
     let count: Int
 
     @Environment(\.vikuPalette) private var palette
+    @Environment(\.vikuReferenceDate) private var referenceDate
+    @Environment(\.calendar) private var calendar
 
     var body: some View {
         Text(verbatim: "+\(count)")
