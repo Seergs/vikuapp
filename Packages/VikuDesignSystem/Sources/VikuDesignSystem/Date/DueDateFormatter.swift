@@ -12,8 +12,11 @@ import Foundation
 /// (`Features/Home`, `Features/Projects`, `Features/Search`) and the Today
 /// widget, so the phrasing stays identical everywhere.
 public enum DueDateFormatter {
-    public static func compact(_ date: Date, relativeTo reference: Date = Date()) -> String {
-        let calendar = Calendar.current
+    public static func compact(
+        _ date: Date,
+        relativeTo reference: Date = Date(),
+        calendar: Calendar = .current,
+    ) -> String {
         let startOfReference = calendar.startOfDay(for: reference)
         let days = calendar.dateComponents(
             [.day],
@@ -28,15 +31,21 @@ public enum DueDateFormatter {
         default: break
         }
 
+        var style = Date.FormatStyle.dateTime
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        if let locale = calendar.locale {
+            style.locale = locale
+        }
         if abs(days) <= 6 {
-            return date.formatted(.dateTime.weekday(.abbreviated))
+            return date.formatted(style.weekday(.abbreviated))
         }
 
         let sameYear = calendar.component(.year, from: date)
             == calendar.component(.year, from: reference)
         return sameYear
-            ? date.formatted(.dateTime.month(.abbreviated).day())
-            : date.formatted(.dateTime.year().month(.abbreviated).day())
+            ? date.formatted(style.month(.abbreviated).day())
+            : date.formatted(style.year().month(.abbreviated).day())
     }
 
     /// Fuller due-date phrasing for a task's detail screen, where there's room

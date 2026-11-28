@@ -11,6 +11,8 @@ struct TodayView: View {
     @Bindable var viewModel: TodayViewModel
     @Environment(AppRouter.self) private var router
     @Environment(\.vikuPalette) private var palette
+    @Environment(\.vikuReferenceDate) private var referenceDate
+    @Environment(\.calendar) private var calendar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loadingPresentation = LoadingPresentation()
     @State private var filter: TodayFilter = .all
@@ -223,7 +225,7 @@ struct TodayView: View {
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
 
-        let visible = TodaySection.sections(from: filteredTasks, filter: filter)
+        let visible = todaySections
         if visible.isEmpty {
             VikuStatusView(
                 systemImage: "checkmark.circle",
@@ -255,7 +257,7 @@ struct TodayView: View {
     /// restriction, since those are specific to the Today digest above.
     @ViewBuilder
     private var pinnedContent: some View {
-        let sections = PinnedTaskSection.sections(from: filteredTasks)
+        let sections = pinnedSections
         if sections.isEmpty {
             VikuStatusView(
                 systemImage: "checkmark.circle",
@@ -285,11 +287,23 @@ struct TodayView: View {
         return viewModel.tasks.filter { $0.title.localizedStandardContains(searchText) }
     }
 
+    private var now: Date {
+        referenceDate ?? Date()
+    }
+
+    private var todaySections: [TodaySection] {
+        TodaySection.sections(from: filteredTasks, filter: filter, now: now, calendar: calendar)
+    }
+
+    private var pinnedSections: [PinnedTaskSection] {
+        PinnedTaskSection.sections(from: filteredTasks, now: now)
+    }
+
     private var visibleTasks: [VikunjaTask] {
         if viewModel.pinnedSelection != nil {
-            PinnedTaskSection.sections(from: filteredTasks).flatMap(\.tasks)
+            pinnedSections.flatMap(\.tasks)
         } else {
-            TodaySection.sections(from: filteredTasks, filter: filter).flatMap(\.tasks)
+            todaySections.flatMap(\.tasks)
         }
     }
 
@@ -487,11 +501,12 @@ struct TodaySection: Identifiable {
         from tasks: [VikunjaTask],
         filter: TodayFilter,
         now: Date = Date(),
+        calendar: Calendar = .current,
     ) -> [TodaySection] {
         // Bucketing/sorting lives in `VikunjaCore.TodayDigest` so the Today
         // widget shares the exact same rule; this just maps the buckets the
         // current filter keeps onto titled sections.
-        let digest = TodayDigest(tasks: tasks, now: now)
+        let digest = TodayDigest(tasks: tasks, now: now, calendar: calendar)
 
         let overdueTitle = String(localized: "Overdue", bundle: .module)
         let todayTitle = String(localized: "Today", bundle: .module)

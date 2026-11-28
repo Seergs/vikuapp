@@ -39,8 +39,10 @@ nonisolated enum UITestFixtures {
     static let savedFilterProject = Project(id: -2, title: "UI Test Saved Filter")
 
     static func tasks(secondInstance: Bool) -> [VikunjaTask] {
-        let calendar = Calendar.current
-        let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
+        let presentation = UITestPresentation.current
+        let calendar = presentation?.calendar ?? .current
+        let now = presentation?.referenceDate ?? Date()
+        let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
         if secondInstance {
             return [VikunjaTask(id: 1, title: "UI Test: Second account task", dueDate: noon, projectID: 1)]
         }
