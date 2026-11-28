@@ -18,7 +18,15 @@ final class UITestApp {
     }
 
     let app = XCUIApplication()
-    private let runID = UUID()
+    private let runID: UUID
+    let control: UITestControl?
+
+    init(controlled: Bool = false) {
+        let id = UUID()
+        self.runID = id
+        self.control = controlled ? UITestControl(runID: id) : nil
+    }
+
     private var scenario: Scenario?
     private var arguments: [String] = []
 
@@ -58,6 +66,7 @@ final class UITestApp {
         app.launchEnvironment["VIKU_UI_TEST_RUN_ID"] = runID.uuidString
         app.launchEnvironment["VIKU_UI_TEST_SCENARIO"] = scenario.rawValue
         app.launchEnvironment["VIKU_UI_TEST_MODE"] = mode.rawValue
+        app.launchEnvironment["VIKU_UI_TEST_CONTROL_PORT"] = control.map { String($0.port) }
         app.launchArguments = ["-UITesting", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
         if offline {
             app.launchArguments.append("-UITestOffline")

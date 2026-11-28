@@ -7,7 +7,15 @@ actor UITestProjectRepository: ProjectRepositoryProtocol {
     private var state: UITestServerCollection<ServerProject>
     private let delaysProjectCreation: Bool
 
-    init(directory: URL, seed: Bool, secondInstance: Bool) throws {
+    private let conditions: UITestServerConditions
+    private let baseURL: URL
+
+    init(
+        directory: URL, seed: Bool, secondInstance: Bool,
+        conditions: UITestServerConditions, baseURL: URL,
+    ) throws {
+        self.conditions = conditions
+        self.baseURL = baseURL
         let arguments = ProcessInfo.processInfo.arguments
         let delayed = arguments.contains("-UITestSlowProjectCreation")
         self.delaysProjectCreation = delayed
@@ -42,15 +50,18 @@ actor UITestProjectRepository: ProjectRepositoryProtocol {
     }
 
     func fetchProjects() async throws -> [Project] {
-        state.records.map(\.model)
+        try await conditions.beforeRequest(.readProjects, at: baseURL)
+        return state.records.map(\.model)
     }
 
     func fetchProject(id: EntityID) async throws -> Project {
+        try await conditions.beforeRequest(.readProjects, at: baseURL)
         guard let project = state.records.first(where: { $0.id == id.remoteValue }) else { throw VikunjaError.notFound }
         return project.model
     }
 
     func create(_ project: Project) async throws -> Project {
+        try await beginMutation(.createProject)
         if delaysProjectCreation {
             try await Task.sleep(for: .seconds(6))
         }
@@ -61,21 +72,41 @@ actor UITestProjectRepository: ProjectRepositoryProtocol {
             )
             $0.nextID += 1
             $0.records.append(created)
+            $0.recordApplied(.createProject)
             return created.model
         }
     }
 
     func update(_ project: Project) async throws -> Project {
+        try await beginMutation(.updateProject)
         guard let index = state.records.firstIndex(where: { $0.id == project.id.remoteValue }) else {
             throw VikunjaError.notFound
         }
         let updated = try ServerProject(project, updated: Date())
-        try file.update(&state) { $0.records[index] = updated }
+        try file.update(&state) {
+            $0.records[index] = updated
+            $0.recordApplied(.updateProject)
+        }
         return updated.model
     }
 
     func delete(id: EntityID) async throws {
-        try file.update(&state) { $0.records.removeAll { $0.id == id.remoteValue } }
+        try await beginMutation(.deleteProject)
+        try file.update(&state) {
+            $0.records.removeAll { $0.id == id.remoteValue }
+            $0.recordApplied(.deleteProject)
+        }
+    }
+
+    private func beginMutation(_ operation: UITestServerConditions.Operation) async throws {
+        try Task.checkCancellation()
+        try file.update(&state) { $0.recordAttempt(operation) }
+        try await conditions.beforeRequest(operation, at: baseURL)
+        try Task.checkCancellation()
+    }
+
+    func controlSnapshot() throws -> Data {
+        try JSONEncoder().encode(state)
     }
 }
 

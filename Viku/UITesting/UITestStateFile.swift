@@ -30,6 +30,25 @@ nonisolated struct UITestStateFile<Value: Codable & Sendable>: Sendable {
 nonisolated struct UITestServerCollection<Record: Codable & Sendable>: Codable, Sendable {
     var records: [Record]
     var nextID = 100
+    // Optional so snapshots from earlier harness versions can still be read.
+    var attempts: [String: Int]?
+    var applied: [String: Int]?
+
+    mutating func recordAttempt(_ operation: UITestServerConditions.Operation) {
+        attempts = Self.increment(operation, in: attempts)
+    }
+
+    mutating func recordApplied(_ operation: UITestServerConditions.Operation) {
+        applied = Self.increment(operation, in: applied)
+    }
+
+    private static func increment(
+        _ operation: UITestServerConditions.Operation, in counts: [String: Int]?,
+    ) -> [String: Int] {
+        var counts = counts ?? [:]
+        counts[operation.rawValue, default: 0] += 1
+        return counts
+    }
 }
 
 extension EntityID {
