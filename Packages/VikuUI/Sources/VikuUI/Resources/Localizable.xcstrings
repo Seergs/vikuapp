@@ -987,6 +987,17 @@
         }
       }
     },
+    "Completed": {
+      "comment": "VoiceOver value for a completed task in the relation picker",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completada"
+          }
+        }
+      }
+    },
     "Copied From": {
       "localizations": {
         "es": {

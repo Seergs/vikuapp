@@ -100,6 +100,7 @@ struct LocalizationTests {
         ("Relation Type", "Tipo de relación"),
         ("Cancel", "Cancelar"),
         ("Search tasks...", "Buscar tareas..."),
+        ("Completed", "Completada"),
         ("No results", "Sin resultados"),
         ("No other tasks in this project", "No hay otras tareas en este proyecto"),
         ("Subtasks", "Subtareas"),
