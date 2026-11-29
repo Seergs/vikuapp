@@ -70,6 +70,34 @@ final class ConnectivityScenarioTests: XCTestCase {
         XCTAssertEqual(retried.records.filter { $0.title == title }.count, 1)
     }
 
+    func testBackgroundedUploadRetriesOnceWhenVikuReturnsToForeground() async throws {
+        continueAfterFailure = false
+        let application = UITestApp(controlled: true)
+        defer { application.terminate() }
+        let control = try XCTUnwrap(application.control)
+        let title = "UI Test: Backgrounded upload"
+        application.launch().assertFixtureVisible()
+        try await control.setFault(.createTask, delayMilliseconds: 30000)
+
+        let quickAdd = AppPage(app: application.app).openQuickAdd()
+        quickAdd.enterTitle(title)
+        quickAdd.selectToday()
+        quickAdd.submit()
+        let inFlight = try await control.waitForTasks { $0.attempts(for: .createTask) == 1 }
+        XCTAssertEqual(inFlight.applied(.createTask), 0)
+        // The pending request already captured the delay. The next attempt can finish immediately.
+        try await control.setFault(.createTask)
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(application.app.wait(for: .runningBackground, timeout: 5)
+            || application.app.state == .runningBackgroundSuspended)
+        application.app.activate()
+
+        let uploaded = try await control.waitForTasks { $0.applied(.createTask) == 1 }
+        XCTAssertEqual(uploaded.attempts(for: .createTask), 2)
+        XCTAssertEqual(uploaded.records.filter { $0.title == title }.count, 1)
+    }
+
     func testRemoteEditConflictsWithQueuedChangeToSameField() async throws {
         continueAfterFailure = false
         let application = UITestApp(controlled: true)

@@ -66,6 +66,56 @@ struct DatabaseExecutionLifecycleTests {
         #expect(try await repository.fetchProjects().count == 2)
     }
 
+    @Test func `background handoff waits until a second connection can write`() async throws {
+        let lifecycle = DatabaseExecutionLifecycle()
+        defer { lifecycle.setForeground(true) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try LocalStore(directory: directory, executionLifecycle: lifecycle)
+        let peer = try DatabaseQueue(path: directory.appendingPathComponent("viku.sqlite").path)
+        try await store.write { db in try db.execute(sql: "CREATE TABLE handoffTest (id INTEGER)") }
+
+        let started = AsyncStream<Void>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let transaction = Task {
+            try await store.write { db in
+                started.continuation.yield()
+                // SQLite holds the write lock after BEGIN IMMEDIATE, even
+                // before the first statement inside the transaction closure.
+                release.wait()
+                try db.execute(sql: "INSERT INTO handoffTest VALUES (1)")
+            }
+        }
+        defer { release.signal() }
+        var events = started.stream.makeAsyncIterator()
+        _ = await events.next()
+
+        lifecycle.setForeground(false)
+        await #expect(throws: CancellationError.self) {
+            try await store.write { db in try db.execute(sql: "INSERT INTO handoffTest VALUES (2)") }
+        }
+        do {
+            try await peer.write { db in try db.execute(sql: "INSERT INTO handoffTest VALUES (3)") }
+            Issue.record("The second writer acquired the lock before rollback")
+        } catch let error as DatabaseError {
+            #expect(error.resultCode == .SQLITE_BUSY)
+        }
+
+        let handoffStarted = AsyncStream<Void>.makeStream()
+        let handoff = Task {
+            handoffStarted.continuation.yield()
+            await lifecycle.waitForSuspendedWrites()
+            try await peer.write { db in try db.execute(sql: "INSERT INTO handoffTest VALUES (4)") }
+        }
+        var handoffEvents = handoffStarted.stream.makeAsyncIterator()
+        _ = await handoffEvents.next()
+        release.signal()
+
+        try await handoff.value
+        await #expect(throws: CancellationError.self) { try await transaction.value }
+        #expect(try await peer.read { db in try Int.fetchAll(db, sql: "SELECT id FROM handoffTest") } == [4])
+    }
+
     @Test func `rapid resume does not commit a transaction from an interrupted execution window`() async throws {
         let lifecycle = DatabaseExecutionLifecycle()
         defer { lifecycle.setForeground(true) }
