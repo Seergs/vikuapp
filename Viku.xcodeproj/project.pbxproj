@@ -30,6 +30,13 @@
 		F8DCC6D8B7369D0CF81969F6 /* VikuWidgetKit in Frameworks */ = {isa = PBXBuildFile; productRef = 8A10F10FDD4DC2CAF301F579 /* VikuWidgetKit */; };
 		FC49B15C464C63D2C6F9801F /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3FEBFEFA7653B73106F763DB /* Foundation.framework */; };
 		FCBF1C1C7651B3306CAA0FFC /* Settings in Frameworks */ = {isa = PBXBuildFile; productRef = A6110B94A9B469B91738DBE3 /* Settings */; };
+		B2390000000000000000000D /* Fakes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2390000000000000000000B /* Fakes.swift */; };
+		B2390000000000000000000E /* TestScreenSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2390000000000000000000C /* TestScreenSync.swift */; };
+		B23900000000000000000014 /* Home in Frameworks */ = {isa = PBXBuildFile; productRef = 166A7A7237924DFA8CF44351 /* Home */; };
+		B23900000000000000000015 /* VikunjaCore in Frameworks */ = {isa = PBXBuildFile; productRef = C7C86918EA5BF47E31F95689 /* VikunjaCore */; };
+		B23900000000000000000016 /* VikuNavigation in Frameworks */ = {isa = PBXBuildFile; productRef = DE514324E51E7BE04FBC43F0 /* VikuNavigation */; };
+		B23900000000000000000017 /* VikuDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 887DB5E3A518911BD1897E4B /* VikuDesignSystem */; };
+		B23900000000000000000018 /* SnapshotTesting in Frameworks */ = {isa = PBXBuildFile; productRef = B2390000000000000000000A /* SnapshotTesting */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -70,6 +77,9 @@
 		D0C000000000000000000002 /* Viku/Documentation/Styles/VikuMarkdownStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Viku/Documentation/Styles/VikuMarkdownStyle.swift; sourceTree = SOURCE_ROOT; };
 		D0C000000000000000000005 /* VikuDocumentationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = VikuDocumentationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		EC3BB466303D1EF6002753FC /* Viku.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Viku.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B2390000000000000000000B /* Fakes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Packages/Features/Home/Tests/HomeTests/Fakes.swift; sourceTree = SOURCE_ROOT; };
+		B2390000000000000000000C /* TestScreenSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Packages/Features/Home/Tests/HomeTests/TestScreenSync.swift; sourceTree = SOURCE_ROOT; };
+		B23900000000000000000002 /* VikuSnapshotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = VikuSnapshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -114,6 +124,11 @@
 				A1F0E5C10000000000000002 /* Exceptions for "Viku" folder in "Viku" target */,
 			);
 			path = Viku;
+			sourceTree = "<group>";
+		};
+		B23900000000000000000003 /* VikuSnapshotTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = VikuSnapshotTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -168,6 +183,18 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B23900000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B23900000000000000000014 /* Home in Frameworks */,
+				B23900000000000000000015 /* VikunjaCore in Frameworks */,
+				B23900000000000000000016 /* VikuNavigation in Frameworks */,
+				B23900000000000000000017 /* VikuDesignSystem in Frameworks */,
+				B23900000000000000000018 /* SnapshotTesting in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -200,6 +227,9 @@
 			children = (
 				EC3BB468303D1EF6002753FC /* Viku */,
 				A02200000000000000000003 /* VikuUITests */,
+				B23900000000000000000003 /* VikuSnapshotTests */,
+				B2390000000000000000000B /* Fakes.swift */,
+				B2390000000000000000000C /* TestScreenSync.swift */,
 				D0C000000000000000000006 /* VikuDocumentationTests */,
 				EC3BB467303D1EF6002753FC /* Products */,
 				A03D783F2F3D3EDE08C934C1 /* Frameworks */,
@@ -213,6 +243,7 @@
 			children = (
 				EC3BB466303D1EF6002753FC /* Viku.app */,
 				A02200000000000000000002 /* VikuUITests.xctest */,
+				B23900000000000000000002 /* VikuSnapshotTests.xctest */,
 				D0C000000000000000000005 /* VikuDocumentationTests.xctest */,
 				092ABB4ABC46663D77A4333A /* Viku-widgets.appex */,
 			);
@@ -329,6 +360,32 @@
 			productReference = EC3BB466303D1EF6002753FC /* Viku.app */;
 			productType = "com.apple.product-type.application";
 		};
+		B23900000000000000000001 /* VikuSnapshotTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B23900000000000000000006 /* Build configuration list for PBXNativeTarget "VikuSnapshotTests" */;
+			buildPhases = (
+				B23900000000000000000005 /* Sources */,
+				B23900000000000000000004 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B23900000000000000000003 /* VikuSnapshotTests */,
+			);
+			name = VikuSnapshotTests;
+			packageProductDependencies = (
+				166A7A7237924DFA8CF44351 /* Home */,
+				C7C86918EA5BF47E31F95689 /* VikunjaCore */,
+				DE514324E51E7BE04FBC43F0 /* VikuNavigation */,
+				887DB5E3A518911BD1897E4B /* VikuDesignSystem */,
+				B2390000000000000000000A /* SnapshotTesting */,
+			);
+			productName = VikuSnapshotTests;
+			productReference = B23900000000000000000002 /* VikuSnapshotTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -359,6 +416,7 @@
 			mainGroup = EC3BB45D303D1EF6002753FC;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				B23900000000000000000009 /* XCRemoteSwiftPackageReference "swift-snapshot-testing" */,
 				AB128ECA62FD4D2ABAB9D003 /* XCRemoteSwiftPackageReference "textual" */,
 				3F7D0D7A2D8E0EC22EE402E6 /* XCLocalSwiftPackageReference "Packages/VikunjaCore" */,
 				3A9FB82DE1CB8FCF7F92D8D5 /* XCLocalSwiftPackageReference "Packages/VikunjaNetworking" */,
@@ -383,6 +441,7 @@
 			projectRoot = "";
 			targets = (
 				A02200000000000000000007 /* VikuUITests */,
+				B23900000000000000000001 /* VikuSnapshotTests */,
 				D0C000000000000000000009 /* VikuDocumentationTests */,
 				EC3BB465303D1EF6002753FC /* Viku */,
 				9F1A298945A4417C5C239F1C /* Viku-widgets */,
@@ -434,6 +493,15 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B23900000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B2390000000000000000000D /* Fakes.swift in Sources */,
+				B2390000000000000000000E /* TestScreenSync.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -777,6 +845,28 @@
 			};
 			name = Release;
 		};
+		B23900000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VIKU_ID_PREFIX).snapshot-tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		B23900000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(VIKU_ID_PREFIX).snapshot-tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -824,6 +914,15 @@
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
+		};
+		B23900000000000000000006 /* Build configuration list for PBXNativeTarget "VikuSnapshotTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B23900000000000000000007 /* Debug */,
+				B23900000000000000000008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
 
@@ -901,6 +1000,14 @@
 			requirement = {
 				kind = upToNextMinorVersion;
 				minimumVersion = 0.5.0;
+			};
+		};
+		B23900000000000000000009 /* XCRemoteSwiftPackageReference "swift-snapshot-testing" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-snapshot-testing";
+			requirement = {
+				kind = exactVersion;
+				version = 1.19.7;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -995,6 +1102,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 11E80D27D54507DA50620543 /* XCLocalSwiftPackageReference "Packages/Features/Kanban" */;
 			productName = Kanban;
+		};
+		B2390000000000000000000A /* SnapshotTesting */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B23900000000000000000009 /* XCRemoteSwiftPackageReference "swift-snapshot-testing" */;
+			productName = SnapshotTesting;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
