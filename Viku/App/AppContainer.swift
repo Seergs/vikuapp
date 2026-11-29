@@ -821,6 +821,9 @@ final class AppContainer {
 
     func makeDefaultProjectSettingsViewModel(account: InstanceAccount) -> DefaultProjectSettingsViewModel {
         let tokenProvider = tokenProvider(for: account)
+        let avatarRepository = account.authMethod == .apiToken ? nil : clientFactory.makeUserAvatarRepository(
+            baseURL: account.baseURL, tokenProvider: tokenProvider,
+        )
         return DefaultProjectSettingsViewModel(
             userRepository: clientFactory.makeUserRepository(baseURL: account.baseURL, tokenProvider: tokenProvider),
             projectRepository: offlineProjectRepository(for: account),
@@ -828,6 +831,8 @@ final class AppContainer {
             timezoneCache: AccountTimezoneCache(store: accountTimezoneStore, accountID: account.id),
             displayNameCache: AccountDisplayNameCache(store: accountDisplayNameStore, accountID: account.id),
             toastPresenter: toastCenter,
+            avatarRepository: avatarRepository,
+            avatarCache: avatarRepository.map { _ in AccountAvatarCache(accountID: account.id) },
         )
     }
 

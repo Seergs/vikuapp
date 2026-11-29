@@ -1,3 +1,4 @@
+import Foundation
 @testable import Settings
 import Testing
 import VikunjaCore
@@ -11,6 +12,8 @@ struct DefaultProjectSettingsViewModelTests {
         timezoneCache: FakeAccountTimezoneCaching = FakeAccountTimezoneCaching(),
         displayNameCache: FakeAccountDisplayNameCaching = FakeAccountDisplayNameCaching(),
         toastPresenter: FakeToastPresenter = FakeToastPresenter(),
+        avatarRepository: UserAvatarRepositoryProtocol? = nil,
+        avatarCache: AccountAvatarCaching? = nil,
     ) -> DefaultProjectSettingsViewModel {
         DefaultProjectSettingsViewModel(
             userRepository: userRepository,
@@ -19,7 +22,96 @@ struct DefaultProjectSettingsViewModelTests {
             timezoneCache: timezoneCache,
             displayNameCache: displayNameCache,
             toastPresenter: toastPresenter,
+            avatarRepository: avatarRepository,
+            avatarCache: avatarCache,
         )
+    }
+
+    @Test
+    func `avatar lookup can use the current profile when loading projects fails`() async {
+        let projects = FakeProjectRepository()
+        projects.fetchError = .notFound
+        let user = FakeUserRepository(user: User(id: 1, username: "alex"))
+        let viewModel = makeViewModel(
+            userRepository: user, projectRepository: projects, avatarRepository: TestAvatarRepository(),
+        )
+
+        await viewModel.load()
+        await viewModel.loadAvatar(username: viewModel.accountUsername)
+
+        #expect(viewModel.accountUsername == "alex")
+        #expect(viewModel.accountAvatar == nil)
+        #expect(viewModel.loadState == .failure(VikunjaError.notFound.displayMessage))
+    }
+
+    @Test
+    func `cached avatar is available offline and a new image is saved after reconnecting`() async throws {
+        let image = try avatarImage()
+        let cache = TestAvatarCache(data: image)
+        let repository = TestAvatarRepository()
+        let viewModel = makeViewModel(avatarRepository: repository, avatarCache: cache)
+
+        await viewModel.loadAvatar(username: nil)
+        #expect(viewModel.accountAvatar != nil)
+
+        await viewModel.loadAvatar(username: "alex")
+        #expect(viewModel.accountAvatar != nil)
+        #expect(await cache.data == image)
+
+        let replacementPNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP438AARAAMfgL/"
+            + "LyTkkgAAAABJRU5ErkJggg=="
+        let replacement = try #require(Data(base64Encoded: replacementPNG))
+        await repository.setResult(.success(replacement))
+        await viewModel.loadAvatar(username: "alex")
+        #expect(viewModel.accountAvatar?.width == 2)
+        #expect(await cache.data == replacement)
+    }
+
+    @Test
+    func `invalid avatar data keeps the cache and a confirmed fallback clears it`() async throws {
+        let image = try avatarImage()
+        let cache = TestAvatarCache(data: image)
+        let repository = TestAvatarRepository()
+        let viewModel = makeViewModel(avatarRepository: repository, avatarCache: cache)
+
+        await repository.setResult(.success(Data("invalid".utf8)))
+        await viewModel.loadAvatar(username: "alex")
+        #expect(viewModel.accountAvatar != nil)
+        #expect(await cache.data == image)
+
+        await repository.setResult(.success(nil))
+        await viewModel.loadAvatar(username: "alex")
+        #expect(viewModel.accountAvatar == nil)
+        #expect(await cache.data == nil)
+    }
+
+    @Test
+    func `cancelled avatar load leaves the cache and display unchanged`() async throws {
+        let image = try avatarImage()
+        let cache = TestAvatarCache(data: image)
+        let (started, signalStart) = AsyncStream<Void>.makeStream()
+        let (pending, _) = AsyncStream<Void>.makeStream()
+        let repository = TestAvatarRepository {
+            signalStart.yield()
+            var iterator = pending.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+        await repository.setResult(.success(nil))
+        let viewModel = makeViewModel(avatarRepository: repository, avatarCache: cache)
+        let load = Task { await viewModel.loadAvatar(username: "alex") }
+
+        var iterator = started.makeAsyncIterator()
+        _ = await iterator.next()
+        load.cancel()
+        await load.value
+
+        #expect(viewModel.accountAvatar != nil)
+        #expect(await cache.data == image)
+    }
+
+    private func avatarImage() throws -> Data {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP438AAAAQBAYDFKhhdAAAAAElFTkSuQmCC"
+        return try #require(Data(base64Encoded: png))
     }
 
     // MARK: load
@@ -209,5 +301,39 @@ struct DefaultProjectSettingsViewModelTests {
 
         #expect(viewModel.defaultProjectID == 6)
         #expect(toastPresenter.shownMessages.count == 1)
+    }
+}
+
+private actor TestAvatarRepository: UserAvatarRepositoryProtocol {
+    private var result: Result<Data?, VikunjaError> = .failure(.offline)
+    private let onFetch: @Sendable () async -> Void
+
+    init(onFetch: @escaping @Sendable () async -> Void = {}) {
+        self.onFetch = onFetch
+    }
+
+    func setResult(_ result: Result<Data?, VikunjaError>) {
+        self.result = result
+    }
+
+    func fetchAvatar(username _: String) async throws -> Data? {
+        await onFetch()
+        return try result.get()
+    }
+}
+
+private actor TestAvatarCache: AccountAvatarCaching {
+    private(set) var data: Data?
+
+    init(data: Data?) {
+        self.data = data
+    }
+
+    func cachedAvatar() async -> Data? {
+        data
+    }
+
+    func setCachedAvatar(_ data: Data?) async {
+        self.data = data
     }
 }
