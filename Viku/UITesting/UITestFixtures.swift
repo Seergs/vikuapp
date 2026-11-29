@@ -48,7 +48,14 @@ nonisolated enum UITestFixtures {
         }
         return [
             VikunjaTask(
-                id: 1, title: "UI Test: Plan today", dueDate: noon, priority: .high, projectID: 1,
+                id: 1, title: "UI Test: Plan today",
+                description: """
+                <ul data-type="taskList">
+                  <li data-checked="true"><p>Draft agenda</p></li>
+                  <li data-checked="false"><p>Send agenda</p></li>
+                </ul>
+                """,
+                dueDate: noon, priority: .high, projectID: 1,
                 labels: [navigationLabel],
             ),
             VikunjaTask(

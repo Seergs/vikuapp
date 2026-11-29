@@ -5,6 +5,13 @@ import XCTest
 struct AppPage {
     let app: XCUIApplication
 
+    func assertChecklistProgress(_ value: String, file: StaticString = #filePath, line: UInt = #line) {
+        let progress = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == 'Checklist progress' AND value == %@", value),
+        ).firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 5), file: file, line: line)
+    }
+
     func openQuickAdd(file: StaticString = #filePath, line: UInt = #line) -> QuickAddPage {
         let button = app.buttons["quickAdd.open"]
         XCTAssertTrue(button.waitForExistence(timeout: 5), file: file, line: line)

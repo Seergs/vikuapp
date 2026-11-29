@@ -2,6 +2,23 @@ import XCTest
 
 @MainActor
 final class ConnectivityScenarioTests: XCTestCase {
+    func testOfflineChecklistEditUpdatesTaskRow() async throws {
+        continueAfterFailure = false
+        let application = UITestApp(controlled: true)
+        defer { application.terminate() }
+        let control = try XCTUnwrap(application.control)
+        let today = application.launch()
+        today.assertFixtureVisible()
+        let page = AppPage(app: application.app)
+        page.assertChecklistProgress("1 of 2")
+
+        try await control.setOnline(false)
+        let detail = today.openTask("UI Test: Plan today")
+        detail.checkDescriptionItem("Send agenda")
+        detail.backToToday().assertTaskVisible("UI Test: Plan today")
+        page.assertChecklistProgress("2 of 2")
+    }
+
     func testOfflineCreationSurvivesRelaunchAndUploadsOnceOnReconnect() async throws {
         continueAfterFailure = false
         let application = UITestApp(controlled: true)
