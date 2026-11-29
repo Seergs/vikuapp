@@ -12,7 +12,7 @@ import VikunjaCore
 /// menu) can offer "add relation" without importing another feature.
 public struct RelationTaskPickerSheet: View {
     let kind: RelationKind
-    let results: [VikunjaTask]
+    let orderedResults: [VikunjaTask]
     let projectTitle: (VikunjaTask) -> String?
     let onAppear: () async -> Void
     let onSearch: (String) async -> Void
@@ -35,7 +35,7 @@ public struct RelationTaskPickerSheet: View {
         onCreateNew: ((String) -> Void)? = nil,
     ) {
         self.kind = kind
-        self.results = results
+        self.orderedResults = results.filter { !$0.isDone } + results.filter(\.isDone)
         self.projectTitle = projectTitle
         self.onAppear = onAppear
         self.onSearch = onSearch
@@ -62,7 +62,7 @@ public struct RelationTaskPickerSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Group {
-                    if results.isEmpty {
+                    if orderedResults.isEmpty {
                         VStack {
                             Spacer()
                             Text(
@@ -76,7 +76,7 @@ public struct RelationTaskPickerSheet: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        List(results) { candidate in
+                        List(orderedResults) { candidate in
                             Button {
                                 onSelect(candidate)
                             } label: {
