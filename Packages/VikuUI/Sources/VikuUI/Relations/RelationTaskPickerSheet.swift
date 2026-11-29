@@ -12,7 +12,7 @@ import VikunjaCore
 /// menu) can offer "add relation" without importing another feature.
 public struct RelationTaskPickerSheet: View {
     let kind: RelationKind
-    let results: [VikunjaTask]
+    let orderedResults: [VikunjaTask]
     let projectTitle: (VikunjaTask) -> String?
     let onAppear: () async -> Void
     let onSearch: (String) async -> Void
@@ -35,7 +35,7 @@ public struct RelationTaskPickerSheet: View {
         onCreateNew: ((String) -> Void)? = nil,
     ) {
         self.kind = kind
-        self.results = results
+        self.orderedResults = results.filter { !$0.isDone } + results.filter(\.isDone)
         self.projectTitle = projectTitle
         self.onAppear = onAppear
         self.onSearch = onSearch
@@ -62,7 +62,7 @@ public struct RelationTaskPickerSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Group {
-                    if results.isEmpty {
+                    if orderedResults.isEmpty {
                         VStack {
                             Spacer()
                             Text(
@@ -76,7 +76,7 @@ public struct RelationTaskPickerSheet: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        List(results) { candidate in
+                        List(orderedResults) { candidate in
                             Button {
                                 onSelect(candidate)
                             } label: {
@@ -86,6 +86,9 @@ public struct RelationTaskPickerSheet: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .accessibilityValue(candidate.isDone
+                                ? Text("Completed", bundle: .module)
+                                : Text(verbatim: ""))
                         }
                     }
                 }
@@ -158,9 +161,10 @@ private struct RelationCandidateRow: View {
                     .frame(width: 8, height: 8)
             }
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                Text(task.title)
+                Text(verbatim: task.title)
                     .font(.system(size: 15))
-                    .foregroundStyle(Color.primary)
+                    .strikethrough(task.isDone)
+                    .foregroundStyle(task.isDone ? palette.textSecondary : Color.primary)
                 if let projectTitle {
                     Text(projectTitle)
                         .font(VikuFont.caption)
@@ -171,6 +175,7 @@ private struct RelationCandidateRow: View {
             Image(systemName: "plus")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(palette.brand)
+                .accessibilityHidden(true)
         }
     }
 }
