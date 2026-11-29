@@ -32,7 +32,8 @@ public actor LocalStore {
     ///   eventually read the same database; a scratch directory works for
     ///   tests.
     public init(directory: URL, executionLifecycle: DatabaseExecutionLifecycle? = nil) throws {
-        try executionLifecycle?.checkAccess()
+        let generation = try executionLifecycle?.beginWrite()
+        defer { executionLifecycle?.endWrite() }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var configuration = Configuration()
         configuration.observesSuspensionNotifications = executionLifecycle != nil
@@ -41,16 +42,13 @@ public actor LocalStore {
         )
         var migrator = DatabaseMigrator()
         DatabaseMigrations.registerAll(on: &migrator)
+        try executionLifecycle?.checkWrite(generation)
         try migrator.migrate(dbPool)
         self.dbPool = dbPool
         self.executionLifecycle = executionLifecycle
         self.notifications = SharedStoreNotifications(directory: directory) {
             Task {
-                guard executionLifecycle?.isSuspended != true else { return }
-                try? await dbPool.write { db in
-                    try executionLifecycle?.checkAccess()
-                    try db.notifyChanges(in: .fullDatabase)
-                }
+                try? await Self.refreshObservations(in: dbPool, lifecycle: executionLifecycle)
             }
         }
     }
@@ -82,21 +80,18 @@ public actor LocalStore {
         // Only the rare account reload pays for the snapshot guard. Its own
         // atomic replacement bypasses that guard, but still respects suspension.
         let lockedAccounts = checkReloads ? reloadingAccounts : []
-        try executionLifecycle?.checkAccess()
-        let generation = executionLifecycle?.suspensionGeneration
+        let generation = try executionLifecycle?.beginWrite()
+        defer { executionLifecycle?.endWrite() }
         do {
             let result = try await dbPool.write { db in
                 try Task.checkCancellation()
-                try self.executionLifecycle?.checkAccess()
+                try self.executionLifecycle?.checkWrite(generation)
                 let before = try lockedAccounts.map { try AccountSnapshot(accountID: $0, db: db) }
                 let result = try updates(db)
                 let after = try lockedAccounts.map { try AccountSnapshot(accountID: $0, db: db) }
                 guard before == after else { throw LocalStoreError.accountReloadInProgress }
                 try Task.checkCancellation()
-                try self.executionLifecycle?.checkAccess()
-                guard self.executionLifecycle?.suspensionGeneration == generation else {
-                    throw CancellationError()
-                }
+                try self.executionLifecycle?.checkWrite(generation)
                 return result
             }
             notifications.post()
@@ -107,8 +102,16 @@ public actor LocalStore {
     /// Resume can miss a Darwin notification. Refresh observations explicitly;
     /// this emits no cross-process notification and cannot create a reload loop.
     public func refreshExternalChanges() async {
-        try? await dbPool.write { db in
-            try self.executionLifecycle?.checkAccess()
+        try? await Self.refreshObservations(in: dbPool, lifecycle: executionLifecycle)
+    }
+
+    private static func refreshObservations(
+        in pool: DatabasePool, lifecycle: DatabaseExecutionLifecycle?,
+    ) async throws {
+        let generation = try lifecycle?.beginWrite()
+        defer { lifecycle?.endWrite() }
+        try await pool.write { db in
+            try lifecycle?.checkWrite(generation)
             try db.notifyChanges(in: .fullDatabase)
         }
     }

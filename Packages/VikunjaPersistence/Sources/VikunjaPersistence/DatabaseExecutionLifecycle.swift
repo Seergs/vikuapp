@@ -11,6 +11,8 @@ public final class DatabaseExecutionLifecycle: @unchecked Sendable {
     private var workers: [UUID: Task<Void, Error>] = [:]
     private var generation = 0
     private var suspended = false
+    private var activeWrites = 0
+    private var writeDrainWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var waiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
 
     public init() {}
@@ -28,8 +30,7 @@ public final class DatabaseExecutionLifecycle: @unchecked Sendable {
     }
 
     @discardableResult
-    public func beginBackgroundExecution() -> UUID {
-        let id = UUID()
+    public func beginBackgroundExecution(_ id: UUID = UUID()) -> UUID {
         update { windows.insert(id) }
         return id
     }
@@ -63,6 +64,58 @@ public final class DatabaseExecutionLifecycle: @unchecked Sendable {
         }
         for waiter in resumed {
             waiter.resume()
+        }
+    }
+
+    /// Register before submitting work to GRDB, which begins a transaction
+    /// before calling the write closure. Admission and suspension share a lock.
+    func beginWrite() throws -> Int {
+        try Task.checkCancellation()
+        return try lock.withLock {
+            guard !suspended else { throw CancellationError() }
+            activeWrites += 1
+            return generation
+        }
+    }
+
+    func checkWrite(_ admittedGeneration: Int?) throws {
+        try Task.checkCancellation()
+        try lock.withLock {
+            guard !suspended, generation == admittedGeneration else { throw CancellationError() }
+        }
+    }
+
+    /// Call only after GRDB has committed or rolled back.
+    func endWrite() {
+        let finished: [CheckedContinuation<Void, Never>] = lock.withLock {
+            activeWrites -= 1
+            guard activeWrites == 0 else { return [] }
+            let finished = Array(writeDrainWaiters.values)
+            writeDrainWaiters.removeAll()
+            return finished
+        }
+        for waiter in finished {
+            waiter.resume()
+        }
+    }
+
+    /// Drain the writer while iOS still grants execution. If another execution
+    /// window is already open, it will drain the writer when it closes.
+    public func waitForSuspendedWrites() async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                lock.withLock {
+                    if !suspended || activeWrites == 0 || Task.isCancelled {
+                        continuation.resume()
+                    } else {
+                        writeDrainWaiters[id] = continuation
+                    }
+                }
+            }
+        } onCancel: {
+            let waiter = self.lock.withLock { self.writeDrainWaiters.removeValue(forKey: id) }
+            waiter?.resume()
         }
     }
 

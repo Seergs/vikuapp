@@ -20,7 +20,9 @@ final class AppExecutionController {
     }
 
     func enterBackground(operation: @escaping @MainActor () async -> Void) {
-        startBackgroundOperation(operation: operation)
+        // The assertion buys time for rollback and widget reads. It does not
+        // authorize new writes or wait for a network synchronization to finish.
+        startBackgroundOperation(allowingWrites: false, operation: operation, completion: {})
         lifecycle.setForeground(false)
     }
 
@@ -28,21 +30,31 @@ final class AppExecutionController {
         operation: @escaping @MainActor () async -> Void,
         completion: @escaping () -> Void = {},
     ) {
-        let id = lifecycle.beginBackgroundExecution()
+        startBackgroundOperation(allowingWrites: true, operation: operation, completion: completion)
+    }
+
+    private func startBackgroundOperation(
+        allowingWrites: Bool,
+        operation: @escaping @MainActor () async -> Void,
+        completion: @escaping () -> Void,
+    ) {
+        let id = UUID()
         let assertion = UIApplication.shared.beginBackgroundTask(withName: "FinishDatabaseWork") { [weak self] in
             // UIKit invokes this expiration handler on the main thread. Suspend
             // synchronously before returning execution time, not in a queued Task.
-            MainActor.assumeIsolated { self?.finish(id) }
+            MainActor.assumeIsolated { self?.expire(id) }
         }
         if assertion != .invalid {
+            if allowingWrites {
+                lifecycle.beginBackgroundExecution(id)
+            }
             completions[id] = completion
             assertions[id] = assertion
             operations[id] = Task { [weak self] in
                 await operation()
-                self?.finish(id)
+                await self?.finish(id)
             }
         } else {
-            lifecycle.endBackgroundExecution(id)
             completion()
         }
     }
@@ -52,13 +64,35 @@ final class AppExecutionController {
         _ operation: @MainActor () async throws -> Value,
     ) async rethrows -> Value {
         let id = lifecycle.beginBackgroundExecution()
-        defer { lifecycle.endBackgroundExecution(id) }
-        return try await operation()
+        let value: Value
+        do {
+            value = try await operation()
+        } catch {
+            await closeDatabaseWindow(id)
+            throw error
+        }
+        await closeDatabaseWindow(id)
+        return value
     }
 
-    private func finish(_ id: UUID) {
-        operations.removeValue(forKey: id)?.cancel()
+    private func closeDatabaseWindow(_ id: UUID) async {
         lifecycle.endBackgroundExecution(id)
+        await lifecycle.waitForSuspendedWrites()
+    }
+
+    private func finish(_ id: UUID) async {
+        await closeDatabaseWindow(id)
+        complete(id)
+    }
+
+    private func expire(_ id: UUID) {
+        operations[id]?.cancel()
+        lifecycle.endBackgroundExecution(id)
+        complete(id)
+    }
+
+    private func complete(_ id: UUID) {
+        operations.removeValue(forKey: id)
         if let assertion = assertions.removeValue(forKey: id) {
             UIApplication.shared.endBackgroundTask(assertion)
         }
@@ -70,8 +104,7 @@ final class AppExecutionController {
         let lifecycle = lifecycle
         let operation = Task {
             await coordinator.syncAllAccounts()
-            // Finish the DB window before telling the scheduler we're done.
-            lifecycle.endBackgroundExecution(id)
+            await closeDatabaseWindow(id)
             task.setTaskCompleted(success: !Task.isCancelled)
         }
         task.expirationHandler = {

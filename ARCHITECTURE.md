@@ -1165,11 +1165,16 @@ rest of the account snapshot. Deleting a task cascades its coverage record.
 
 The app's `AppExecutionController` owns UIKit background assertions and scheduled
 background-sync callbacks. `DatabaseExecutionLifecycle` tracks foreground access
-and independent background execution windows for the process. Widgets and the
-actual shared sync workers finish under the transition assertion; completion of
-one window cannot revoke another. Notification action callbacks also hold a
-window until their work completes. The lifecycle must suspend managed databases
-synchronously before returning the final execution window to iOS.
+and independent background execution windows for the process. On the normal
+background transition, the app closes admission to database writes and cancels
+sync workers unless an independently authorized background operation is still
+running. The transition assertion gives admitted writes time to commit or roll
+back and lets the badge and widget refresh read the committed cache. Scheduled
+sync, notification actions, and App Intents have their own execution windows.
+Closing the final window suspends managed databases synchronously. Normal
+completion waits asynchronously until admitted writes release the writer.
+If iOS expires the assertion, the handler interrupts the writer and returns
+execution immediately, so the normal transition starts draining before expiry.
 
 `LocalStore` opts into GRDB 7.11.1's suspension notifications when constructed with
 the shared lifecycle. Suspension interrupts SQLite work and prevents new writer

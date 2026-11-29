@@ -330,11 +330,10 @@ final class AppContainer {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// Preserve execution until both widgets and the actual sync workers finish.
-    /// Expiration revokes database permission synchronously through the controller.
+    /// Refresh widgets from the committed cache while the writer drains.
     func refreshWidgetSnapshotsBeforeSuspension() {
         executionController.enterBackground { [self] in
-            await finishBackgroundDatabaseWork()
+            await refreshWidgetSnapshots()
         }
     }
 
@@ -374,8 +373,7 @@ final class AppContainer {
     /// account's failure never blocks another's. Call once on launch, not
     /// on every foreground (see `syncNotificationWebhooks`).
     func syncNotificationWebhooksForAllAccounts() async {
-        guard !isUITesting else { return }
-        guard let accounts = try? await accountStore.fetchAccounts() else { return }
+        guard !isUITesting, let accounts = try? await accountStore.fetchAccounts() else { return }
         for account in accounts {
             await syncNotificationWebhooks(account: account)
         }
