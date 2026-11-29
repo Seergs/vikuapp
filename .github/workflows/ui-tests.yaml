@@ -77,3 +77,75 @@ jobs:
           path: ${{ env.RESULT_BUNDLE }}
           if-no-files-found: warn
           retention-days: 14
+
+  visual-snapshots:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      SNAPSHOT_RESULTS: TestResults/VisualSnapshots.xcresult
+      SNAPSHOT_DIFFS: TestResults/VisualSnapshotDiffs
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app
+
+      - name: Fetch visual baselines
+        id: baseline
+        run: scripts/fetch_visual_baselines.sh
+
+      - name: Compare visual snapshots
+        id: snapshots
+        run: |
+          TEST_RUNNER_VIKU_RECORD_SNAPSHOTS=0 xcodebuild test \
+            -project Viku.xcodeproj \
+            -scheme VikuSnapshotTests \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
+            -testLanguage en \
+            -testRegion US \
+            -parallel-testing-enabled NO \
+            -resultBundlePath "$SNAPSHOT_RESULTS" \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Export visual differences
+        if: ${{ !cancelled() && steps.snapshots.outcome == 'failure' }}
+        run: |
+          if [[ -d "$SNAPSHOT_RESULTS" ]]; then
+            xcrun xcresulttool export attachments \
+              --path "$SNAPSHOT_RESULTS" --output-path "$SNAPSHOT_DIFFS" --only-failures
+          fi
+
+      - name: Summarize visual snapshots
+        if: always()
+        env:
+          BASELINE_OUTCOME: ${{ steps.baseline.outcome }}
+          SNAPSHOT_OUTCOME: ${{ steps.snapshots.outcome }}
+        run: |
+          {
+            echo '## Viku visual snapshots'
+            echo
+            echo "- Environment: macOS $(sw_vers -productVersion), $(uname -m), Xcode 26.2, iPhone 17 (iOS 26.2), en-US"
+            echo "- Baseline SHA-256: $(jq -r '.sha256' .github/visual-baselines.json)"
+            echo "- Download baselines: $BASELINE_OUTCOME"
+            echo "- Compare snapshots: $SNAPSHOT_OUTCOME"
+            if [[ -d "$SNAPSHOT_RESULTS" ]] &&
+               report=$(xcrun xcresulttool get test-results summary --path "$SNAPSHOT_RESULTS"); then
+              jq -r '"- Executed: \(.totalTestCount - .skippedTests), failed: \(.failedTests), skipped: \(.skippedTests)"' <<< "$report"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload visual snapshot results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-snapshot-results
+          path: |
+            ${{ env.SNAPSHOT_RESULTS }}
+            ${{ env.SNAPSHOT_DIFFS }}
+            .github/visual-baselines.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
