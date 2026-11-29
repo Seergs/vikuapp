@@ -59,6 +59,15 @@ struct TaskDetailPage {
         )
     }
 
+    func checkDescriptionItem(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let item = app.buttons[title]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertEqual(item.value as? String, "Unchecked", file: file, line: line)
+        item.tap()
+        let checked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Checked'"), object: item)
+        XCTAssertEqual(XCTWaiter.wait(for: [checked], timeout: 5), .completed, file: file, line: line)
+    }
+
     func backToSearch(file: StaticString = #filePath, line: UInt = #line) -> SearchPage {
         let back = app.navigationBars["Task Details"].buttons["Search"]
         XCTAssertTrue(back.waitForExistence(timeout: 5), file: file, line: line)

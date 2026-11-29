@@ -1,12 +1,12 @@
 import SwiftUI
 import VikunjaCore
 
-/// The compact task row shared by every screen that lists tasks (Today,
-/// a project's overview, Search). A circular completion checkbox, a
-/// strikethrough-on-done title, a one-line metadata row (project dot + name,
-/// due date or an "Overdue" label, a link glyph when the task has relations,
-/// and a pending-sync glyph when the task has queued changes), up to two
-/// label pills plus a "+N" overflow pill, and a trailing priority dot.
+/// The compact task row shared by Today, project lists, Search, and Kanban.
+/// A circular completion checkbox, a
+/// strikethrough-on-done title, a metadata row (project dot + name,
+/// due date or an "Overdue" label, description checklist progress, relation
+/// and pending-sync glyphs), up to two label pills plus a "+N" overflow pill,
+/// and a trailing priority dot.
 ///
 /// The whole row is tappable (`onOpen`); the checkbox handles its own tap so
 /// it never bubbles up. Callers supply the long-press menu via
@@ -93,13 +93,8 @@ public struct VikuTaskRow<Menu: View>: View {
         return (project.title, checkboxColor)
     }
 
-    /// Whether the metadata row has anything to show besides the link and
-    /// pending-sync glyphs. When it doesn't (a project overview task with no
-    /// due date), those glyphs move up next to the title. `inlineLabels` also
-    /// counts the task's own labels, since those move into this row instead
-    /// of their own one below.
-    private var hasMetadataLine: Bool {
-        badge != nil || isOverdue || task.dueDate != nil || (inlineLabels && !task.labels.isEmpty)
+    private var hasBaseMetadata: Bool {
+        badge != nil || task.dueDate != nil || (inlineLabels && !task.labels.isEmpty)
     }
 
     private var accessibilityID: String {
@@ -113,7 +108,7 @@ public struct VikuTaskRow<Menu: View>: View {
     /// metadata row to put it in. Concatenating it into the same `Text`
     /// instead of adding a sibling view means it flows after the title's last
     /// line rather than reserving its own column and narrowing the title.
-    private var titleText: Text {
+    private func titleText(hasMetadataLine: Bool) -> Text {
         let title = Text(task.title)
             .font(VikuFont.body)
             .fontWeight(.medium)
@@ -154,7 +149,10 @@ public struct VikuTaskRow<Menu: View>: View {
     }
 
     private var rowContent: some View {
-        HStack(alignment: .top, spacing: VikuSpacing.sm + VikuSpacing.xxs) {
+        let checklistProgress = RichText.checklistProgress(in: task.description)
+        let hasMetadataLine = hasBaseMetadata || checklistProgress != nil
+
+        return HStack(alignment: .top, spacing: VikuSpacing.sm + VikuSpacing.xxs) {
             if let isSelected {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(VikuFont.title2)
@@ -167,7 +165,7 @@ public struct VikuTaskRow<Menu: View>: View {
 
             VStack(alignment: .leading, spacing: VikuSpacing.xs + VikuSpacing.xxs) {
                 HStack(spacing: VikuSpacing.xs) {
-                    titleText
+                    titleText(hasMetadataLine: hasMetadataLine)
                         .accessibilityIdentifier("\(accessibilityID).title")
 
                     if !hasMetadataLine, task.hasRelations {
@@ -175,8 +173,20 @@ public struct VikuTaskRow<Menu: View>: View {
                     }
                 }
 
-                if hasMetadataLine {
-                    metadataRow
+                if let checklistProgress {
+                    // Keep the ring and count together when metadata fills the line.
+                    ViewThatFits(in: .horizontal) {
+                        metadataRow(checklistProgress: checklistProgress)
+
+                        VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
+                            if hasBaseMetadata || task.hasRelations || syncStatus != nil {
+                                metadataRow()
+                            }
+                            TaskRowChecklistProgress(progress: checklistProgress)
+                        }
+                    }
+                } else if hasMetadataLine {
+                    metadataRow()
                 }
 
                 if !task.labels.isEmpty, !inlineLabels {
@@ -215,7 +225,7 @@ public struct VikuTaskRow<Menu: View>: View {
         .accessibilityIdentifier("\(accessibilityID).completion")
     }
 
-    private var metadataRow: some View {
+    private func metadataRow(checklistProgress: RichTextChecklistProgress? = nil) -> some View {
         HStack(spacing: VikuSpacing.xs + VikuSpacing.xxs) {
             if let badge {
                 HStack(spacing: VikuSpacing.xs) {
@@ -247,6 +257,10 @@ public struct VikuTaskRow<Menu: View>: View {
                     Text(DueDateFormatter.compact(dueDate, relativeTo: now, calendar: calendar))
                         .font(.system(size: 12.5, weight: .regular))
                         .foregroundStyle(palette.textSecondary)
+                }
+
+                if let checklistProgress {
+                    TaskRowChecklistProgress(progress: checklistProgress)
                 }
 
                 if task.hasRelations {
@@ -283,6 +297,44 @@ public struct VikuTaskRow<Menu: View>: View {
                 TaskRowExtraLabelsPill(count: remaining)
             }
         }
+    }
+}
+
+private struct TaskRowChecklistProgress: View {
+    let progress: RichTextChecklistProgress
+
+    @Environment(\.vikuPalette) private var palette
+    @ScaledMetric(relativeTo: .caption) private var ringSize = VikuSpacing.sm + VikuSpacing.xs
+    private let ringLineWidth = VikuSpacing.xxs * 0.75
+
+    var body: some View {
+        HStack(spacing: VikuSpacing.xs) {
+            ZStack {
+                let ring = Circle().inset(by: ringLineWidth / 2)
+                ring
+                    .stroke(palette.textTertiary.opacity(0.3), lineWidth: ringLineWidth)
+
+                if progress.completed > 0 {
+                    ring
+                        .trim(from: 0, to: progress.fractionCompleted)
+                        .stroke(
+                            progress.isComplete ? palette.semanticSuccess : palette.brand,
+                            style: StrokeStyle(lineWidth: ringLineWidth, lineCap: .round),
+                        )
+                        .rotationEffect(.degrees(-90))
+                }
+            }
+            .frame(width: ringSize, height: ringSize)
+
+            Text(verbatim: "\(progress.completed.formatted())/\(progress.total.formatted())")
+                .font(VikuFont.caption)
+                .monospacedDigit()
+                .foregroundStyle(progress.isComplete ? palette.semanticSuccessText : palette.textSecondary)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Checklist progress", bundle: .module))
+        .accessibilityValue(Text("\(progress.completed) of \(progress.total)", bundle: .module))
     }
 }
 
