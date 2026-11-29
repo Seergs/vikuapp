@@ -9,6 +9,8 @@ public struct QuickAddSheetView: View {
     @Bindable private var viewModel: QuickAddTaskViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.vikuPalette) private var palette
+    @Environment(\.vikuReferenceDate) private var referenceDate
+    @Environment(\.calendar) private var calendar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFocused: Bool
     @State private var isShowingProjectPicker = false
@@ -132,7 +134,6 @@ public struct QuickAddSheetView: View {
         }
     }
 
-    @ViewBuilder
     private var titleField: some View {
         #if os(iOS)
         ZStack(alignment: .topLeading) {
@@ -217,7 +218,12 @@ public struct QuickAddSheetView: View {
                 remove: { viewModel.pickDueDate(nil) },
                 content: {
                     Button { isShowingDueDatePicker = true } label: {
-                        selectionChipLabel("calendar", title: DueDateFormatter.compact(dueDate))
+                        selectionChipLabel(
+                            "calendar",
+                            title: DueDateFormatter.compact(
+                                dueDate, relativeTo: referenceDate ?? Date(), calendar: calendar,
+                            ),
+                        )
                     }
                     .accessibilityLabel(Text("Due Date", bundle: .module))
                     .accessibilityIdentifier("quickAdd.dueDate")

@@ -37,6 +37,7 @@
 		B23900000000000000000016 /* VikuNavigation in Frameworks */ = {isa = PBXBuildFile; productRef = DE514324E51E7BE04FBC43F0 /* VikuNavigation */; };
 		B23900000000000000000017 /* VikuDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 887DB5E3A518911BD1897E4B /* VikuDesignSystem */; };
 		B23900000000000000000018 /* SnapshotTesting in Frameworks */ = {isa = PBXBuildFile; productRef = B2390000000000000000000A /* SnapshotTesting */; };
+		B23900000000000000000019 /* Tasks in Frameworks */ = {isa = PBXBuildFile; productRef = CB1292EB9627A6D204BBA18B /* Tasks */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -192,6 +193,7 @@
 				B23900000000000000000016 /* VikuNavigation in Frameworks */,
 				B23900000000000000000017 /* VikuDesignSystem in Frameworks */,
 				B23900000000000000000018 /* SnapshotTesting in Frameworks */,
+				B23900000000000000000019 /* Tasks in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -381,6 +383,7 @@
 				DE514324E51E7BE04FBC43F0 /* VikuNavigation */,
 				887DB5E3A518911BD1897E4B /* VikuDesignSystem */,
 				B2390000000000000000000A /* SnapshotTesting */,
+				CB1292EB9627A6D204BBA18B /* Tasks */,
 			);
 			productName = VikuSnapshotTests;
 			productReference = B23900000000000000000002 /* VikuSnapshotTests.xctest */;
