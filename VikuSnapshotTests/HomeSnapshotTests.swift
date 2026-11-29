@@ -11,68 +11,51 @@ import XCTest
 @MainActor
 final class HomeSnapshotTests: XCTestCase {
     func testPopulatedHome() async throws {
-        let timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
-        let locale = Locale(identifier: "en_US")
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        calendar.locale = locale
-        let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: 12)))
-        let viewModel = try await makeViewModel(today: today, calendar: calendar)
+        let viewModel = try await makeViewModel()
+        VisualSnapshot().assert(home(viewModel), named: "populated-light")
+    }
 
-        let view = NavigationStack {
+    func testPopulatedHomeDark() async throws {
+        let viewModel = try await makeViewModel()
+        VisualSnapshot(colorScheme: .dark).assert(home(viewModel), named: "populated-dark")
+    }
+
+    func testEmptyHome() async throws {
+        let viewModel = try await makeViewModel(populated: false)
+        VisualSnapshot().assert(home(viewModel), named: "empty")
+    }
+
+    func testHomeLoadFailure() async throws {
+        let viewModel = try await makeViewModel(failure: .offline)
+        VisualSnapshot().assert(home(viewModel), named: "load-failure")
+    }
+
+    private func home(_ viewModel: TodayViewModel) -> some View {
+        NavigationStack {
             HomeRootView(viewModel: viewModel)
-        }
-        .environment(AppRouter())
-        .environment(\.vikuReferenceDate, today)
-        .environment(\.calendar, calendar)
-        .environment(\.timeZone, timeZone)
-        .environment(\.locale, locale)
-        .environment(\.dynamicTypeSize, .large)
-        .environment(\.colorScheme, .light)
-        .transaction { $0.disablesAnimations = true }
-
-        let traits = UITraitCollection { traits in
-            traits.userInterfaceStyle = .light
-            traits.userInterfaceIdiom = .phone
-            traits.horizontalSizeClass = .compact
-            traits.verticalSizeClass = .regular
-            traits.displayScale = 3
-            traits.preferredContentSizeCategory = .large
-        }
-
-        // Keep locally recorded PNGs in the repository's ignored DerivedData directory.
-        let directory = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appending(path: "DerivedData/VisualBaselines/HomeSnapshotTests")
-        let isRecording = ProcessInfo.processInfo.environment["VIKU_RECORD_SNAPSHOTS"] == "1"
-        let failure = verifySnapshot(
-            of: view,
-            as: .image(layout: .fixed(width: 402, height: 874), traits: traits),
-            named: "populated-light",
-            record: isRecording ? .all : .never,
-            snapshotDirectory: directory.path(),
-        )
-        if let failure {
-            XCTFail(failure)
         }
     }
 
-    private func makeViewModel(today: Date, calendar: Calendar) async throws -> TodayViewModel {
+    private func makeViewModel(populated: Bool = true, failure: VikunjaError? = nil) async throws -> TodayViewModel {
+        let today = VisualSnapshot.referenceDate
+        let calendar = VisualSnapshot.standardCalendar
         let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
         let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: today))
-
         let projectID = EntityID.remote(1)
         let projects = FakeProjectRepository()
         projects.projects = [Project(id: projectID, title: "Studio")]
+        projects.fetchError = failure
+
         let tasks = FakeTaskRepository()
-        tasks.tasks = [
-            VikunjaTask(id: .remote(1), title: "Review sketches", dueDate: yesterday, projectID: projectID),
-            VikunjaTask(
-                id: .remote(2), title: "Send the proposal", dueDate: today, priority: .high, projectID: projectID,
-            ),
-            VikunjaTask(id: .remote(3), title: "Plan next week", dueDate: tomorrow, projectID: projectID),
-        ]
+        if populated, failure == nil {
+            tasks.tasks = [
+                VikunjaTask(id: .remote(1), title: "Review sketches", dueDate: yesterday, projectID: projectID),
+                VikunjaTask(
+                    id: .remote(2), title: "Send the proposal", dueDate: today, priority: .high, projectID: projectID,
+                ),
+                VikunjaTask(id: .remote(3), title: "Plan next week", dueDate: tomorrow, projectID: projectID),
+            ]
+        }
 
         let sync = TestScreenSync()
         let viewModel = TodayViewModel(
@@ -86,7 +69,76 @@ final class HomeSnapshotTests: XCTestCase {
             toastPresenter: FakeToastPresenter(),
         )
         await viewModel.load()
-        XCTAssertEqual(viewModel.tasks.map(\.id).sorted(), tasks.tasks.map(\.id).sorted())
+        if let failure {
+            XCTAssertEqual(viewModel.loadState, .failure(failure.displayMessage))
+        } else {
+            XCTAssertEqual(viewModel.loadState, .loaded)
+            XCTAssertEqual(viewModel.tasks.map(\.id).sorted(), tasks.tasks.map(\.id).sorted())
+        }
         return viewModel
+    }
+}
+
+@MainActor
+struct VisualSnapshot {
+    nonisolated static let referenceDate = Date(timeIntervalSince1970: 1_768_478_400) // January 15, 2026 at noon UTC.
+    static let standardCalendar = Self().calendar
+
+    var colorScheme: ColorScheme = .light
+    var locale = Locale(identifier: "en_US")
+    var textSize: DynamicTypeSize = .large
+    var size = CGSize(width: 402, height: 874)
+
+    var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        calendar.locale = locale
+        return calendar
+    }
+
+    func assert(
+        _ content: some View,
+        named name: String,
+        file: StaticString = #filePath,
+        testName: String = #function,
+        line: UInt = #line,
+    ) {
+        let view = content
+            .environment(AppRouter())
+            .environment(\.vikuReferenceDate, Self.referenceDate)
+            .environment(\.calendar, calendar)
+            .environment(\.timeZone, calendar.timeZone)
+            .environment(\.locale, locale)
+            .environment(\.dynamicTypeSize, textSize)
+            .environment(\.colorScheme, colorScheme)
+            .transaction { $0.disablesAnimations = true }
+
+        let traits = UITraitCollection { traits in
+            traits.userInterfaceStyle = colorScheme == .dark ? .dark : .light
+            traits.userInterfaceIdiom = .phone
+            traits.horizontalSizeClass = .compact
+            traits.verticalSizeClass = .regular
+            traits.displayScale = 3
+            traits.preferredContentSizeCategory = UIContentSizeCategory(textSize)
+        }
+
+        let source = URL(fileURLWithPath: String(describing: file))
+        let directory = source.deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "DerivedData/VisualBaselines")
+            .appending(path: source.deletingPathExtension().lastPathComponent)
+        let isRecording = ProcessInfo.processInfo.environment["VIKU_RECORD_SNAPSHOTS"] == "1"
+        let failure = verifySnapshot(
+            of: view,
+            as: .image(layout: .fixed(width: size.width, height: size.height), traits: traits),
+            named: name,
+            record: isRecording ? .all : .never,
+            snapshotDirectory: directory.path(),
+            file: file,
+            testName: testName,
+            line: line,
+        )
+        if let failure {
+            XCTFail(failure, file: file, line: line)
+        }
     }
 }
