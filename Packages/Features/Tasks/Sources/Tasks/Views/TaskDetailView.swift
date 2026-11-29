@@ -129,6 +129,8 @@ public struct TaskDetailView: View {
                             Image(systemName: "checkmark")
                                 .fontWeight(.semibold)
                         }
+                        .accessibilityLabel(Text("Save", bundle: .module))
+                        .accessibilityIdentifier("taskDetail.finishEditing")
                     }
                 }
                 if let status = pendingSyncStatuses[SyncItemKey(kind: .task, id: viewModel.task.id)] {
@@ -567,42 +569,57 @@ public struct TaskDetailView: View {
 
     @ViewBuilder
     private func descriptionRow(task: VikunjaTask) -> some View {
-        if isEditingDescription {
-            // Multi-line (`axis: .vertical`) so it grows with the text and
-            // Return inserts a line break, matching a description's normal
-            // multi-paragraph use — unlike the title, there's no `onSubmit`
-            // here since a multi-line field never submits on Return. Committing
-            // happens via the nav bar checkmark below, or by tapping
-            // elsewhere (see `focusedField`'s `onChange` above).
-            TextField(
-                String(localized: "Add description...", bundle: .module),
-                text: $descriptionDraft,
-                axis: .vertical,
-            )
-            .font(VikuFont.callout)
-            .foregroundStyle(palette.textSecondary)
-            .focused($focusedField, equals: .description)
-            .padding(.top, VikuSpacing.md)
-        } else if let description = task.description, !RichText.isEmpty(description) {
-            // Text opens the editor; checkbox buttons own their taps.
-            RichTextView(
-                html: description,
-                taskTogglingEnabled: !viewModel.isUpdatingDescriptionCheckbox,
-                onTaskToggle: { index in
-                    Task { await viewModel.toggleDescriptionCheckbox(at: index, in: description) }
-                },
-                onTextTap: beginEditingDescription,
-            )
-            .foregroundStyle(palette.textSecondary)
-            .padding(.top, VikuSpacing.md)
-        } else {
-            Text("Add description...", bundle: .module)
-                .font(VikuFont.callout)
-                .foregroundStyle(palette.textTertiary)
-                .contentShape(Rectangle())
-                .onTapGesture { beginEditingDescription() }
-                .padding(.top, VikuSpacing.md)
+        let description = task.description ?? ""
+        let blocks = RichText.parse(description)
+
+        VStack(alignment: .leading, spacing: 0) {
+            if isEditingDescription {
+                descriptionEditor
+            } else if !blocks.isEmpty {
+                let richText = RichTextView(
+                    blocks: blocks,
+                    taskTogglingEnabled: !viewModel.isUpdatingDescriptionCheckbox,
+                    onTaskToggle: { index in
+                        Task { await viewModel.toggleDescriptionCheckbox(at: index, in: description) }
+                    },
+                    onTextTap: beginEditingDescription,
+                )
+                richText.foregroundStyle(palette.textSecondary)
+
+                if !richText.hasTextTapTarget {
+                    Button(action: beginEditingDescription) {
+                        Text("Edit Description", bundle: .module)
+                            .font(VikuFont.footnote)
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(minHeight: VikuSpacing.xxl)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("taskDetail.editDescription")
+                }
+            } else {
+                Text("Add description...", bundle: .module)
+                    .font(VikuFont.callout)
+                    .foregroundStyle(palette.textTertiary)
+                    .contentShape(Rectangle())
+                    .onTapGesture { beginEditingDescription() }
+            }
         }
+        .padding(.top, VikuSpacing.md)
+    }
+
+    private var descriptionEditor: some View {
+        // Return inserts a line break. The toolbar checkmark or a change
+        // in focus commits the edit.
+        TextField(
+            String(localized: "Add description...", bundle: .module),
+            text: $descriptionDraft,
+            axis: .vertical,
+        )
+        .font(VikuFont.callout)
+        .foregroundStyle(palette.textSecondary)
+        .focused($focusedField, equals: .description)
+        .accessibilityIdentifier("taskDetail.descriptionEditor")
     }
 
     private func swatchColor(_ project: Project) -> Color {

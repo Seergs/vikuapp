@@ -685,6 +685,16 @@
         }
       }
     },
+    "Edit Description": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar descripción"
+          }
+        }
+      }
+    },
     "High": {
       "localizations": {
         "es": {

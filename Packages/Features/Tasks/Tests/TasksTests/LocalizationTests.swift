@@ -87,6 +87,7 @@ struct LocalizationTests {
         ("Cancel", "Cancelar"),
         ("Task title", "Título de la tarea"),
         ("Add description...", "Agregar descripción..."),
+        ("Edit Description", "Editar descripción"),
         ("Due", "Vence"),
         ("Set due date", "Definir fecha de vencimiento"),
         ("Set priority", "Definir prioridad"),

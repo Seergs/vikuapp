@@ -114,6 +114,17 @@ actor UITestAuxiliaryRepository: AuthServiceProtocol, LabelRepositoryProtocol, U
         fromTask taskID: Int,
         previewSize: AttachmentPreviewSize?,
     ) async throws -> Data {
+        if taskID == 2, id == 1 {
+            // A 64 × 64 PNG for the image-only task description.
+            let image = """
+            iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAeklEQVR4nO3PUQkAIBTAwFfPYgYxqSH8OITB\
+            Atxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAW\
+            NKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYBO5MRWgdz2wMAAAAASUVORK5CYII=
+            """
+            if let data = Data(base64Encoded: image) {
+                return data
+            }
+        }
         throw UITestFixtureError.unsupported("downloadAttachment")
     }
 
