@@ -91,6 +91,7 @@ struct SettingsView: View {
                     connectionName: activeAccountName,
                     connectionHost: activeAccountHost,
                     userDisplayName: defaultProjectViewModel.accountDisplayName,
+                    avatar: defaultProjectViewModel.accountAvatar,
                 ) {
                     router.push(SettingsRoute.connections)
                 }
@@ -270,6 +271,9 @@ struct SettingsView: View {
         .task {
             await defaultProjectViewModel.load()
         }
+        .task(id: defaultProjectViewModel.accountUsername) { [username = defaultProjectViewModel.accountUsername] in
+            await defaultProjectViewModel.loadAvatar(username: username)
+        }
         .task {
             await homeSelectionViewModel.load()
         }
@@ -360,8 +364,7 @@ private struct SettingsNavigationRow: View {
     }
 }
 
-/// The Connection section's lead row: the signed-in Vikunja user's avatar
-/// (initials drawn from `userDisplayName`, not `connectionName`), the
+/// The Connection section's lead row: the signed-in Vikunja user's avatar, the
 /// connection's name in bold, and its host below it, plus a "Change" button
 /// that opens the connections list. Unlike `SettingsNavigationRow`, only the
 /// button navigates, so the name/host themselves stay non-interactive. A
@@ -372,13 +375,14 @@ private struct AccountSummaryRow: View {
     let connectionName: String
     let connectionHost: String
     let userDisplayName: String?
+    let avatar: CGImage?
     let onChange: () -> Void
 
     @Environment(\.vikuPalette) private var palette
 
     var body: some View {
         HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
-            AccountAvatarView(userDisplayName: userDisplayName)
+            AccountAvatarView(userDisplayName: userDisplayName, avatar: avatar)
 
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                 Text(verbatim: connectionName)
@@ -401,22 +405,30 @@ private struct AccountSummaryRow: View {
     }
 }
 
-/// A circular avatar showing the signed-in user's initials in two letters, on
-/// a brand-colored background — mirrors the system "contact initials" look
-/// used elsewhere for accounts without a profile photo.
+/// A circular profile image with initials as the local fallback.
 private struct AccountAvatarView: View {
     let userDisplayName: String?
+    let avatar: CGImage?
 
     @Environment(\.vikuPalette) private var palette
+    private let size: CGFloat = 34
 
     var body: some View {
         Circle()
             .fill(palette.brand)
-            .frame(width: 34, height: 34)
+            .frame(width: size, height: size)
             .overlay {
-                Text(verbatim: initials)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.brandForeground)
+                if let avatar {
+                    Image(decorative: avatar, scale: 1)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipShape(Circle())
+                } else {
+                    Text(verbatim: initials)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.brandForeground)
+                }
             }
     }
 

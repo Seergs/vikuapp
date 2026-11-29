@@ -103,6 +103,16 @@ public struct VikunjaInstanceClientFactory: InstanceClientFactoryProtocol {
         )
     }
 
+    public func makeUserAvatarRepository(
+        baseURL: URL,
+        tokenProvider: @escaping @Sendable () async throws -> String?,
+    ) -> UserAvatarRepositoryProtocol? {
+        let client = URLSessionAPIClient(baseURL: baseURL, authTokenProvider: tokenProvider)
+        return VikunjaUserAvatarRepository(
+            client: client, capabilityProvider: VikunjaCapabilityProvider(client: client),
+        )
+    }
+
     public func makeTaskAttachmentRepository(
         baseURL: URL,
         tokenProvider: @escaping @Sendable () async throws -> String?,
