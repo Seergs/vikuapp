@@ -60,6 +60,7 @@ nonisolated enum UITestFixtures {
             ),
             VikunjaTask(
                 id: 2, title: "UI Test: Review overdue",
+                description: #"<p><img src="/api/v2/tasks/2/attachments/1" alt="Test image"></p>"#,
                 dueDate: calendar.date(byAdding: .day, value: -1, to: noon), projectID: 1,
             ),
         ]
