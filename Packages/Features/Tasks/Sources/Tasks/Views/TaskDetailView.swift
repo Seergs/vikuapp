@@ -26,7 +26,7 @@ public struct TaskDetailView: View {
     @Environment(\.vikuPalette) private var palette
     @Environment(\.pendingSyncStatuses) private var pendingSyncStatuses
     @State private var isShowingDueDatePicker = false
-    @State private var reminderEditTarget: ReminderEditTarget?
+    @State private var reminderSheet: ReminderSheet?
     @State private var isShowingLabelPicker = false
     @State private var isShowingMovePicker = false
     @State private var isShowingDuplicateSheet = false
@@ -62,12 +62,13 @@ public struct TaskDetailView: View {
         case description
     }
 
-    /// `nil` index means "creating a new reminder"; `reminder` is only used
-    /// to prefill the sheet when editing an existing one.
-    private struct ReminderEditTarget: Identifiable {
-        let id = UUID()
-        let index: Int?
-        let reminder: TaskReminder?
+    private enum ReminderSheet: Identifiable {
+        case create
+        case manage
+
+        var id: Self {
+            self
+        }
     }
 
     /// Wraps an already-built `QuickAddTaskViewModel` so `.sheet(item:)` can
@@ -175,7 +176,7 @@ public struct TaskDetailView: View {
                             isShowingLabelPicker = true
                         }
                         Button(String(localized: "Reminders", bundle: .module), systemImage: "bell") {
-                            reminderEditTarget = ReminderEditTarget(index: nil, reminder: nil)
+                            openReminders()
                         }
                         Divider()
                         Button(String(localized: "Add Relation", bundle: .module), systemImage: "link") {
@@ -244,24 +245,19 @@ public struct TaskDetailView: View {
                 }
                 .vikuNativeSheetAppearance()
             }
-            .sheet(item: $reminderEditTarget) { target in
-                ReminderPickerSheet(
-                    initialReminder: target.reminder,
-                    dueDate: viewModel.task.dueDate,
-                    onSave: { reminder in
-                        Task {
-                            if let index = target.index {
-                                await viewModel.updateReminder(at: index, to: reminder)
-                            } else {
-                                await viewModel.addReminder(reminder)
-                            }
-                        }
-                    },
-                    onDelete: target.index.map { index in
-                        { Task { await viewModel.removeReminder(at: index) } }
-                    },
-                )
-                .vikuNativeSheetAppearance()
+            .sheet(item: $reminderSheet) { sheet in
+                switch sheet {
+                case .create:
+                    ReminderPickerSheet(
+                        initialReminder: nil,
+                        dueDate: viewModel.task.dueDate,
+                        onSave: { reminder in Task { await viewModel.addReminderFromDetail(reminder) } },
+                    )
+                    .vikuNativeSheetAppearance()
+                case .manage:
+                    TaskRemindersSheet(viewModel: viewModel)
+                        .vikuNativeSheetAppearance()
+                }
             }
             .sheet(isPresented: $isShowingLabelPicker) {
                 LabelPickerSheet(
@@ -448,6 +444,11 @@ public struct TaskDetailView: View {
         Task { await viewModel.setDescription(newDescription) }
     }
 
+    private func openReminders() {
+        guard !viewModel.isUpdatingReminders else { return }
+        reminderSheet = viewModel.task.reminders.isEmpty ? .create : .manage
+    }
+
     private func openRelation(_ relation: TaskRelation) {
         Task {
             if let (task, project) = await viewModel.loadRelatedTask(relation) {
@@ -523,9 +524,7 @@ public struct TaskDetailView: View {
         RemindersSection(
             reminders: task.reminders,
             deliveryWarning: viewModel.reminderDeliveryWarning,
-            onAdd: { reminderEditTarget = ReminderEditTarget(index: nil, reminder: nil) },
-            onEdit: { index in reminderEditTarget = ReminderEditTarget(index: index, reminder: task.reminders[index]) },
-            onRemove: { index in Task { await viewModel.removeReminder(at: index) } },
+            onOpen: openReminders,
         )
 
         LabelsSection(labels: task.labels) { isShowingLabelPicker = true }

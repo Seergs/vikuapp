@@ -536,15 +536,19 @@ struct TaskDetailViewModelTests {
         )
         let reminder = TaskReminder(reminder: Date(timeIntervalSince1970: 1_700_000_000))
 
-        await viewModel.addReminder(reminder)
+        let error = await viewModel.addReminder(reminder)
 
+        #expect(error == nil)
         #expect(viewModel.task.reminders == [reminder])
+        #expect(repository.updatedTasks.last?.reminders == [reminder])
     }
 
-    @Test
-    func `add reminder reverts when the server rejects the update`() async {
+    @Test(arguments: [false, true])
+    func `add reminder reports a failure and rolls back`(fromDetail: Bool) async {
         let repository = FakeTaskRepository()
-        repository.updateError = .network("offline")
+        let toast = FakeToastPresenter()
+        let updateError = VikunjaError.network("offline")
+        repository.updateError = updateError
         let viewModel = TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             task: VikunjaTask(id: 1, title: "Write report", projectID: 1),
@@ -555,10 +559,19 @@ struct TaskDetailViewModelTests {
             commentRepository: FakeTaskCommentRepository(),
             attachmentRepository: FakeTaskAttachmentRepository(),
             projectRepository: FakeProjectRepository(),
-            toastPresenter: FakeToastPresenter(),
+            toastPresenter: toast,
         )
 
-        await viewModel.addReminder(TaskReminder(reminder: Date()))
+        let reminder = TaskReminder(reminder: Date())
+        if fromDetail {
+            await viewModel.addReminderFromDetail(reminder)
+            #expect(toast.shownMessages.map(\.message) == [updateError.displayMessage])
+            #expect(toast.shownMessages.first?.style == .error)
+        } else {
+            let error = await viewModel.addReminder(reminder)
+            #expect(error == updateError.displayMessage)
+            #expect(toast.shownMessages.isEmpty)
+        }
 
         #expect(viewModel.task.reminders.isEmpty)
     }
@@ -581,8 +594,9 @@ struct TaskDetailViewModelTests {
         )
         let replacement = TaskReminder(reminder: Date(timeIntervalSince1970: 1_800_000_000))
 
-        await viewModel.updateReminder(at: 0, to: replacement)
+        let error = await viewModel.updateReminder(at: 0, matching: original, to: replacement)
 
+        #expect(error == nil)
         #expect(viewModel.task.reminders == [replacement])
     }
 
@@ -590,9 +604,10 @@ struct TaskDetailViewModelTests {
     func `remove reminder deletes the entry at the given index`() async {
         let repository = FakeTaskRepository()
         let reminder = TaskReminder(reminder: Date(timeIntervalSince1970: 1_700_000_000))
+        let other = TaskReminder(reminder: Date(timeIntervalSince1970: 1_800_000_000))
         let viewModel = TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            task: VikunjaTask(id: 1, title: "Write report", projectID: 1, reminders: [reminder]),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 1, reminders: [reminder, other]),
             project: Project(id: 1, title: "Work"),
             repository: repository,
             labelRepository: FakeLabelRepository(),
@@ -603,9 +618,39 @@ struct TaskDetailViewModelTests {
             toastPresenter: FakeToastPresenter(),
         )
 
-        await viewModel.removeReminder(at: 0)
+        let error = await viewModel.removeReminder(at: 0, matching: reminder)
 
-        #expect(viewModel.task.reminders.isEmpty)
+        #expect(error == nil)
+        #expect(viewModel.task.reminders == [other])
+        #expect(repository.updatedTasks.last?.reminders == [other])
+    }
+
+    @Test
+    func `stale reminder selections cannot edit or delete a different reminder`() async {
+        let repository = FakeTaskRepository()
+        let original = TaskReminder(reminder: Date(timeIntervalSince1970: 1_700_000_000))
+        let remaining = TaskReminder(reminder: Date(timeIntervalSince1970: 1_800_000_000))
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 1, reminders: [original, remaining]),
+            project: Project(id: 1, title: "Work"),
+            repository: repository,
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            commentRepository: FakeTaskCommentRepository(),
+            attachmentRepository: FakeTaskAttachmentRepository(),
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: FakeToastPresenter(),
+        )
+        let removal = await viewModel.removeReminder(at: 0, matching: original)
+        let staleEdit = await viewModel.updateReminder(at: 0, matching: original, to: original)
+        let staleRemoval = await viewModel.removeReminder(at: 0, matching: original)
+
+        #expect(removal == nil)
+        #expect(staleEdit != nil)
+        #expect(staleRemoval != nil)
+        #expect(viewModel.task.reminders == [remaining])
+        #expect(repository.updatedTasks.count == 1)
     }
 
     @Test
