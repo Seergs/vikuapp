@@ -1423,10 +1423,16 @@ struct TaskDetailViewModelTests {
         #expect(toastPresenter.shownMessages.contains { $0.style == .success })
     }
 
-    @Test
-    func `upload attachment surfaces an error toast on failure`() async {
+    @Test(arguments: [
+        (TaskAttachmentUploadError.tooLarge as (any Error)?, "The file is too large."),
+        (nil, "Couldn't add the attachment."),
+    ])
+    func `upload attachment surfaces the applicable error toast without confirming the upload`(
+        error: (any Error)?, message: String,
+    ) async {
         let attachmentRepository = FakeTaskAttachmentRepository()
-        attachmentRepository.uploadError = .network("offline")
+        attachmentRepository.uploadError = error
+        attachmentRepository.confirmsUpload = error != nil
         let toastPresenter = FakeToastPresenter()
         let viewModel = TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
@@ -1445,7 +1451,9 @@ struct TaskDetailViewModelTests {
 
         #expect(viewModel.attachments.isEmpty)
         #expect(viewModel.isUploadingAttachment == false)
-        #expect(toastPresenter.shownMessages.contains { $0.style == .error })
+        #expect(toastPresenter.shownMessages.count == 1)
+        #expect(toastPresenter.shownMessages.first?.style == .error)
+        #expect(toastPresenter.shownMessages.first?.message == message)
     }
 
     @Test

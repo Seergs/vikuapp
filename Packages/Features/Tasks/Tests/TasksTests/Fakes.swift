@@ -338,7 +338,8 @@ final class FakeTaskAttachmentRepository: TaskAttachmentRepositoryProtocol, @unc
     var attachments: [TaskAttachment] = []
     var downloadData: [Int: Data] = [:]
     var fetchError: (any Error)?
-    var uploadError: VikunjaError?
+    var uploadError: (any Error)?
+    var confirmsUpload = true
     var downloadError: VikunjaError?
     var deleteError: VikunjaError?
     struct RecordedUpload: Sendable {
@@ -378,6 +379,7 @@ final class FakeTaskAttachmentRepository: TaskAttachmentRepositoryProtocol, @unc
             throw uploadError
         }
         uploaded.append(RecordedUpload(fileName: fileName, mimeType: mimeType, size: data.count, taskID: taskID))
+        guard confirmsUpload else { return [] }
         let created = TaskAttachment(
             id: nextID,
             taskID: taskID,
