@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Add Details": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregar detalles"
+          }
+        }
+      }
+    },
     "Add Reminder": {
       "localizations": {
         "en": {
@@ -629,6 +639,16 @@
         }
       }
     },
+    "Add Subtask": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agregar subtarea"
+          }
+        }
+      }
+    },
     "Add labels…": {
       "localizations": {
         "es": {
@@ -1045,6 +1065,16 @@
         }
       }
     },
+    "Multiple reminders": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varios recordatorios"
+          }
+        }
+      }
+    },
     "Needs clarification": {
       "localizations": {
         "es": {
@@ -1181,6 +1211,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Relación agregada"
+          }
+        }
+      }
+    },
+    "Relate": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relacionar"
           }
         }
       }

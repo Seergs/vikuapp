@@ -10,29 +10,26 @@ final class TaskRemindersTests: XCTestCase {
         _ = today.openTask("UI Test: Plan today")
 
         let app = application.app
-        app.buttons["taskDetail.more"].tap()
-        let reminders = app.buttons["Reminders"]
-        XCTAssertTrue(reminders.waitForExistence(timeout: 5))
-        reminders.tap()
-
         let list = app.navigationBars["Reminders"]
-        let addReminder = app.buttons["taskReminders.add"]
         let row = app.buttons["taskReminders.row.0"]
         let secondRow = app.buttons["taskReminders.row.1"]
         let picker = app.navigationBars["Reminder"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        XCTAssertFalse(list.exists)
-        picker.buttons["Cancel"].tap()
-        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
+        openAndCancelReminderFromToolbar(in: app)
 
-        let detailReminders = app.buttons["taskDetail.reminders"]
-        XCTAssertTrue(detailReminders.wait(for: \.label, toEqual: "Add Reminder", timeout: 5))
-        detailReminders.tap()
+        let addShortcut = app.buttons["taskDetail.reminders.shortcut"]
+        let addDetails = app.staticTexts["Add Details"]
+        XCTAssertTrue(addShortcut.waitForExistence(timeout: 5))
+        XCTAssertTrue(addDetails.exists)
+        XCTAssertGreaterThan(addShortcut.frame.minX, addDetails.frame.maxX)
+        addShortcut.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertFalse(list.exists)
         picker.buttons["Save"].tap()
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(detailReminders.wait(for: \.label, toEqual: "Manage", timeout: 5))
+        let detailReminders = app.buttons["taskDetail.reminders"]
+        XCTAssertTrue(detailReminders.waitForExistence(timeout: 5))
+        XCTAssertFalse(addShortcut.exists)
+        XCTAssertFalse(addDetails.exists)
         detailReminders.tap()
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -48,11 +45,7 @@ final class TaskRemindersTests: XCTestCase {
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("after due date"))
 
-        addReminder.tap()
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
-        picker.buttons["Save"].tap()
-        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(secondRow.waitForExistence(timeout: 5))
+        assertMultipleRemindersAreSummarized(in: app)
 
         row.swipeLeft()
         let remove = app.buttons["taskReminders.remove"]
@@ -66,10 +59,46 @@ final class TaskRemindersTests: XCTestCase {
         app.buttons["Remove Reminder"].tap()
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
         XCTAssertTrue(list.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(detailReminders.wait(for: \.label, toEqual: "Add Reminder", timeout: 5))
-        detailReminders.tap()
+        XCTAssertTrue(addShortcut.waitForExistence(timeout: 5))
+        XCTAssertTrue(addDetails.exists)
+        addShortcut.tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertFalse(list.exists)
+    }
+
+    private func assertMultipleRemindersAreSummarized(in app: XCUIApplication) {
+        let list = app.navigationBars["Reminders"]
+        let picker = app.navigationBars["Reminder"]
+        let secondRow = app.buttons["taskReminders.row.1"]
+        app.buttons["taskReminders.add"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.buttons["Save"].tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(secondRow.waitForExistence(timeout: 5))
+
+        list.buttons["Done"].tap()
+        XCTAssertTrue(list.waitForNonExistence(timeout: 5))
+        let detailReminders = app.buttons["taskDetail.reminders"]
+        let summary = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Multiple reminders"),
+            object: detailReminders,
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [summary], timeout: 5), .completed)
+        detailReminders.tap()
+        XCTAssertTrue(secondRow.waitForExistence(timeout: 5))
+    }
+
+    private func openAndCancelReminderFromToolbar(in app: XCUIApplication) {
+        app.buttons["taskDetail.more"].tap()
+        let reminders = app.buttons["taskDetail.toolbar.reminders"]
+        XCTAssertTrue(reminders.waitForExistence(timeout: 5))
+        reminders.tap()
+
+        let picker = app.navigationBars["Reminder"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.navigationBars["Reminders"].exists)
+        picker.buttons["Cancel"].tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
     }
 
     private func captureSwipeAction(_ button: XCUIElement) {

@@ -10,49 +10,40 @@ import VikuUI
 /// as a checklist, not a relation list.
 struct RelationsSection: View {
     @Bindable var viewModel: TaskDetailViewModel
+    let groups: [(kind: RelationKind, relations: [TaskRelation])]
     let onAdd: () -> Void
     let onOpenRelation: (TaskRelation) -> Void
 
     @Environment(\.vikuPalette) private var palette
 
     var body: some View {
-        let task = viewModel.task
-        let groups = relationGroups(for: task)
-
-        SectionBlock(
-            title: String(localized: "Relations", bundle: .module),
-            trailing: AnyView(SectionHeaderButton(
-                title: String(localized: "Add", bundle: .module),
-                action: onAdd,
-            )),
-        ) {
-            if groups.isEmpty {
-                Text("No relations with other tasks.", bundle: .module)
-                    .font(VikuFont.subheadline)
-                    .foregroundStyle(palette.textTertiary)
-            } else {
-                VStack(alignment: .leading, spacing: VikuSpacing.md) {
-                    ForEach(groups, id: \.kind) { group in
-                        RelationGroupView(
-                            kind: group.kind,
-                            relations: group.relations,
-                            projectTitle: projectTitle(for:),
-                            onTap: onOpenRelation,
-                            onToggleDone: { relation in
-                                Task { await viewModel.toggleDone(for: relation, kind: group.kind) }
-                            },
-                            onRemove: { relation in
-                                Task { await viewModel.removeRelation(relation, kind: group.kind) }
-                            },
-                        )
-                    }
+        SectionBlock(title: String(localized: "Relations", bundle: .module)) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(groups, id: \.kind) { group in
+                    RelationGroupView(
+                        kind: group.kind,
+                        relations: group.relations,
+                        projectTitle: projectTitle(for:),
+                        onTap: onOpenRelation,
+                        onToggleDone: { relation in
+                            Task { await viewModel.toggleDone(for: relation, kind: group.kind) }
+                        },
+                        onRemove: { relation in
+                            Task { await viewModel.removeRelation(relation, kind: group.kind) }
+                        },
+                    )
+                    Divider().padding(.horizontal, VikuSpacing.md)
                 }
+
+                DetailAddRow(title: String(localized: "Add Relation", bundle: .module), action: onAdd)
+                    .accessibilityIdentifier("taskDetail.addRelation")
             }
+            .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm))
         }
     }
 
     /// `Depends on` and `Blocks` first, then every `otherRelations` kind.
-    private func relationGroups(for task: VikunjaTask) -> [(kind: RelationKind, relations: [TaskRelation])] {
+    static func groups(for task: VikunjaTask) -> [(kind: RelationKind, relations: [TaskRelation])] {
         var groups: [(kind: RelationKind, relations: [TaskRelation])] = []
         if !task.dependsOn.isEmpty {
             groups.append((.blocked, task.dependsOn))
@@ -68,7 +59,7 @@ struct RelationsSection: View {
     /// instead of the dictionary directly so section order stays stable
     /// across renders rather than following Swift's unordered `Dictionary`
     /// iteration.
-    private func orderedOtherRelations(_ task: VikunjaTask) -> [(kind: RelationKind, relations: [TaskRelation])] {
+    private static func orderedOtherRelations(_ task: VikunjaTask) -> [(kind: RelationKind, relations: [TaskRelation])] {
         RelationKind.allCases.compactMap { kind in
             guard let relations = task.otherRelations[kind], !relations.isEmpty else { return nil }
             return (kind, relations)
@@ -100,6 +91,7 @@ private struct RelationGroupView: View {
 
     @State private var isExpanded = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vikuPalette) private var palette
 
     private static let collapseThreshold = 3
@@ -118,7 +110,8 @@ private struct RelationGroupView: View {
                 .font(VikuFont.caption)
                 .fontWeight(.semibold)
                 .foregroundStyle(palette.textTertiary)
-            VStack(spacing: VikuSpacing.sm) {
+                .padding(.horizontal, VikuSpacing.md)
+            VStack(spacing: 0) {
                 ForEach(visibleRelations) { relation in
                     DependencyRow(
                         relation: relation,
@@ -131,7 +124,7 @@ private struct RelationGroupView: View {
             }
             if isCollapsible {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { isExpanded.toggle() }
                 } label: {
                     HStack(spacing: VikuSpacing.xxs) {
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
@@ -148,9 +141,11 @@ private struct RelationGroupView: View {
                     .foregroundStyle(palette.brand)
                 }
                 .buttonStyle(.plain)
-                .padding(.top, VikuSpacing.xxs)
+                .padding(.horizontal, VikuSpacing.md)
+                .padding(.bottom, VikuSpacing.sm)
             }
         }
+        .padding(.top, VikuSpacing.sm)
     }
 }
 
@@ -211,6 +206,5 @@ private struct DependencyRow: View {
         }
         .padding(.horizontal, VikuSpacing.sm + VikuSpacing.xxs)
         .padding(.vertical, VikuSpacing.sm)
-        .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
     }
 }

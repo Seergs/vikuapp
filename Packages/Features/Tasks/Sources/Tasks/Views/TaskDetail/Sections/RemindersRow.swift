@@ -3,53 +3,58 @@ import VikuDesignSystem
 import VikunjaCore
 import VikuUI
 
-struct RemindersSection: View {
+struct RemindersRow: View {
     let reminders: [TaskReminder]
     let deliveryWarning: ReminderDeliveryWarning?
+    let isUpdating: Bool
     let onOpen: () -> Void
 
     @Environment(\.vikuPalette) private var palette
 
     var body: some View {
-        SectionBlock(
-            title: String(localized: "Reminders", bundle: .module),
-            trailing: AnyView(
-                Button(action: onOpen) {
-                    Label {
-                        Text(reminders.isEmpty ? "Add Reminder" : "Manage", bundle: .module)
-                    } icon: {
-                        Image(systemName: reminders.isEmpty ? "plus" : "chevron.right")
-                            .font(VikuFont.caption)
-                    }
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(palette.brand)
-                .textCase(nil)
-                .accessibilityIdentifier("taskDetail.reminders"),
-            ),
-        ) {
-            if reminders.isEmpty {
-                Text("No reminders set.", bundle: .module)
-                    .font(VikuFont.subheadline)
-                    .foregroundStyle(palette.textTertiary)
-            } else {
-                VStack(spacing: VikuSpacing.sm) {
-                    ForEach(Array(reminders.enumerated()), id: \.offset) { _, reminder in
-                        Button(action: onOpen) {
-                            TaskReminderLabel(reminder: reminder)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, VikuSpacing.sm + VikuSpacing.xxs)
-                                .padding(.vertical, VikuSpacing.sm)
-                                .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm))
+        let singleReminder = reminders.count == 1 ? reminders.first : nil
+        let iconColor = VikuColor.AccentTint.amber.color
+
+        VStack(alignment: .leading, spacing: VikuSpacing.sm) {
+            Button(action: onOpen) {
+                HStack(spacing: VikuSpacing.sm) {
+                    if let singleReminder {
+                        TaskReminderLabel(reminder: singleReminder, iconColor: iconColor)
+                    } else {
+                        HStack(spacing: VikuSpacing.sm) {
+                            Image(systemName: "bell")
+                                .foregroundStyle(iconColor)
+                                .accessibilityHidden(true)
+                            multipleRemindersLabel
+                                .fontWeight(.medium)
+                                .foregroundStyle(palette.textPrimary)
                         }
-                        .buttonStyle(.plain)
+                        .font(VikuFont.subheadline)
                     }
-                    if let deliveryWarning {
-                        ReminderDeliveryWarningBanner(warning: deliveryWarning)
-                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(VikuFont.caption.weight(.semibold))
+                        .foregroundStyle(palette.textTertiary)
                 }
+                .frame(minHeight: VikuSpacing.xxl)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isUpdating)
+            .accessibilityIdentifier("taskDetail.reminders")
+            .accessibilityLabel(Text("Reminders", bundle: .module))
+            .accessibilityValue(singleReminder.map { Text(verbatim: ReminderFormatter.label(for: $0)) }
+                ?? multipleRemindersLabel)
+            if let deliveryWarning {
+                ReminderDeliveryWarningBanner(warning: deliveryWarning)
             }
         }
+        .padding(.horizontal, VikuSpacing.md)
+        .padding(.vertical, VikuSpacing.sm)
+    }
+
+    private var multipleRemindersLabel: Text {
+        Text("Multiple reminders", bundle: .module)
     }
 }
 
@@ -94,6 +99,7 @@ private struct ReminderDeliveryWarningBanner: View {
 
 struct TaskReminderLabel: View {
     let reminder: TaskReminder
+    var iconColor: Color?
 
     @Environment(\.vikuPalette) private var palette
 
@@ -101,7 +107,7 @@ struct TaskReminderLabel: View {
         HStack(spacing: VikuSpacing.sm) {
             Image(systemName: "bell")
                 .font(VikuFont.subheadline)
-                .foregroundStyle(palette.brand)
+                .foregroundStyle(iconColor ?? palette.brand)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                 Text(verbatim: ReminderFormatter.label(for: reminder))

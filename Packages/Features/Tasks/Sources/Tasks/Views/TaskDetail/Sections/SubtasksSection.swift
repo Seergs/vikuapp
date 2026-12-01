@@ -3,12 +3,7 @@ import SwiftUI
 import VikuDesignSystem
 import VikunjaCore
 
-/// The Subtasks section: a checklist of the task's subtasks. Kept separate
-/// from the combined "Relations" section below because it renders as a
-/// checklist, not a relation list, and because `subtask` has its own add
-/// entry point here rather than going through the generic
-/// `RelationKindPickerSheet` (see that type's doc comment). Always shown
-/// (even with no subtasks yet) so the "Add" button is reachable.
+/// A checklist of the task’s subtasks with an add action at the end.
 struct SubtasksSection: View {
     let subtasks: [TaskRelation]
     let color: Color
@@ -17,30 +12,19 @@ struct SubtasksSection: View {
     let onToggleDone: (TaskRelation) -> Void
     let onRemove: (TaskRelation) -> Void
 
-    @Environment(\.vikuPalette) private var palette
-
     var body: some View {
         SectionBlock(
             title: String(localized: "Subtasks", bundle: .module),
-            count: subtasks.isEmpty ? nil : "\(subtasks.filter(\.isDone).count)/\(subtasks.count)",
-            trailing: AnyView(SectionHeaderButton(
-                title: String(localized: "Add", bundle: .module),
-                action: onAdd,
-            )),
+            count: "\(subtasks.filter(\.isDone).count)/\(subtasks.count)",
         ) {
-            if subtasks.isEmpty {
-                Text("No subtasks yet.", bundle: .module)
-                    .font(VikuFont.subheadline)
-                    .foregroundStyle(palette.textTertiary)
-            } else {
-                SubtasksCard(
-                    subtasks: subtasks,
-                    color: color,
-                    onTap: onTap,
-                    onToggleDone: onToggleDone,
-                    onRemove: onRemove,
-                )
-            }
+            SubtasksCard(
+                subtasks: subtasks,
+                color: color,
+                onAdd: onAdd,
+                onTap: onTap,
+                onToggleDone: onToggleDone,
+                onRemove: onRemove,
+            )
         }
     }
 }
@@ -53,6 +37,7 @@ struct SubtasksSection: View {
 private struct SubtasksCard: View {
     let subtasks: [TaskRelation]
     let color: Color
+    let onAdd: () -> Void
     let onTap: (TaskRelation) -> Void
     let onToggleDone: (TaskRelation) -> Void
     let onRemove: (TaskRelation) -> Void
@@ -101,6 +86,9 @@ private struct SubtasksCard: View {
                 .padding(.horizontal, VikuSpacing.sm + VikuSpacing.xxs)
                 .padding(.vertical, VikuSpacing.sm)
             }
+            Divider().padding(.horizontal, VikuSpacing.md)
+            DetailAddRow(title: String(localized: "Add Subtask", bundle: .module), action: onAdd)
+                .accessibilityIdentifier("taskDetail.addSubtask")
         }
         .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
     }

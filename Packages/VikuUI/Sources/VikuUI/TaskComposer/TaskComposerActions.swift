@@ -207,15 +207,19 @@ public struct TaskComposerShortcutIcon: View {
     @Environment(\.vikuPalette) private var palette
 
     private let systemName: String
+    private let font: Font
+    private let foregroundColor: Color?
 
-    public init(_ systemName: String) {
+    public init(_ systemName: String, font: Font = VikuFont.title3, foregroundColor: Color? = nil) {
         self.systemName = systemName
+        self.font = font
+        self.foregroundColor = foregroundColor
     }
 
     public var body: some View {
         Image(systemName: systemName)
-            .font(VikuFont.title3)
-            .foregroundStyle(palette.textSecondary)
+            .font(font)
+            .foregroundStyle(foregroundColor ?? palette.textSecondary)
             .frame(width: VikuSpacing.xl + VikuSpacing.xs, height: VikuSpacing.xl + VikuSpacing.xs)
             .background(palette.fieldBackground, in: Circle())
     }

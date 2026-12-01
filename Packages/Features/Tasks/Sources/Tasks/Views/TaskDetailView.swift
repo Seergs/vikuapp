@@ -35,6 +35,7 @@ public struct TaskDetailView: View {
     @State private var commentPendingEdit: CommentEditSession?
     @State private var relationEditStep: RelationEditStep?
     @State private var presentedInlineQuickAdd: PresentedInlineQuickAdd?
+    @State private var attachmentSource: AttachmentSource?
     @State private var attachmentPendingDeletion: TaskAttachment?
     @State private var attachmentPreviewURL: URL?
     @State private var isEditingTitle = false
@@ -178,6 +179,7 @@ public struct TaskDetailView: View {
                         Button(String(localized: "Reminders", bundle: .module), systemImage: "bell") {
                             openReminders()
                         }
+                        .accessibilityIdentifier("taskDetail.toolbar.reminders")
                         Divider()
                         Button(String(localized: "Add Relation", bundle: .module), systemImage: "link") {
                             relationEditStep = .pickKind(viewModel.task)
@@ -356,6 +358,10 @@ public struct TaskDetailView: View {
                     previewURL: $attachmentPreviewURL,
                 ),
             )
+            .modifier(AttachmentSourcePicker(
+                viewModel: viewModel,
+                selectedSource: $attachmentSource,
+            ))
             .sheet(item: $relationEditStep) { step in
                 switch step {
                 case let .pickKind(task):
@@ -519,36 +525,42 @@ public struct TaskDetailView: View {
 
         descriptionRow(task: task)
 
-        DueDatePriorityRows(viewModel: viewModel) { isShowingDueDatePicker = true }
-
-        RemindersSection(
-            reminders: task.reminders,
-            deliveryWarning: viewModel.reminderDeliveryWarning,
-            onOpen: openReminders,
-        )
-
-        LabelsSection(labels: task.labels) { isShowingLabelPicker = true }
-
-        SubtasksSection(
-            subtasks: task.subtasks,
-            color: swatchColor(project),
-            onAdd: { relationEditStep = .pickTask(viewModel.task, .subtask) },
-            onTap: openRelation,
-            onToggleDone: { relation in Task { await viewModel.toggleDone(for: relation, kind: .subtask) } },
-            onRemove: { relation in Task { await viewModel.removeRelation(relation, kind: .subtask) } },
-        )
-
-        RelationsSection(
+        TaskMetadataSection(
             viewModel: viewModel,
-            onAdd: { relationEditStep = .pickKind(viewModel.task) },
-            onOpenRelation: openRelation,
+            onEditDueDate: { isShowingDueDatePicker = true },
+            onOpenReminders: openReminders,
+            onEditLabels: { isShowingLabelPicker = true },
         )
+
+        if !task.subtasks.isEmpty {
+            SubtasksSection(
+                subtasks: task.subtasks,
+                color: swatchColor(project),
+                onAdd: addSubtask,
+                onTap: openRelation,
+                onToggleDone: { relation in Task { await viewModel.toggleDone(for: relation, kind: .subtask) } },
+                onRemove: { relation in Task { await viewModel.removeRelation(relation, kind: .subtask) } },
+            )
+        }
 
         AttachmentsSection(
             viewModel: viewModel,
+            onSelectSource: { attachmentSource = $0 },
             onOpen: openAttachment,
             onDelete: { attachmentPendingDeletion = $0 },
         )
+
+        let relationGroups = RelationsSection.groups(for: task)
+        if !relationGroups.isEmpty {
+            RelationsSection(
+                viewModel: viewModel,
+                groups: relationGroups,
+                onAdd: addRelation,
+                onOpenRelation: openRelation,
+            )
+        }
+
+        detailShortcuts(hasRelations: !relationGroups.isEmpty)
 
         CommentsSection(
             viewModel: viewModel,
@@ -561,6 +573,48 @@ public struct TaskDetailView: View {
         // the composer and the keyboard instead of butting flush against it.
         .padding(.bottom, VikuSpacing.md)
         .id(Self.commentsAnchorID)
+    }
+
+    private func addSubtask() {
+        relationEditStep = .pickTask(viewModel.task, .subtask)
+    }
+
+    private func addRelation() {
+        relationEditStep = .pickKind(viewModel.task)
+    }
+
+    @ViewBuilder
+    private func detailShortcuts(hasRelations: Bool) -> some View {
+        let needsSubtasks = viewModel.task.subtasks.isEmpty
+        let needsAttachments = viewModel.attachmentsLoadState == .loaded && viewModel.attachments.isEmpty
+        if needsSubtasks || needsAttachments || !hasRelations {
+            FlowLayout(spacing: VikuSpacing.sm) {
+                if needsSubtasks {
+                    DetailShortcutButton(
+                        title: String(localized: "Subtasks", bundle: .module),
+                        icon: "checklist",
+                        action: addSubtask,
+                    )
+                    .accessibilityIdentifier("taskDetail.addSubtask")
+                }
+                if needsAttachments {
+                    AttachmentSourceButton(
+                        viewModel: viewModel,
+                        style: .shortcut,
+                        onSelect: { attachmentSource = $0 },
+                    )
+                }
+                if !hasRelations {
+                    DetailShortcutButton(
+                        title: String(localized: "Relate", bundle: .module),
+                        icon: "link",
+                        action: addRelation,
+                    )
+                    .accessibilityIdentifier("taskDetail.addRelation")
+                }
+            }
+            .padding(.top, VikuSpacing.xl - VikuSpacing.xs)
+        }
     }
 
     @ViewBuilder

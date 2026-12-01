@@ -2,6 +2,61 @@ import XCTest
 
 @MainActor
 final class TaskDetailNavigationTests: XCTestCase {
+    func testTitleOnlyTaskShowsShortcutsAndMovesMissingFieldsIntoMetadataCard() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+
+        let app = application.app
+        let navigation = AppPage(app: app)
+        let title = "UI Test: Title only"
+        let quickAdd = navigation.openQuickAdd()
+        quickAdd.enterTitle(title)
+        quickAdd.submit()
+
+        let search = navigation.showSearch()
+        search.search(for: title)
+        _ = search.openResult(title)
+
+        let dueDate = app.buttons["taskDetail.dueDate.shortcut"]
+        let priority = app.buttons["taskDetail.priority.shortcut"]
+        let reminders = app.buttons["taskDetail.reminders.shortcut"]
+        let labels = app.buttons["taskDetail.labels.shortcut"]
+        let addDetails = app.staticTexts["Add Details"]
+        XCTAssertTrue(dueDate.waitForExistence(timeout: 5))
+        XCTAssertTrue(priority.exists)
+        XCTAssertTrue(reminders.exists)
+        XCTAssertTrue(labels.exists)
+        XCTAssertFalse(addDetails.exists)
+
+        let addSubtask = app.buttons["taskDetail.addSubtask"]
+        let addAttachment = app.buttons["taskDetail.addAttachment"]
+        let addRelation = app.buttons["taskDetail.addRelation"]
+        XCTAssertTrue(addSubtask.exists)
+        XCTAssertTrue(addAttachment.waitForExistence(timeout: 5))
+        XCTAssertTrue(addRelation.exists)
+        let comments = app.staticTexts["No comments yet."]
+        XCTAssertTrue(comments.waitForExistence(timeout: 5))
+        for shortcut in [addSubtask, addAttachment, addRelation] {
+            XCTAssertLessThan(shortcut.frame.maxY, comments.frame.minY)
+        }
+
+        priority.tap()
+        let low = app.buttons["taskDetail.priority.1"]
+        XCTAssertTrue(low.waitForExistence(timeout: 5))
+        low.tap()
+        let priorityRow = app.buttons["taskDetail.priority"]
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Low'"), object: priorityRow)
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
+        XCTAssertFalse(priority.exists)
+        XCTAssertTrue(addDetails.exists)
+        XCTAssertGreaterThan(addDetails.frame.minY, priorityRow.frame.minY)
+        XCTAssertGreaterThan(dueDate.frame.minX, addDetails.frame.maxX)
+        XCTAssertTrue(reminders.exists)
+        XCTAssertTrue(labels.exists)
+    }
+
     func testAttachmentSourcePickerCanBeDismissedAndReopened() {
         continueAfterFailure = false
         let application = UITestApp()
@@ -25,7 +80,8 @@ final class TaskDetailNavigationTests: XCTestCase {
         if cancel.exists {
             cancel.tap()
         } else {
-            app.navigationBars["Task Details"].staticTexts["Task Details"].tap()
+            // The popover blocks accessibility hits on the dimmed background.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.16)).tap()
         }
         XCTAssertTrue(photoLibrary.waitForNonExistence(timeout: 5))
         add.tap()

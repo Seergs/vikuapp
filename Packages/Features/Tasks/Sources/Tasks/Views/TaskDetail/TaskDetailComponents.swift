@@ -64,7 +64,7 @@ struct BlockedBanner: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, VikuSpacing.md - VikuSpacing.xxs)
-        .padding(.vertical, VikuSpacing.sm)
+        .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             palette.semanticDanger.opacity(0.12),
@@ -103,9 +103,10 @@ struct InfoRow: View {
                     .foregroundStyle(palette.textTertiary)
             }
         }
-        .padding(.horizontal, VikuSpacing.md - VikuSpacing.xxs)
-        .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)
-        .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
+        .padding(.horizontal, VikuSpacing.md)
+        .padding(.vertical, VikuSpacing.sm)
+        .frame(minHeight: VikuSpacing.xxl)
+        .contentShape(Rectangle())
     }
 }
 
@@ -140,9 +141,7 @@ struct SectionBlock<Content: View>: View {
     }
 }
 
-/// The "+ Edit" / "+ Add" affordance next to a section header — always present
-/// per the mockup, whether or not the section has content. One view for all
-/// three headers (Labels, Relations, Attachments); only the word differs.
+/// The "+ Add" affordance beside the attachments header.
 struct SectionHeaderButton: View {
     let title: String
     let action: () -> Void
@@ -160,6 +159,61 @@ struct SectionHeaderButton: View {
         }
         .buttonStyle(.plain)
         .textCase(nil)
+    }
+}
+
+struct DetailAddRow: View {
+    let title: String
+    let action: () -> Void
+
+    @Environment(\.vikuPalette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: VikuSpacing.sm + VikuSpacing.xs) {
+                Image(systemName: "plus")
+                    .accessibilityHidden(true)
+                Text(verbatim: title)
+            }
+            .font(VikuFont.subheadline)
+            .foregroundStyle(palette.brand)
+            .padding(.horizontal, VikuSpacing.md)
+            .padding(.vertical, VikuSpacing.sm)
+            .frame(maxWidth: .infinity, minHeight: VikuSpacing.xxl, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct DetailShortcutButton: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+
+    @Environment(\.vikuPalette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: VikuSpacing.xs) {
+                Image(systemName: icon)
+                    .accessibilityHidden(true)
+                Text(verbatim: title)
+            }
+            .font(VikuFont.footnote.weight(.medium))
+            .foregroundStyle(palette.textSecondary)
+            .padding(.horizontal, VikuSpacing.sm + VikuSpacing.xxs)
+            .padding(.vertical, VikuSpacing.sm)
+            .overlay {
+                Capsule().strokeBorder(
+                    palette.textTertiary.opacity(0.48),
+                    style: StrokeStyle(dash: [VikuSpacing.xxs, VikuSpacing.xxs]),
+                )
+            }
+            .frame(minHeight: VikuSpacing.xl + VikuSpacing.sm + VikuSpacing.xs)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
