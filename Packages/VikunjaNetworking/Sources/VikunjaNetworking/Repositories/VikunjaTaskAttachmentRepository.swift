@@ -23,10 +23,10 @@ public final class VikunjaTaskAttachmentRepository: TaskAttachmentRepositoryProt
     ) async throws -> [TaskAttachment] {
         var form = MultipartFormData()
         form.addFile(name: "files", fileName: fileName, mimeType: mimeType, data: data)
-        let result: AttachmentUploadResultDTO = try await client.send(
-            VikunjaEndpoints.uploadTaskAttachment(taskID: taskID, form: form),
+        return try await sendAttachmentUpload(
+            using: client,
+            to: VikunjaEndpoints.uploadTaskAttachment(taskID: taskID, form: form),
         )
-        return (result.success ?? []).map(AttachmentMapper.toDomain)
     }
 
     public func downloadAttachment(
@@ -41,5 +41,17 @@ public final class VikunjaTaskAttachmentRepository: TaskAttachmentRepositoryProt
 
     public func deleteAttachment(_ id: Int, fromTask taskID: Int) async throws {
         try await client.send(VikunjaEndpoints.deleteTaskAttachment(taskID: taskID, attachmentID: id))
+    }
+}
+
+func sendAttachmentUpload(
+    using client: APIClient,
+    to endpoint: Endpoint,
+) async throws -> [TaskAttachment] {
+    do {
+        let result: AttachmentUploadResultDTO = try await client.send(endpoint)
+        return try result.confirmedAttachments()
+    } catch VikunjaError.server(_, statusCode: 413) {
+        throw TaskAttachmentUploadError.tooLarge
     }
 }

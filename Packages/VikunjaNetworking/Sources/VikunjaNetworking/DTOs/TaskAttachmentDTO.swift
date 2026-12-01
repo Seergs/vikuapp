@@ -1,4 +1,5 @@
 import Foundation
+import VikunjaCore
 
 /// Tolerant mirror of one entry of `GET /api/v1/tasks/{id}/attachments` (and
 /// of each element of an upload response's `success` array). Field names
@@ -37,6 +38,18 @@ struct FileDTO: Codable {
 struct AttachmentUploadResultDTO: Codable {
     let success: [TaskAttachmentDTO]?
     let errors: [AttachmentUploadErrorDTO]?
+
+    /// The repository sends one file, so an empty success list means that
+    /// Vikunja did not confirm the upload even if the HTTP request succeeded.
+    func confirmedAttachments() throws -> [TaskAttachment] {
+        if let success, !success.isEmpty {
+            return success.map(AttachmentMapper.toDomain)
+        }
+        if errors?.contains(where: { $0.code == 4012 }) == true {
+            throw TaskAttachmentUploadError.tooLarge
+        }
+        throw TaskAttachmentUploadError.unconfirmed
+    }
 }
 
 struct AttachmentUploadErrorDTO: Codable {

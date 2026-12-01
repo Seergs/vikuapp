@@ -1605,6 +1605,26 @@ struct URLSessionAPIClientTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func `upload attachment detects a file size rejection from Vikunja or the proxy`(useV2: Bool) async throws {
+        // Captured from Vikunja 2.8.0 with a 1 MB limit and a 2 MB file.
+        let rejection = try Self.fixture("task-attachment-too-large")
+        let responses = [(useV2 ? 201 : 200, rejection), (413, "Request Entity Too Large")]
+        for (statusCode, body) in responses {
+            let (session, _) = MockURLProtocol.makeSession(statusCode: statusCode, body: body)
+            let client = try URLSessionAPIClient(baseURL: #require(URL(string: "https://vikunja.example.com")), session: session)
+            let repository: TaskAttachmentRepositoryProtocol = useV2
+                ? VikunjaTaskAttachmentRepositoryV2(client: client)
+                : VikunjaTaskAttachmentRepository(client: client)
+
+            await #expect(throws: TaskAttachmentUploadError.tooLarge) {
+                try await repository.uploadAttachment(
+                    data: Data("fixture".utf8), fileName: "large.bin", mimeType: "application/octet-stream", toTask: 42,
+                )
+            }
+        }
+    }
+
     @Test
     func `sends the endpoints content type for A multipart body`() async throws {
         var form = MultipartFormData(boundary: "TESTBOUNDARY")

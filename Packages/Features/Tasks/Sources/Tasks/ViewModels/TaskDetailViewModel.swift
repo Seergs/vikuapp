@@ -831,6 +831,7 @@ public final class TaskDetailViewModel {
                 mimeType: mimeType,
                 toTask: taskID,
             )
+            guard !created.isEmpty else { throw TaskAttachmentUploadError.unconfirmed }
             // Guards against a slower, in-flight `loadAttachments()` having
             // already landed this same attachment by the time the upload
             // response comes back.

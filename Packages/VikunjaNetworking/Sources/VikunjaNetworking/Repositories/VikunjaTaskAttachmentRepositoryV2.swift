@@ -32,10 +32,10 @@ public final class VikunjaTaskAttachmentRepositoryV2: TaskAttachmentRepositoryPr
     ) async throws -> [TaskAttachment] {
         var form = MultipartFormData()
         form.addFile(name: "files", fileName: fileName, mimeType: mimeType, data: data)
-        let result: AttachmentUploadResultDTO = try await client.send(
-            VikunjaEndpoints.uploadTaskAttachmentV2(taskID: taskID, form: form),
+        return try await sendAttachmentUpload(
+            using: client,
+            to: VikunjaEndpoints.uploadTaskAttachmentV2(taskID: taskID, form: form),
         )
-        return (result.success ?? []).map(AttachmentMapper.toDomain)
     }
 
     public func downloadAttachment(
