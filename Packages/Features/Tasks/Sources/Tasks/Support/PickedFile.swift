@@ -1,14 +1,18 @@
+import CoreTransferable
 import Foundation
 import UniformTypeIdentifiers
 
-/// One file the user picked through `.fileImporter`, read into memory with its
-/// name and MIME type resolved — `nil` if the bytes can't be read (a
-/// security-scoped URL that won't open). Lives here rather than in the view so
-/// `TaskDetailViewModel` owns "turn a picked URL into bytes" (ARCH-MVVM-02).
-struct PickedFile {
+/// A selected or captured file ready to send to the attachment repository.
+struct PickedFile: Transferable {
     let data: Data
     let fileName: String
     let mimeType: String
+
+    init(data: Data, fileName: String, mimeType: String) {
+        self.data = data
+        self.fileName = fileName
+        self.mimeType = mimeType
+    }
 
     init?(contentsOf url: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -24,5 +28,15 @@ struct PickedFile {
         let resolved = (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType
             ?? UTType(filenameExtension: url.pathExtension)
         self.mimeType = resolved?.preferredMIMEType ?? "application/octet-stream"
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            // The picker owns the temporary URL and can reclaim it after import.
+            guard let photo = PickedFile(contentsOf: received.file) else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            return photo
+        }
     }
 }

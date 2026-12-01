@@ -2,6 +2,36 @@ import XCTest
 
 @MainActor
 final class TaskDetailNavigationTests: XCTestCase {
+    func testAttachmentSourcePickerCanBeDismissedAndReopened() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch()
+        _ = today.openTask("UI Test: Plan today")
+
+        let app = application.app
+        let add = app.buttons["taskDetail.addAttachment"]
+        for _ in 0 ..< 5 where !add.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+
+        let files = app.buttons["Files"].firstMatch
+        let photoLibrary = app.buttons["Photo Library"].firstMatch
+        XCTAssertTrue(files.waitForExistence(timeout: 5))
+        XCTAssertTrue(photoLibrary.exists)
+        let cancel = app.buttons["Cancel"]
+        if cancel.exists {
+            cancel.tap()
+        } else {
+            app.navigationBars["Task Details"].staticTexts["Task Details"].tap()
+        }
+        XCTAssertTrue(photoLibrary.waitForNonExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(photoLibrary.waitForExistence(timeout: 5))
+    }
+
     func testImageOnlyDescriptionOffersSeparatePreviewAndEditor() {
         continueAfterFailure = false
         let application = UITestApp()

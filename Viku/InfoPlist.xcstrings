@@ -35,6 +35,23 @@
         }
       }
     },
+    "NSCameraUsageDescription" : {
+      "comment" : "Privacy - Camera Usage Description",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the camera to take photos and attach them to tasks."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa la cámara para tomar fotos y adjuntarlas a las tareas."
+          }
+        }
+      }
+    },
     "Quickly add a task" : {
       "localizations" : {
         "es" : {

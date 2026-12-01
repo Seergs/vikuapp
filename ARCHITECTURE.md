@@ -1304,6 +1304,13 @@ a file immediately marks its row as opening, prevents duplicate taps and clears
 that feedback on success, error or cancellation. File failures use action-specific
 feedback rather than the generic automatic-sync promise.
 
+Task details check the same connection before opening the attachment source picker.
+Files, Photos, and Camera feed the existing single-file upload. Photos requests
+the selected image's current representation, and the native camera capture is
+encoded as full-resolution JPEG. A rejected upload creates no queued write.
+The networking adapters map Vikunja's per-file size error and HTTP 413 to the
+same localized error, and only a confirmed attachment is shown as uploaded.
+
 ## Session recovery synchronization
 
 Saving credentials for an existing connection registers a fresh account pass
