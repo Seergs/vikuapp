@@ -34,7 +34,7 @@ public struct CachedTaskAttachmentRepository: TaskAttachmentRepositoryProtocol {
     }
 
     public func fetchAttachments(taskID: Int) async throws -> [TaskAttachment] {
-        try await requireConnection()
+        try await checkAttachmentConnection()
         let request = try await beginRequest(taskID: taskID)
         let attachments = try await remote.fetchAttachments(taskID: taskID)
         try Task.checkCancellation()
@@ -57,7 +57,7 @@ public struct CachedTaskAttachmentRepository: TaskAttachmentRepositoryProtocol {
     public func uploadAttachment(
         data: Data, fileName: String, mimeType: String, toTask taskID: Int,
     ) async throws -> [TaskAttachment] {
-        try await requireConnection()
+        try await checkAttachmentConnection()
         let request = try await beginRequest(taskID: taskID)
         let created = try await remote.uploadAttachment(
             data: data, fileName: fileName, mimeType: mimeType, toTask: taskID,
@@ -82,7 +82,7 @@ public struct CachedTaskAttachmentRepository: TaskAttachmentRepositoryProtocol {
     }
 
     public func deleteAttachment(_ id: Int, fromTask taskID: Int) async throws {
-        try await requireConnection()
+        try await checkAttachmentConnection()
         let request = try await beginRequest(taskID: taskID)
         try await remote.deleteAttachment(id, fromTask: taskID)
         await reconcileConfirmedWrite { db in
@@ -96,11 +96,11 @@ public struct CachedTaskAttachmentRepository: TaskAttachmentRepositoryProtocol {
     public func downloadAttachment(
         _ id: Int, fromTask taskID: Int, previewSize: AttachmentPreviewSize?,
     ) async throws -> Data {
-        try await requireConnection()
+        try await checkAttachmentConnection()
         return try await remote.downloadAttachment(id, fromTask: taskID, previewSize: previewSize)
     }
 
-    private func requireConnection() async throws {
+    public func checkAttachmentConnection() async throws {
         try Task.checkCancellation()
         if await reachability?.isKnownOffline == true {
             throw VikunjaError.offline
