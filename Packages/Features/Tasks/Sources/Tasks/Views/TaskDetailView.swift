@@ -35,7 +35,6 @@ public struct TaskDetailView: View {
     @State private var commentPendingEdit: CommentEditSession?
     @State private var relationEditStep: RelationEditStep?
     @State private var presentedInlineQuickAdd: PresentedInlineQuickAdd?
-    @State private var isShowingFileImporter = false
     @State private var attachmentPendingDeletion: TaskAttachment?
     @State private var attachmentPreviewURL: URL?
     @State private var isEditingTitle = false
@@ -357,7 +356,6 @@ public struct TaskDetailView: View {
             .modifier(
                 AttachmentActionsModifier(
                     viewModel: viewModel,
-                    isShowingFileImporter: $isShowingFileImporter,
                     pendingDeletion: $attachmentPendingDeletion,
                     previewURL: $attachmentPreviewURL,
                 ),
@@ -549,7 +547,6 @@ public struct TaskDetailView: View {
 
         AttachmentsSection(
             viewModel: viewModel,
-            onAdd: { isShowingFileImporter = true },
             onOpen: openAttachment,
             onDelete: { attachmentPendingDeletion = $0 },
         )

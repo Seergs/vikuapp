@@ -422,7 +422,7 @@ struct CachedTaskAttachmentRepositoryTests {
         #expect(try await context.repository.cachedAttachmentSnapshot(taskID: 42)?.attachments.isEmpty == true)
     }
 
-    @Test(arguments: ["catalog", "download", "upload", "delete"])
+    @Test(arguments: ["preflight", "catalog", "download", "upload", "delete"])
     func `known offline requests fail before reaching the transport and can retry after reconnection`(
         operation: String,
     ) async throws {
@@ -438,6 +438,7 @@ struct CachedTaskAttachmentRepositoryTests {
         )
         await #expect(throws: VikunjaError.offline) {
             switch operation {
+            case "preflight": try await repository.checkAttachmentConnection()
             case "catalog": _ = try await repository.fetchAttachments(taskID: 42)
             case "download": _ = try await repository.downloadAttachment(1, fromTask: 42, previewSize: nil)
             case "upload":
@@ -450,6 +451,7 @@ struct CachedTaskAttachmentRepositoryTests {
         #expect(await context.remote.requestCount() == requests)
         #expect(try await repository.cachedAttachmentSnapshot(taskID: 42) == saved)
         await monitor.setOnline(true)
+        try await repository.checkAttachmentConnection()
         #expect(try await repository.fetchAttachments(taskID: 42) == [attachment()])
         #expect(try await repository.downloadAttachment(1, fromTask: 42, previewSize: nil) == Data("file bytes".utf8))
         #expect(await context.remote.requestCount() == requests + 2)

@@ -97,9 +97,12 @@ public final class TaskDetailViewModel {
         return String(localized: "Couldn't update attachments. Showing saved information.", bundle: .module)
     }
 
-    /// `true` while an upload request is in flight — the view disables the
-    /// add affordance and shows a progress row.
+    private var isPreparingAttachment = false
     public private(set) var isUploadingAttachment = false
+    var isAddingAttachment: Bool {
+        isPreparingAttachment || isUploadingAttachment
+    }
+
     public private(set) var isUpdatingDescriptionCheckbox = false
 
     public var isLoading: Bool {
@@ -806,11 +809,42 @@ public final class TaskDetailViewModel {
     /// keeps the view passive — a read failure surfaces the same toast as any
     /// other unreadable pick, and the upload never starts.
     public func attachFile(at url: URL) async {
-        guard let picked = PickedFile(contentsOf: url) else {
-            reportAttachmentReadFailure()
-            return
+        await prepareAttachment {
+            await Task.detached { PickedFile(contentsOf: url) }.value
         }
-        await uploadAttachment(data: picked.data, fileName: picked.fileName, mimeType: picked.mimeType)
+    }
+
+    func canStartAddingAttachment() async -> Bool {
+        guard !isAddingAttachment, requireSyncedTaskID() != nil else { return false }
+        do {
+            try await attachmentRepository.checkAttachmentConnection()
+            return !Task.isCancelled
+        } catch {
+            reportAttachmentUploadFailure(error)
+            return false
+        }
+    }
+
+    func prepareAttachment(_ load: () async throws -> PickedFile?) async {
+        guard !isAddingAttachment else { return }
+        isPreparingAttachment = true
+        defer { isPreparingAttachment = false }
+        do {
+            let picked = try await load()
+            try Task.checkCancellation()
+            guard let picked else {
+                reportAttachmentReadFailure()
+                return
+            }
+            isPreparingAttachment = false
+            await uploadAttachment(data: picked.data, fileName: picked.fileName, mimeType: picked.mimeType)
+        } catch is CancellationError {
+            return
+        } catch {
+            if !Task.isCancelled {
+                reportAttachmentReadFailure()
+            }
+        }
     }
 
     /// Uploads one file and appends the server's created attachment(s) to
@@ -818,7 +852,7 @@ public final class TaskDetailViewModel {
     /// there's no optimistic placeholder — same reasoning as `addComment(_:)`).
     /// Surfaces a toast either way.
     public func uploadAttachment(data: Data, fileName: String, mimeType: String) async {
-        guard let taskID = requireSyncedTaskID() else { return }
+        guard !isAddingAttachment, !Task.isCancelled, let taskID = requireSyncedTaskID() else { return }
         isUploadingAttachment = true
         let needsCatalog = attachmentsLoadState != .loaded
         defer { isUploadingAttachment = false }
@@ -841,14 +875,25 @@ public final class TaskDetailViewModel {
             attachments.append(contentsOf: newAttachments)
             attachmentsLoadState = .loaded
             toastPresenter.show(String(localized: "Attachment added", bundle: .module), style: .success)
-        } catch let error as VikunjaError {
-            toastPresenter.show(error.displayMessage, style: .error)
         } catch {
-            toastPresenter.show(error.localizedDescription, style: .error)
+            reportAttachmentUploadFailure(error)
         }
         if needsCatalog {
             await loadAttachments()
         }
+    }
+
+    private func reportAttachmentUploadFailure(_ error: any Error) {
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
+        let message = switch error {
+        case VikunjaError.offline:
+            String(localized: "Connect to add attachments.", bundle: .module)
+        case let vikunjaError as VikunjaError:
+            vikunjaError.displayMessage
+        default:
+            error.localizedDescription
+        }
+        toastPresenter.show(message, style: .error)
     }
 
     /// Downloads an attachment's bytes for preview or sharing. Returns `nil`
