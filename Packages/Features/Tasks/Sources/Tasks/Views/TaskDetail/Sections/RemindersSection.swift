@@ -1,29 +1,32 @@
-import Foundation
 import SwiftUI
 import VikuDesignSystem
 import VikunjaCore
 import VikuUI
 
-/// The Reminders section: every `TaskReminder` on the task as its own row
-/// (tap to edit, "x" to remove), or a placeholder when there are none.
-/// Mirrors `RelationsSection`'s row layout — same card, same leading
-/// icon+label/trailing "x" shape.
 struct RemindersSection: View {
     let reminders: [TaskReminder]
     let deliveryWarning: ReminderDeliveryWarning?
-    let onAdd: () -> Void
-    let onEdit: (Int) -> Void
-    let onRemove: (Int) -> Void
+    let onOpen: () -> Void
 
     @Environment(\.vikuPalette) private var palette
 
     var body: some View {
         SectionBlock(
             title: String(localized: "Reminders", bundle: .module),
-            trailing: AnyView(SectionHeaderButton(
-                title: String(localized: "Add", bundle: .module),
-                action: onAdd,
-            )),
+            trailing: AnyView(
+                Button(action: onOpen) {
+                    Label {
+                        Text(reminders.isEmpty ? "Add Reminder" : "Manage", bundle: .module)
+                    } icon: {
+                        Image(systemName: reminders.isEmpty ? "plus" : "chevron.right")
+                            .font(VikuFont.caption)
+                    }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(palette.brand)
+                .textCase(nil)
+                .accessibilityIdentifier("taskDetail.reminders"),
+            ),
         ) {
             if reminders.isEmpty {
                 Text("No reminders set.", bundle: .module)
@@ -31,13 +34,15 @@ struct RemindersSection: View {
                     .foregroundStyle(palette.textTertiary)
             } else {
                 VStack(spacing: VikuSpacing.sm) {
-                    ForEach(Array(reminders.enumerated()), id: \.offset) { index, reminder in
-                        ReminderRow(
-                            label: ReminderFormatter.label(for: reminder),
-                            preciseLabel: ReminderFormatter.preciseLabel(for: reminder),
-                            onTap: { onEdit(index) },
-                            onRemove: { onRemove(index) },
-                        )
+                    ForEach(Array(reminders.enumerated()), id: \.offset) { _, reminder in
+                        Button(action: onOpen) {
+                            TaskReminderLabel(reminder: reminder)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, VikuSpacing.sm + VikuSpacing.xxs)
+                                .padding(.vertical, VikuSpacing.sm)
+                                .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm))
+                        }
+                        .buttonStyle(.plain)
                     }
                     if let deliveryWarning {
                         ReminderDeliveryWarningBanner(warning: deliveryWarning)
@@ -87,49 +92,25 @@ private struct ReminderDeliveryWarningBanner: View {
     }
 }
 
-private struct ReminderRow: View {
-    let label: String
-    /// The reminder's resolved date/time, always shown below `label` in a
-    /// smaller, subtler style — most useful for a relative reminder, whose
-    /// `label` ("5 weeks after due date") never shows a clock time at all.
-    let preciseLabel: String
-    let onTap: () -> Void
-    let onRemove: () -> Void
+struct TaskReminderLabel: View {
+    let reminder: TaskReminder
 
     @Environment(\.vikuPalette) private var palette
 
     var body: some View {
         HStack(spacing: VikuSpacing.sm) {
-            Button(action: onTap) {
-                HStack(spacing: VikuSpacing.sm) {
-                    Image(systemName: "bell")
-                        .font(.system(size: 13))
-                        .foregroundStyle(palette.brand)
-                    VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                        Text(verbatim: label)
-                            .font(.system(size: 14.5, weight: .medium))
-                            .foregroundStyle(Color.primary)
-                        Text(verbatim: preciseLabel)
-                            .font(VikuFont.caption2)
-                            .foregroundStyle(palette.textTertiary)
-                    }
-                    Spacer()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Button(action: onRemove) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
+            Image(systemName: "bell")
+                .font(VikuFont.subheadline)
+                .foregroundStyle(palette.brand)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
+                Text(verbatim: ReminderFormatter.label(for: reminder))
+                    .font(VikuFont.subheadline.weight(.medium))
+                    .foregroundStyle(palette.textPrimary)
+                Text(verbatim: ReminderFormatter.preciseLabel(for: reminder))
+                    .font(VikuFont.caption)
                     .foregroundStyle(palette.textSecondary)
-                    .frame(width: 26, height: 26)
-                    .background(palette.fieldBackground, in: Circle())
             }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, VikuSpacing.sm + VikuSpacing.xxs)
-        .padding(.vertical, VikuSpacing.sm)
-        .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
     }
 }

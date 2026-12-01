@@ -104,6 +104,7 @@ public final class TaskDetailViewModel {
     }
 
     public private(set) var isUpdatingDescriptionCheckbox = false
+    private(set) var isUpdatingReminders = false
 
     public var isLoading: Bool {
         loadState == .loading
@@ -362,31 +363,41 @@ public final class TaskDetailViewModel {
         }
     }
 
-    /// Appends a new reminder and persists it, rolling back on failure the
-    /// same way `toggleDone()` does.
-    public func addReminder(_ reminder: TaskReminder) async {
-        let previous = task
-        task.reminders.append(reminder)
-        await persist(previous: previous)
+    func addReminder(_ reminder: TaskReminder) async -> String? {
+        await saveReminders(task.reminders + [reminder])
     }
 
-    /// Replaces the reminder at `index` and persists it, rolling back on
-    /// failure the same way `toggleDone()` does. A no-op if `index` is stale
-    /// (the reminder list changed underneath the caller).
-    public func updateReminder(at index: Int, to reminder: TaskReminder) async {
-        guard task.reminders.indices.contains(index) else { return }
-        let previous = task
-        task.reminders[index] = reminder
-        await persist(previous: previous)
+    func addReminderFromDetail(_ reminder: TaskReminder) async {
+        if let message = await addReminder(reminder), !Task.isCancelled {
+            toastPresenter.show(message, style: .error)
+        }
     }
 
-    /// Removes the reminder at `index` and persists it, rolling back on
-    /// failure the same way `toggleDone()` does. A no-op if `index` is stale.
-    public func removeReminder(at index: Int) async {
-        guard task.reminders.indices.contains(index) else { return }
+    func updateReminder(at index: Int, matching original: TaskReminder, to reminder: TaskReminder) async -> String? {
+        guard task.reminders.indices.contains(index), task.reminders[index] == original else {
+            return String(localized: "This reminder has changed. Try again.", bundle: .module)
+        }
+        var reminders = task.reminders
+        reminders[index] = reminder
+        return await saveReminders(reminders)
+    }
+
+    func removeReminder(at index: Int, matching original: TaskReminder) async -> String? {
+        guard task.reminders.indices.contains(index), task.reminders[index] == original else {
+            return String(localized: "This reminder has changed. Try again.", bundle: .module)
+        }
+        var reminders = task.reminders
+        reminders.remove(at: index)
+        return await saveReminders(reminders)
+    }
+
+    private func saveReminders(_ reminders: [TaskReminder]) async -> String? {
+        guard !isUpdatingReminders, !isDeletingOrDeleted, !Task.isCancelled else { return nil }
+        isUpdatingReminders = true
+        defer { isUpdatingReminders = false }
         let previous = task
-        task.reminders.remove(at: index)
-        await persist(previous: previous)
+        task.reminders = reminders
+        return await persist(previous: previous)
     }
 
     /// Loads every label on the instance, for the label picker sheet. Failures

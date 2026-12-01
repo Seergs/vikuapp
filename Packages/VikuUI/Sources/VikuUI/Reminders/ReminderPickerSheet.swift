@@ -115,6 +115,7 @@ public struct ReminderPickerSheet: View {
                             onDelete()
                             dismiss()
                         }
+                        .tint(palette.semanticDanger)
                     }
                 }
             }
