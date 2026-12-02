@@ -406,16 +406,15 @@ the localized dialect examples shown only while the input is empty.
 Magic is an account-scoped Vikunja setting with durable offline writes, shared
 by Settings, Search, and related-task creation.
 
-The FAB stays global (one instance on the tab shell) but the sheet defaults
-its project from context. `AppContainer` owns a `QuickAddContext` (an
+The tab shell owns one FAB and hides it on task details, in Settings, and
+during bulk selection. The sheet defaults its project from context.
+`AppContainer` owns a `QuickAddContext` (an
 `@Observable` conforming to `VikunjaCore`'s `QuickAddContextTracking`, injected
-the same way `ToastCenter`/`ToastPresenting` is): a visible project-scoped
-screen — a `ProjectOverview` or a `TaskDetail` — pushes its own project id
-there via `markVisible()`/`markHidden()` (`onAppear`/`onDisappear`), and every
-other screen leaves it untouched. It's a stack, not one value, so a task
-detail pushed onto its project's overview (two active scopes for the same
-project, enter/exit events in either order) stays correct;
-`preselectedProjectID` is the innermost still-active scope. `MainTabView`'s
+the same way `ToastCenter`/`ToastPresenting` is). A visible `ProjectOverview`
+registers its project via `markVisible()`/`markHidden()`
+(`onAppear`/`onDisappear`). The stack lets a departing overview release its
+scope even if another overview has already appeared. `preselectedProjectID`
+reads the most recently registered active scope. `MainTabView`'s
 `QuickAddOverlay` — a child view split out so the FAB/sheet `@State` never
 re-evaluates `MainTabView`'s body (which would rebuild every tab's
 `NavigationStack` and view models and blank the screen behind the sheet) —

@@ -46,4 +46,47 @@ final class QuickAddTests: XCTestCase {
         today.assertFixtureVisible()
         today.assertTaskAbsent(title)
     }
+
+    func testTaskDetailsHideQuickAddAndLeaveTheDefaultProjectForDeepLinks() throws {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+        let app = application.app
+        let navigation = AppPage(app: app)
+        let title = "UI Test: Task outside the default project"
+        _ = navigation.showProjects().openProject(id: 2, title: "UI Test Context Project")
+
+        let quickAdd = navigation.openQuickAdd()
+        quickAdd.assertSelectedProject("UI Test Context Project")
+        quickAdd.enterTitle(title)
+        quickAdd.selectToday()
+        quickAdd.submit()
+
+        let today = navigation.showToday()
+        today.showTodayTasks()
+        today.assertTaskVisible(title)
+        let detail = today.openTask(title)
+        let button = app.buttons["quickAdd.open"]
+        XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+
+        _ = navigation.showProjects()
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        _ = navigation.showToday()
+        detail.assertTaskTitle(title)
+        XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+
+        _ = detail.backToToday()
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        _ = today.openTask(title)
+        XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+
+        let url = try XCTUnwrap(URL(string: "viku-dev://quick-add"))
+        XCUIDevice.shared.system.open(url)
+        quickAdd.assertVisible()
+        quickAdd.assertSelectedProject("UI Test Project")
+        quickAdd.enterTitle("UI Test: Added through a deep link")
+        quickAdd.submit()
+        detail.assertTaskTitle(title)
+    }
 }
