@@ -2,9 +2,8 @@ import Observation
 import VikunjaCore
 
 /// The single source of truth for "which project should the tab-bar quick-add
-/// sheet default to". Project-scoped screens (a project overview, a task's
-/// detail) push their project id while visible via
-/// `ProjectOverviewViewModel`/`TaskDetailViewModel`'s `markVisible()` /
+/// sheet default to". Project overviews push their project while visible via
+/// `ProjectOverviewViewModel`'s `markVisible()` /
 /// `markHidden()`; `MainTabView` snapshots `preselectedProjectID` when the FAB
 /// is tapped and hands it to `AppContainer.makeQuickAddTaskViewModel`. `nil`
 /// means "use the account's default project" (`User.defaultProjectID`).

@@ -215,8 +215,6 @@ public struct TaskDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .modifier(TaskDetailLoading(viewModel: viewModel))
-            .onAppear { viewModel.markVisible() }
-            .onDisappear { viewModel.markHidden() }
             #if os(iOS)
             .onReceive(
                 NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification),

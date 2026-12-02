@@ -606,7 +606,6 @@ final class AppContainer {
             projectRepository: projectRepository,
             toastPresenter: toastCenter,
             hapticPresenter: hapticCenter,
-            quickAddContext: quickAddContext,
             notificationSettingsStore: notificationSettingsStore,
             accountID: account.id,
             inlineImageLoader: inlineImageLoader(for: account, attachmentRepository: attachmentRepository),
