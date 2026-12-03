@@ -64,7 +64,7 @@ struct BlockedBanner: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, VikuSpacing.md - VikuSpacing.xxs)
-        .padding(.vertical, VikuSpacing.sm)
+        .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             palette.semanticDanger.opacity(0.12),
@@ -104,7 +104,7 @@ struct InfoRow: View {
             }
         }
         .padding(.horizontal, VikuSpacing.md - VikuSpacing.xxs)
-        .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)
+        .padding(.vertical, VikuSpacing.sm + VikuSpacing.xs)
         .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
     }
 }
@@ -175,7 +175,7 @@ struct LabelsWrap: View {
     var body: some View {
         FlowLayout(spacing: VikuSpacing.sm - VikuSpacing.xxs) {
             ForEach(labels) { label in
-                VikuLabelChip(label: label)
+                VikuLabelChip(label: label, size: .regular)
                     .accessibilityIdentifier(accessibilityID(for: label.id))
             }
         }

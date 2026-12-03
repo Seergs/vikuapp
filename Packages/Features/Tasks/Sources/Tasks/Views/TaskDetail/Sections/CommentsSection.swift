@@ -184,14 +184,17 @@ private struct CommentComposer: View {
                 .onSubmit(onSubmit)
                 .focused(isFocused)
                 .padding(.leading, VikuSpacing.sm)
-                .padding(.vertical, VikuSpacing.xs + VikuSpacing.xxs)
+                .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)
 
             Button(action: onSubmit) {
                 Image(systemName: "paperplane.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(canSubmit ? .white : palette.textTertiary)
                     .frame(width: 34, height: 34)
-                    .background(canSubmit ? palette.brand : palette.fieldBackground, in: Circle())
+                    .background(
+                        canSubmit ? palette.brand : palette.fieldBackground,
+                        in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous),
+                    )
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Send Comment", bundle: .module))
@@ -199,6 +202,6 @@ private struct CommentComposer: View {
         }
         .padding(.trailing, VikuSpacing.xxs)
         .padding(.vertical, VikuSpacing.xxs)
-        .background(palette.cardBackground, in: Capsule())
+        .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.md, style: .continuous))
     }
 }
