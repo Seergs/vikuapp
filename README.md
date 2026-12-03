@@ -6,12 +6,12 @@
 
 **A native iOS client for Vikunja, built for everyday task management.**
 
-</div>
-
 > ⚠️ Beta. Bugs are expected. Don't point it at a production Vikunja instance without a tested backup.
 
 Check what matters today, capture tasks quickly, and manage projects on the go.
 Viku focuses on quick interactions rather than the full Vikunja web experience.
+
+</div>
 
 ## Screenshots
 
