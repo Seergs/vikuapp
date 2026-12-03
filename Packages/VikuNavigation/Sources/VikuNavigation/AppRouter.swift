@@ -1,8 +1,8 @@
 import Observation
 import SwiftUI
 
-/// The navigation state for one tab's `NavigationStack`. The app target creates
-/// one per tab, binds the tab's `NavigationStack(path:)` to `path`, and puts it
+/// The navigation state for one `NavigationStack`. The app target creates
+/// one per stack, binds `NavigationStack(path:)` to `path`, and puts it
 /// in the environment; any descendant view - however deep, and across feature
 /// module boundaries - reads `@Environment(AppRouter.self)` and calls `push`
 /// to navigate.
@@ -17,12 +17,21 @@ import SwiftUI
 @MainActor
 public final class AppRouter {
     public var path = NavigationPath()
+    #if DEBUG
+    private let handleAppRoute: (AppRoute) -> Bool
 
+    public init(handleAppRoute: @escaping (AppRoute) -> Bool = { _ in false }) {
+        self.handleAppRoute = handleAppRoute
+    }
+    #else
     public init() {}
+    #endif
 
-    /// Navigate to a cross-feature destination. Resolved by the app target's
-    /// `.appDestinations(...)` modifier on the hosting stack.
+    /// Ask the app shell to handle the route before pushing it onto this stack.
     public func push(_ route: AppRoute) {
+        #if DEBUG
+        guard !handleAppRoute(route) else { return }
+        #endif
         path.append(route)
     }
 
@@ -32,6 +41,16 @@ public final class AppRouter {
     public func push(_ route: some Hashable) {
         path.append(route)
     }
+
+    #if DEBUG
+    public func isShowing(_ route: some Hashable) -> Bool {
+        guard !path.isEmpty else { return false }
+        var candidate = path
+        candidate.removeLast()
+        candidate.append(route)
+        return candidate == path
+    }
+    #endif
 
     public func pop() {
         guard !path.isEmpty else { return }

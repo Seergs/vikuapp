@@ -25,6 +25,25 @@ struct AppRouterTests {
         #expect(router.path.count == 1)
     }
 
+    #if DEBUG
+    @Test
+    func `push preserves the stack when the shell handles the route`() {
+        let taskDetail = AppRoute.taskDetail(Self.task, Self.project)
+        var presentedRoute: AppRoute?
+        let router = AppRouter { route in
+            guard case .taskDetail = route else { return false }
+            presentedRoute = route
+            return true
+        }
+        router.push(.projectOverview(Self.project))
+
+        router.push(taskDetail)
+
+        #expect(presentedRoute == taskDetail)
+        #expect(router.path.count == 1)
+    }
+    #endif
+
     @Test
     func `push feature route appends to the same path`() {
         let router = AppRouter()
@@ -34,6 +53,23 @@ struct AppRouterTests {
 
         #expect(router.path.count == 2)
     }
+
+    #if DEBUG
+    @Test
+    func `is showing matches only the top destination`() {
+        let router = AppRouter()
+        let project = AppRoute.projectOverview(Self.project)
+        let featureRoute = FeatureRoute.overview(7)
+        #expect(!router.isShowing(project))
+        router.push(project)
+        #expect(router.isShowing(project))
+        router.push(featureRoute)
+        #expect(router.isShowing(featureRoute))
+        #expect(!router.isShowing(project))
+        router.pop()
+        #expect(router.isShowing(project))
+    }
+    #endif
 
     @Test
     func `pop removes the last route`() {
