@@ -69,19 +69,22 @@ struct TaskDetailPage {
     }
 
     func backToSearch(file: StaticString = #filePath, line: UInt = #line) -> SearchPage {
-        let back = app.navigationBars["Task Details"].buttons["Search"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5), file: file, line: line)
-        back.tap()
+        close(file: file, line: line)
         let page = SearchPage(app: app)
         page.assertVisible(file: file, line: line)
         return page
     }
 
     func backToToday(file: StaticString = #filePath, line: UInt = #line) -> TodayPage {
-        let back = app.navigationBars["Task Details"].buttons["Today"]
-        XCTAssertTrue(back.waitForExistence(timeout: 5), file: file, line: line)
-        back.tap()
+        close(file: file, line: line)
         XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5), file: file, line: line)
         return TodayPage(app: app)
+    }
+
+    private func close(file: StaticString, line: UInt) {
+        let close = app.buttons["taskDetail.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5), file: file, line: line)
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), file: file, line: line)
     }
 }

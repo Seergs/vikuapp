@@ -2,6 +2,68 @@ import XCTest
 
 @MainActor
 final class TaskDetailNavigationTests: XCTestCase {
+    func testBackSwipeCanCancelAndThenCloseTaskDetails() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch()
+        let title = "UI Test: Plan today"
+        let detail = today.openTask(title)
+        let app = application.app
+        let close = app.buttons["taskDetail.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+        let partial = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        edge.press(forDuration: 0.1, thenDragTo: partial, withVelocity: .slow, thenHoldForDuration: 1)
+        detail.assertTaskTitle(title)
+        XCTAssertTrue(close.isHittable)
+
+        // The swipe doesn't have to start at the edge.
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        let trailing = app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: trailing, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5))
+        today.assertFixtureVisible()
+    }
+
+    func testProjectLinkClosesTaskDetailAndOpensProjectInItsTab() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch()
+        _ = today.openTask("UI Test: Plan today")
+        let app = application.app
+
+        app.buttons["UI Test Project"].tap()
+
+        let project = ProjectPage(app: app, title: "UI Test Project")
+        project.assertVisible()
+        XCTAssertFalse(app.buttons["taskDetail.close"].exists)
+        XCTAssertTrue(app.buttons["Settings"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["quickAdd.open"].isHittable)
+        project.backToProjects().assertProjectVisible("UI Test Project")
+    }
+
+    func testProjectLinkReturnsToAlreadyOpenProject() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+        let app = application.app
+        app.buttons["Projects"].firstMatch.tap()
+        let project = ProjectsPage(app: app).openProject(id: 1, title: "UI Test Project")
+        app.staticTexts["task.remote.1.title"].tap()
+        TaskDetailPage(app: app).assertTaskTitle("UI Test: Plan today")
+
+        app.buttons["UI Test Project"].tap()
+
+        XCTAssertTrue(app.buttons["taskDetail.close"].waitForNonExistence(timeout: 5))
+        project.assertVisible()
+        project.backToProjects().assertProjectVisible("UI Test Project")
+    }
+
     func testAttachmentSourcePickerCanBeDismissedAndReopened() {
         continueAfterFailure = false
         let application = UITestApp()
