@@ -743,6 +743,29 @@ the same `VikunjaCore` protocols), and reinforces the central idea: anything
   separate preferences. Features retain the real offline repositories and sync
   pipeline.
 
+### Updating visual baselines
+
+Use Xcode 26.2 with the iOS 26.2 iPhone 17 simulator. This command updates
+the Task Detail snapshot.
+
+```sh
+scripts/update_visual_baselines.sh TaskSnapshotTests/testTaskDetail
+```
+
+Pass a suite name to record all of its tests, or omit selectors to regenerate
+the entire baseline. The script verifies the published baseline, lists the
+changed images, and prepares a SHA-256-named ZIP and a candidate manifest under
+`DerivedData/VisualBaselineUpdates/`. Review the recorded PNGs in the candidate
+folder, upload the ZIP to the root of the R2 bucket using its generated name,
+and run the printed `--activate` command. Activation checks the public download
+against the expected hash before updating `.github/visual-baselines.json`. Include
+that manifest in the UI change's PR.
+
+For automatic publishing, add `--upload` before the test selectors. Configure
+AWS CLI credentials for R2 and set `VIKU_R2_BUCKET` and `VIKU_R2_ENDPOINT` to the
+bucket name and its S3 endpoint. The script uploads and activates the candidate
+in the same invocation.
+
 ---
 
 ## 8. Localization (String Catalogs)

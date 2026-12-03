@@ -123,10 +123,13 @@ struct VisualSnapshot {
         }
 
         let source = URL(fileURLWithPath: String(describing: file))
-        let directory = source.deletingLastPathComponent().deletingLastPathComponent()
+        let defaultDirectory = source.deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "DerivedData/VisualBaselines")
-            .appending(path: source.deletingPathExtension().lastPathComponent)
-        let isRecording = ProcessInfo.processInfo.environment["VIKU_RECORD_SNAPSHOTS"] == "1"
+        let environment = ProcessInfo.processInfo.environment
+        let baselineDirectory = environment["VIKU_SNAPSHOT_DIRECTORY"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? defaultDirectory
+        let directory = baselineDirectory.appending(path: source.deletingPathExtension().lastPathComponent)
+        let isRecording = environment["VIKU_RECORD_SNAPSHOTS"] == "1"
         let failure = verifySnapshot(
             of: view,
             as: .image(layout: .fixed(width: size.width, height: size.height), traits: traits),
@@ -138,6 +141,10 @@ struct VisualSnapshot {
             line: line,
         )
         if let failure {
+            // SnapshotTesting reports a successful write as a failure in record mode.
+            if isRecording, failure.hasPrefix("Record mode is on. Automatically recorded snapshot:") {
+                return
+            }
             XCTFail(failure, file: file, line: line)
         }
     }
