@@ -3,11 +3,10 @@ import VikunjaCore
 /// The app-wide set of navigation destinations that cross feature boundaries.
 ///
 /// Any feature can push one of these onto whatever `NavigationStack` currently
-/// hosts it (via `AppRouter` in the environment); the app target's single
-/// `.appDestinations(...)` modifier (applied once per tab stack) is the only
-/// place that resolves a case to a concrete screen. Cases carry `VikunjaCore`
-/// domain values only, so this enum stays in a package every feature and the
-/// app target can import.
+/// hosts it (via `AppRouter` in the environment). The app target resolves each
+/// case to a concrete screen and decides when to present it above that stack.
+/// Cases carry domain values from `VikunjaCore`, keeping this enum available to
+/// every feature and the app target.
 ///
 /// This replaces the per-feature `(VikunjaTask, Project) -> AnyView` /
 /// `(Project) -> AnyView` destination closures that used to be threaded through
