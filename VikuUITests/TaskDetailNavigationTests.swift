@@ -96,6 +96,7 @@ final class TaskDetailNavigationTests: XCTestCase {
         let more = app.buttons["taskDetail.more"]
         let add = app.buttons["Add Attachment"]
         XCTAssertTrue(more.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["taskDetail.addAttachment"].exists)
         more.tap()
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
@@ -113,6 +114,7 @@ final class TaskDetailNavigationTests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
         }
         XCTAssertTrue(photoLibrary.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["taskDetail.addAttachment"].exists)
         more.tap()
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()

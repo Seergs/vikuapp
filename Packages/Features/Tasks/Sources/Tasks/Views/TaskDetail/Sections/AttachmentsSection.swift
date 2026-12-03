@@ -5,7 +5,7 @@ import VikunjaCore
 import VikuUI
 
 /// The Attachments section: the task's uploaded files, an upload-in-progress
-/// row, or an empty/error placeholder. The header's "+ Add" button opens the
+/// row, or a load error. The header's "+ Add" button opens the
 /// source picker when another attachment isn't being added.
 struct AttachmentsSection: View {
     @Bindable var viewModel: TaskDetailViewModel
@@ -20,14 +20,42 @@ struct AttachmentsSection: View {
     @State private var uploadPresentation = LoadingPresentation()
 
     private var isLoading: Bool {
-        viewModel.attachmentsLoadState == .idle || viewModel.attachmentsLoadState.isLoading
+        viewModel.attachmentsLoadState.isLoading
     }
 
     private var isWaiting: Bool {
         presentation.shouldWait(isLoading: isLoading)
     }
 
+    private var showsSection: Bool {
+        !viewModel.attachments.isEmpty || viewModel.attachmentsLoadState.failureMessage != nil
+            || viewModel.attachmentsNotice != nil || viewModel.isRetryingAttachments
+            || presentation.showsSpinner || uploadPresentation.isVisible
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if showsSection {
+                section
+            }
+        }
+        .task(id: isLoading) { await updatePresentation() }
+        .task(id: viewModel.isAddingAttachment) {
+            uploadPresentation.setLoading(viewModel.isAddingAttachment)
+            let clock = ContinuousClock()
+            while let nextUpdate = uploadPresentation.nextUpdate, !Task.isCancelled {
+                do { try await clock.sleep(until: nextUpdate) } catch { return }
+                uploadPresentation.advance()
+            }
+        }
+        .onDisappear {
+            presentation = AttachmentLoadingPresentation()
+            presentationOrigin = .now
+            uploadPresentation = LoadingPresentation()
+        }
+    }
+
+    private var section: some View {
         SectionBlock(
             title: String(localized: "Attachments", bundle: .module),
             count: isWaiting || viewModel.attachments.isEmpty ? nil : "\(viewModel.attachments.count)",
@@ -39,26 +67,23 @@ struct AttachmentsSection: View {
             ),
         ) {
             if isWaiting {
-                HStack(spacing: VikuSpacing.sm) {
-                    ProgressView()
-                        .opacity(presentation.showsSpinner ? 1 : 0)
-                        .accessibilityHidden(!presentation.showsSpinner)
-                    Group {
-                        if viewModel.isRetryingAttachments {
-                            Text("Retrying…", bundle: .module)
-                        } else {
-                            Text("Loading attachments…", bundle: .module)
+                if presentation.showsSpinner || viewModel.isRetryingAttachments {
+                    HStack(spacing: VikuSpacing.sm) {
+                        if presentation.showsSpinner {
+                            ProgressView()
                         }
+                        Group {
+                            if viewModel.isRetryingAttachments {
+                                Text("Retrying…", bundle: .module)
+                            } else {
+                                Text("Loading attachments…", bundle: .module)
+                            }
+                        }
+                        .font(VikuFont.subheadline)
+                        .foregroundStyle(palette.textTertiary)
                     }
-                    .font(VikuFont.subheadline)
-                    .foregroundStyle(palette.textTertiary)
-                    .opacity(presentation.showsSpinner || viewModel.isRetryingAttachments ? 1 : 0)
-                    Spacer(minLength: 0)
+                    .frame(minHeight: VikuSpacing.xxl)
                 }
-                .frame(minHeight: VikuSpacing.xxl)
-                .accessibilityHidden(!presentation.showsSpinner && !viewModel.isRetryingAttachments)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: presentation.showsSpinner)
-                .transition(.identity)
             } else {
                 AttachmentsList(
                     attachments: viewModel.attachments,
@@ -78,20 +103,6 @@ struct AttachmentsSection: View {
             if uploadPresentation.isVisible {
                 AttachmentUploadingRow()
             }
-        }
-        .task(id: isLoading) { await updatePresentation() }
-        .task(id: viewModel.isAddingAttachment) {
-            uploadPresentation.setLoading(viewModel.isAddingAttachment)
-            let clock = ContinuousClock()
-            while let nextUpdate = uploadPresentation.nextUpdate, !Task.isCancelled {
-                do { try await clock.sleep(until: nextUpdate) } catch { return }
-                uploadPresentation.advance()
-            }
-        }
-        .onDisappear {
-            presentation = AttachmentLoadingPresentation()
-            presentationOrigin = .now
-            uploadPresentation = LoadingPresentation()
         }
     }
 
@@ -122,22 +133,13 @@ private struct AttachmentsList: View {
 
     @Environment(\.vikuPalette) private var palette
 
-    private var emptyStateMessage: String {
-        if case let .failure(message) = loadState {
-            return message
-        }
-        return String(localized: "No attachments yet.", bundle: .module)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: VikuSpacing.xs) {
-            if attachments.isEmpty {
-                Text(verbatim: emptyStateMessage)
-                    .font(loadState.failureMessage == nil ? VikuFont.subheadline : VikuFont.caption)
+            if attachments.isEmpty, let message = loadState.failureMessage {
+                Text(verbatim: message)
+                    .font(VikuFont.caption)
                     .foregroundStyle(palette.textTertiary)
-                if case .failure = loadState {
-                    retryButton
-                }
+                retryButton
             } else {
                 ForEach(attachments) { attachment in
                     AttachmentRow(
