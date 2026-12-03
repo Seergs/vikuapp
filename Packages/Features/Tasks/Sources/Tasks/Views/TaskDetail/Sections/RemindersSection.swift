@@ -11,28 +11,24 @@ struct RemindersSection: View {
     @Environment(\.vikuPalette) private var palette
 
     var body: some View {
-        SectionBlock(
-            title: String(localized: "Reminders", bundle: .module),
-            trailing: AnyView(
-                Button(action: onOpen) {
-                    Label {
-                        Text(reminders.isEmpty ? "Add Reminder" : "Manage", bundle: .module)
-                    } icon: {
-                        Image(systemName: reminders.isEmpty ? "plus" : "chevron.right")
-                            .font(VikuFont.caption)
+        if !reminders.isEmpty {
+            SectionBlock(
+                title: String(localized: "Reminders", bundle: .module),
+                trailing: AnyView(
+                    Button(action: onOpen) {
+                        Label {
+                            Text("Manage", bundle: .module)
+                        } icon: {
+                            Image(systemName: "chevron.right")
+                                .font(VikuFont.caption)
+                        }
                     }
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(palette.brand)
-                .textCase(nil)
-                .accessibilityIdentifier("taskDetail.reminders"),
-            ),
-        ) {
-            if reminders.isEmpty {
-                Text("No reminders set.", bundle: .module)
-                    .font(VikuFont.subheadline)
-                    .foregroundStyle(palette.textTertiary)
-            } else {
+                    .buttonStyle(.plain)
+                    .foregroundStyle(palette.brand)
+                    .textCase(nil)
+                    .accessibilityIdentifier("taskDetail.reminders"),
+                ),
+            ) {
                 VStack(spacing: VikuSpacing.sm) {
                     ForEach(Array(reminders.enumerated()), id: \.offset) { _, reminder in
                         Button(action: onOpen) {

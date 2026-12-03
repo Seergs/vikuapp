@@ -140,11 +140,10 @@ struct SectionBlock<Content: View>: View {
     }
 }
 
-/// The "+ Edit" / "+ Add" affordance next to a section header — always present
-/// per the mockup, whether or not the section has content. One view for all
-/// three headers (Labels, Relations, Attachments); only the word differs.
+/// The add or edit action next to a section heading.
 struct SectionHeaderButton: View {
     let title: String
+    var systemImage = "plus"
     let action: () -> Void
 
     @Environment(\.vikuPalette) private var palette
@@ -152,7 +151,7 @@ struct SectionHeaderButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: VikuSpacing.xxs) {
-                Image(systemName: "plus")
+                Image(systemName: systemImage)
                     .font(.system(size: 11, weight: .semibold))
                 Text(verbatim: title)
             }

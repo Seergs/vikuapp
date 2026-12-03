@@ -10,9 +10,7 @@ final class TaskRemindersTests: XCTestCase {
         _ = today.openTask("UI Test: Plan today")
 
         let app = application.app
-        let toolbarReminder = app.buttons["taskDetail.addReminder"]
-        XCTAssertTrue(toolbarReminder.waitForExistence(timeout: 5))
-        toolbarReminder.tap()
+        openAddReminder(in: app)
 
         let list = app.navigationBars["Reminders"]
         let addReminder = app.buttons["taskReminders.add"]
@@ -25,8 +23,8 @@ final class TaskRemindersTests: XCTestCase {
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
 
         let detailReminders = app.buttons["taskDetail.reminders"]
-        XCTAssertTrue(detailReminders.wait(for: \.label, toEqual: "Add Reminder", timeout: 5))
-        detailReminders.tap()
+        XCTAssertFalse(detailReminders.exists)
+        openAddReminder(in: app)
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertFalse(list.exists)
         picker.buttons["Save"].tap()
@@ -65,10 +63,16 @@ final class TaskRemindersTests: XCTestCase {
         app.buttons["Remove Reminder"].tap()
         XCTAssertTrue(picker.waitForNonExistence(timeout: 5))
         XCTAssertTrue(list.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(detailReminders.wait(for: \.label, toEqual: "Add Reminder", timeout: 5))
-        detailReminders.tap()
+        XCTAssertFalse(detailReminders.exists)
+        openAddReminder(in: app)
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertFalse(list.exists)
+    }
+
+    private func openAddReminder(in app: XCUIApplication) {
+        let addReminder = app.buttons["taskDetail.addReminder"]
+        XCTAssertTrue(addReminder.waitForExistence(timeout: 5))
+        addReminder.tap()
     }
 
     private func captureSwipeAction(_ button: XCUIElement) {
