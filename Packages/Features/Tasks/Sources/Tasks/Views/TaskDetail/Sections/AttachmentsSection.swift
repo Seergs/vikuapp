@@ -11,6 +11,7 @@ struct AttachmentsSection: View {
     @Bindable var viewModel: TaskDetailViewModel
     let onOpen: (TaskAttachment) -> Void
     let onDelete: (TaskAttachment) -> Void
+    let onAdd: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vikuPalette) private var palette
@@ -31,7 +32,10 @@ struct AttachmentsSection: View {
             title: String(localized: "Attachments", bundle: .module),
             count: isWaiting || viewModel.attachments.isEmpty ? nil : "\(viewModel.attachments.count)",
             trailing: AnyView(
-                AttachmentSourceButton(viewModel: viewModel),
+                SectionHeaderButton(title: String(localized: "Add", bundle: .module), action: onAdd)
+                    .disabled(viewModel.isAddingAttachment)
+                    .accessibilityLabel(Text("Add Attachment", bundle: .module))
+                    .accessibilityIdentifier("taskDetail.addAttachment"),
             ),
         ) {
             if isWaiting {

@@ -94,8 +94,7 @@ extension VikunjaTask.Priority {
     /// menus need a localized label, so it owns its own translation here
     /// rather than reaching into Core, mirroring `PriorityOption.all` in
     /// `VikuDesignSystem`'s `TaskFormControls.swift` and `Home`/`Projects`'
-    /// own `TodayView`/`ProjectOverviewView`. Internal (not `private`): also
-    /// used by `TaskDetailView`'s own priority menu.
+    /// own `TodayView` and `ProjectOverviewView`.
     var localizedMenuLabel: String {
         switch self {
         case .unset: String(localized: "None", bundle: .module)
