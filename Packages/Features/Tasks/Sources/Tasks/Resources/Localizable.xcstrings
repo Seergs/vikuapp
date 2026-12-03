@@ -17,6 +17,22 @@
         }
       }
     },
+    "Send Comment": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send Comment"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar comentario"
+          }
+        }
+      }
+    },
     "Add Reminder": {
       "localizations": {
         "en": {
