@@ -75,6 +75,11 @@ public final class TaskDetailViewModel {
         return commentsLastSuccessfulDownloadAt == nil || synchronization.lastRefreshFailureMessage != nil
     }
 
+    var isLoadingComments: Bool {
+        commentsLoadState == .idle || commentsLoadState == .loading
+            || (synchronization.isRefreshing && commentsLastSuccessfulDownloadAt == nil)
+    }
+
     public private(set) var commentsLoadState: ScreenLoadState<Void> = .idle
     /// This task's file attachments, in Vikunja's order (oldest first).
     /// Loaded via `loadAttachments()` on its own load state — same reasoning
@@ -694,10 +699,8 @@ public final class TaskDetailViewModel {
         return viewModel
     }
 
-    /// Loads this task's comments. Failures surface into `commentsLoadState`
-    /// (mirroring `load()`) rather than being swallowed like `allLabels`'s
-    /// lazy load — comments are always-visible content on this screen, not a
-    /// picker's suggestions, so a failure here is worth showing.
+    /// Loads this task's comments and exposes initial failures so the detail
+    /// screen can provide a retry action.
     public func loadComments() async {
         guard !isDeletingOrDeleted else { return }
         commentsWriteToken += 1
@@ -982,9 +985,10 @@ public final class TaskDetailViewModel {
     /// a local id and the cached current user as author), so this appends
     /// straight away; the queued create later rewrites it with the server's
     /// id/author/timestamps.
-    public func addComment(_ text: String) async {
+    @discardableResult
+    public func addComment(_ text: String) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return false }
         commentsWriteToken += 1
         do {
             let created = try await commentRepository.addComment(trimmed, toTask: task.id)
@@ -996,8 +1000,10 @@ public final class TaskDetailViewModel {
             if !comments.contains(where: { $0.id == created.id }) {
                 comments.append(created)
             }
+            return true
         } catch {
             toastPresenter.show(String(localized: "Couldn't post comment", bundle: .module), style: .error)
+            return false
         }
     }
 

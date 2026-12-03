@@ -121,6 +121,26 @@ final class TaskDetailNavigationTests: XCTestCase {
         XCTAssertTrue(photoLibrary.waitForExistence(timeout: 5))
     }
 
+    func testCommentsSectionShowsTheComposerWithoutComments() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch()
+        _ = today.openTask("UI Test: Review overdue")
+
+        let app = application.app
+        XCTAssertFalse(app.buttons["taskDetail.addComment"].exists)
+        let draft = app.textFields["taskDetail.commentDraft"]
+        for _ in 0 ..< 5 where !draft.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(draft.isHittable)
+        draft.tap()
+        draft.typeText("Comment from task details")
+        app.buttons["Send Comment"].tap()
+        XCTAssertTrue(app.staticTexts["Comment from task details"].waitForExistence(timeout: 5))
+    }
+
     func testImageOnlyDescriptionOffersSeparatePreviewAndEditor() {
         continueAfterFailure = false
         let application = UITestApp()

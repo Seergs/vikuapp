@@ -13,76 +13,79 @@ struct CommentsSection: View {
     let onEdit: (TaskComment) -> Void
     let onDelete: (TaskComment) -> Void
     var isComposerFocused: FocusState<Bool>.Binding
-
-    var body: some View {
-        SectionBlock(
-            title: String(localized: "Comments", bundle: .module),
-            count: viewModel.comments.isEmpty ? nil : "\(viewModel.comments.count)",
-        ) {
-            CommentsList(
-                comments: viewModel.comments,
-                notice: viewModel.commentsNotice,
-                canRetry: viewModel.canRetryCommentsDownload,
-                onRetry: { Task { await viewModel.retryCommentsDownload() } },
-                onSubmit: { text in
-                    Task { await viewModel.addComment(text) }
-                },
-                onEdit: onEdit,
-                onDelete: onDelete,
-                isComposerFocused: isComposerFocused,
-            )
-        }
-    }
-}
-
-private struct CommentsList: View {
-    let comments: [TaskComment]
-    let notice: String?
-    let canRetry: Bool
-    let onRetry: () -> Void
-    let onSubmit: (String) -> Void
-    let onEdit: (TaskComment) -> Void
-    let onDelete: (TaskComment) -> Void
-    var isComposerFocused: FocusState<Bool>.Binding
     @State private var draft = ""
+    @State private var isSubmitting = false
+    @State private var isRetrying = false
 
     @Environment(\.vikuPalette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: VikuSpacing.md - VikuSpacing.xxs) {
-            if let notice {
-                Text(verbatim: notice)
-                    .font(VikuFont.caption)
-                    .foregroundStyle(palette.textTertiary)
-                if canRetry {
-                    Button(action: onRetry) {
-                        Text("Retry", bundle: .module)
-                    }
-                    .font(VikuFont.subheadline)
-                }
-            }
+        let comments = viewModel.comments
+        let notice = visibleNotice
 
-            if comments.isEmpty, notice == nil {
-                Text("No comments yet.", bundle: .module)
-                    .font(VikuFont.subheadline)
-                    .foregroundStyle(palette.textTertiary)
-            } else if !comments.isEmpty {
-                VStack(alignment: .leading, spacing: VikuSpacing.md - VikuSpacing.xxs) {
-                    ForEach(comments) { comment in
-                        CommentRow(
-                            comment: comment,
-                            onEdit: { onEdit(comment) },
-                            onDelete: { onDelete(comment) },
-                        )
+        SectionBlock(
+            title: String(localized: "Comments", bundle: .module),
+            count: comments.isEmpty ? nil : "\(comments.count)",
+        ) {
+            VStack(alignment: .leading, spacing: VikuSpacing.md - VikuSpacing.xxs) {
+                if let notice {
+                    Text(verbatim: notice)
+                        .font(VikuFont.caption)
+                        .foregroundStyle(palette.textTertiary)
+                    if !isRetrying, viewModel.canRetryCommentsDownload {
+                        Button {
+                            isRetrying = true
+                            Task {
+                                await viewModel.retryCommentsDownload()
+                                isRetrying = false
+                            }
+                        } label: {
+                            Text("Retry", bundle: .module)
+                        }
+                        .font(VikuFont.subheadline)
                     }
                 }
-            }
 
-            CommentComposer(draft: $draft, isFocused: isComposerFocused) {
-                let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { return }
+                if comments.isEmpty, notice == nil {
+                    Text("No comments yet.", bundle: .module)
+                        .font(VikuFont.subheadline)
+                        .foregroundStyle(palette.textTertiary)
+                }
+
+                ForEach(comments) { comment in
+                    CommentRow(
+                        comment: comment,
+                        onEdit: { onEdit(comment) },
+                        onDelete: { onDelete(comment) },
+                    )
+                }
+
+                CommentComposer(
+                    draft: $draft,
+                    isFocused: isComposerFocused,
+                    isSubmitting: isSubmitting,
+                    onSubmit: submitComment,
+                )
+            }
+        }
+        .padding(.bottom, VikuSpacing.md)
+    }
+
+    private var visibleNotice: String? {
+        if isRetrying {
+            return String(localized: "Retrying…", bundle: .module)
+        }
+        return viewModel.isLoadingComments ? nil : viewModel.commentsNotice
+    }
+
+    private func submitComment() {
+        let submittedDraft = draft
+        guard !isSubmitting, !submittedDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        isSubmitting = true
+        Task {
+            defer { isSubmitting = false }
+            if await viewModel.addComment(submittedDraft), draft == submittedDraft {
                 draft = ""
-                onSubmit(text)
             }
         }
     }
@@ -162,18 +165,20 @@ private struct CommentRow: View {
 private struct CommentComposer: View {
     @Binding var draft: String
     var isFocused: FocusState<Bool>.Binding
+    let isSubmitting: Bool
     let onSubmit: () -> Void
 
     @Environment(\.vikuPalette) private var palette
 
     private var canSubmit: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isSubmitting && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
         HStack(spacing: VikuSpacing.xs) {
             TextField(String(localized: "Write a comment...", bundle: .module), text: $draft)
-                .font(.system(size: 15))
+                .font(VikuFont.subheadline)
+                .accessibilityIdentifier("taskDetail.commentDraft")
                 .foregroundStyle(Color.primary)
                 .submitLabel(.send)
                 .onSubmit(onSubmit)
@@ -189,6 +194,7 @@ private struct CommentComposer: View {
                     .background(canSubmit ? palette.brand : palette.fieldBackground, in: Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text("Send Comment", bundle: .module))
             .disabled(!canSubmit)
         }
         .padding(.trailing, VikuSpacing.xxs)
