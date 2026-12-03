@@ -3,12 +3,6 @@ import SwiftUI
 import VikuDesignSystem
 import VikunjaCore
 
-/// The Subtasks section: a checklist of the task's subtasks. Kept separate
-/// from the combined "Relations" section below because it renders as a
-/// checklist, not a relation list, and because `subtask` has its own add
-/// entry point here rather than going through the generic
-/// `RelationKindPickerSheet` (see that type's doc comment). Always shown
-/// (even with no subtasks yet) so the "Add" button is reachable.
 struct SubtasksSection: View {
     let subtasks: [TaskRelation]
     let color: Color
@@ -17,22 +11,16 @@ struct SubtasksSection: View {
     let onToggleDone: (TaskRelation) -> Void
     let onRemove: (TaskRelation) -> Void
 
-    @Environment(\.vikuPalette) private var palette
-
     var body: some View {
-        SectionBlock(
-            title: String(localized: "Subtasks", bundle: .module),
-            count: subtasks.isEmpty ? nil : "\(subtasks.filter(\.isDone).count)/\(subtasks.count)",
-            trailing: AnyView(SectionHeaderButton(
-                title: String(localized: "Add", bundle: .module),
-                action: onAdd,
-            )),
-        ) {
-            if subtasks.isEmpty {
-                Text("No subtasks yet.", bundle: .module)
-                    .font(VikuFont.subheadline)
-                    .foregroundStyle(palette.textTertiary)
-            } else {
+        if !subtasks.isEmpty {
+            SectionBlock(
+                title: String(localized: "Subtasks", bundle: .module),
+                count: "\(subtasks.filter(\.isDone).count)/\(subtasks.count)",
+                trailing: AnyView(SectionHeaderButton(
+                    title: String(localized: "Add", bundle: .module),
+                    action: onAdd,
+                )),
+            ) {
                 SubtasksCard(
                     subtasks: subtasks,
                     color: color,

@@ -13,24 +13,18 @@ struct RelationsSection: View {
     let onAdd: () -> Void
     let onOpenRelation: (TaskRelation) -> Void
 
-    @Environment(\.vikuPalette) private var palette
-
     var body: some View {
         let task = viewModel.task
         let groups = relationGroups(for: task)
 
-        SectionBlock(
-            title: String(localized: "Relations", bundle: .module),
-            trailing: AnyView(SectionHeaderButton(
-                title: String(localized: "Add", bundle: .module),
-                action: onAdd,
-            )),
-        ) {
-            if groups.isEmpty {
-                Text("No relations with other tasks.", bundle: .module)
-                    .font(VikuFont.subheadline)
-                    .foregroundStyle(palette.textTertiary)
-            } else {
+        if !groups.isEmpty {
+            SectionBlock(
+                title: String(localized: "Relations", bundle: .module),
+                trailing: AnyView(SectionHeaderButton(
+                    title: String(localized: "Add", bundle: .module),
+                    action: onAdd,
+                )),
+            ) {
                 VStack(alignment: .leading, spacing: VikuSpacing.md) {
                     ForEach(groups, id: \.kind) { group in
                         RelationGroupView(
