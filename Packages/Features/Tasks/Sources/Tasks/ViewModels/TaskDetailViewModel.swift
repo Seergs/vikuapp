@@ -148,6 +148,10 @@ public final class TaskDetailViewModel {
     private let projectRepository: ProjectRepositoryProtocol
     private let toastPresenter: ToastPresenting
     private let hapticPresenter: HapticFeedbackPresenting
+    /// Set by `AppContainer` so a quick-add opened while this task is on
+    /// screen defaults to the task's project. Optional so tests and any
+    /// caller that doesn't care can skip it.
+    private let quickAddContext: QuickAddContextTracking?
     /// Backs `reminderDeliveryWarning`. Optional, alongside `accountID`, so
     /// tests and any caller that doesn't care about the warning can skip
     /// both — in which case it always reads `nil`.
@@ -223,6 +227,7 @@ public final class TaskDetailViewModel {
         projectRepository: ProjectRepositoryProtocol,
         toastPresenter: ToastPresenting,
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
+        quickAddContext: QuickAddContextTracking? = nil,
         notificationSettingsStore: NotificationSettingsStore? = nil,
         accountID: InstanceAccount.ID? = nil,
         inlineImageLoader: (any InlineImageLoading)? = nil,
@@ -242,12 +247,24 @@ public final class TaskDetailViewModel {
         self.projectRepository = projectRepository
         self.toastPresenter = toastPresenter
         self.hapticPresenter = hapticPresenter
+        self.quickAddContext = quickAddContext
         self.notificationSettingsStore = notificationSettingsStore
         self.accountID = accountID
         self.inlineImageLoader = inlineImageLoader
         self.syntaxStore = syntaxStore
         self.taskChangeBroadcaster = taskChangeBroadcaster
         updateRelatedTaskIDsCache()
+    }
+
+    /// Call from the view's `onAppear`/`onDisappear`: while this task is the
+    /// visible screen, a quick-add from the tab-bar FAB defaults to the
+    /// task's project instead of the account default.
+    public func markVisible() {
+        quickAddContext?.enterProjectScope(project)
+    }
+
+    public func markHidden() {
+        quickAddContext?.exitProjectScope(project)
     }
 
     public func load() async {

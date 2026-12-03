@@ -88,6 +88,30 @@ struct TaskDetailViewModelTests {
     }
 
     @Test
+    func `mark visible selects the tasks project for quick add and mark hidden releases it`() {
+        let context = FakeQuickAddContext()
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 4),
+            project: Project(id: 4, title: "Work"),
+            repository: FakeTaskRepository(),
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            commentRepository: FakeTaskCommentRepository(),
+            attachmentRepository: FakeTaskAttachmentRepository(),
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: FakeToastPresenter(),
+            quickAddContext: context,
+        )
+
+        viewModel.markVisible()
+        #expect(context.preselectedProjectID == 4)
+
+        viewModel.markHidden()
+        #expect(context.preselectedProjectID == nil)
+    }
+
+    @Test
     func `load replaces the task with the repositorys fresher copy`() async {
         let repository = FakeTaskRepository()
         repository.tasks = [

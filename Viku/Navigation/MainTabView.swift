@@ -39,7 +39,6 @@ struct MainTabView: View {
 
     @State private var selection: AppTab = .home
     @State private var isTaskSelectionActive = false
-    @State private var isTaskDetailVisible = false
 
     /// Per-row pending-sync lookups for the whole shell. Kept as plain
     /// `@State` (not a shared store) because this shell is itself keyed by
@@ -196,7 +195,6 @@ struct MainTabView: View {
         .environment(\.pendingSyncStatuses, pendingSyncStatuses)
         .environment(\.vikuIsOnline, isOnline)
         .onPreferenceChange(TaskBulkSelectionActiveKey.self) { isTaskSelectionActive = $0 }
-        .onPreferenceChange(TaskDetailVisibleKey.self) { isTaskDetailVisible = $0 }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tint(palette.brand)
         // A light selection tick whenever the active tab changes — including a
@@ -289,7 +287,6 @@ struct MainTabView: View {
                 container: container,
                 account: account,
                 showsButton: selection != .settings && !isTaskSelectionActive,
-                isTaskDetailVisible: isTaskDetailVisible,
             )
             .padding(.trailing, VikuSpacing.md)
             .padding(.bottom, VikuSpacing.xxl + VikuSpacing.lg)
@@ -373,9 +370,6 @@ private struct QuickAddOverlay: View {
     /// `false` hides the floating button (e.g. on Settings) while keeping this
     /// view mounted, so the sheet and `viku://quick-add` handling still work.
     let showsButton: Bool
-    let isTaskDetailVisible: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Wraps an already-built `QuickAddTaskViewModel` so `.sheet(item:)` can
     /// present it. Built once, synchronously, in the tap handler / deep-link
@@ -401,8 +395,8 @@ private struct QuickAddOverlay: View {
     @State private var presented: PresentedQuickAdd?
 
     var body: some View {
-        ZStack {
-            if showsButton, !isTaskDetailVisible {
+        Group {
+            if showsButton {
                 QuickAddButton {
                     presented = PresentedQuickAdd(
                         viewModel: container.makeQuickAddTaskViewModel(
@@ -412,13 +406,8 @@ private struct QuickAddOverlay: View {
                         ),
                     )
                 }
-                .transition(reduceMotion ? .identity : .asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: VikuSpacing.xs)),
-                    removal: .identity,
-                ))
             }
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isTaskDetailVisible)
         .sheet(item: $presented) { presented in
             QuickAddSheetView(viewModel: presented.viewModel)
                 .vikuNativeSheetAppearance()

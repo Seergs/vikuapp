@@ -139,6 +139,28 @@ final class FakeProjectRepository: ProjectRepositoryProtocol, @unchecked Sendabl
 }
 
 @MainActor
+final class FakeQuickAddContext: QuickAddContextTracking {
+    private(set) var scopes: [Project] = []
+    var preselectedProjectID: EntityID? {
+        scopes.last?.id
+    }
+
+    var preselectedProject: Project? {
+        scopes.last
+    }
+
+    func enterProjectScope(_ project: Project) {
+        scopes.append(project)
+    }
+
+    func exitProjectScope(_ project: Project) {
+        if let index = scopes.lastIndex(where: { $0.id == project.id }) {
+            scopes.remove(at: index)
+        }
+    }
+}
+
+@MainActor
 final class FakeTaskChangeBroadcaster: TaskChangeBroadcasting {
     private(set) var lastCreatedTask: TaskCreatedEvent?
 

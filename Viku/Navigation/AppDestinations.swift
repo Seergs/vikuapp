@@ -5,14 +5,6 @@ import Tasks
 import VikuNavigation
 import VikunjaCore
 
-struct TaskDetailVisibleKey: PreferenceKey {
-    static let defaultValue = false
-
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
-        value = nextValue() || value
-    }
-}
-
 /// The single place that maps an `AppRoute` to a concrete screen. Applied once
 /// per tab `NavigationStack` in `MainTabView`, this is the app target's job
 /// because it's the only module allowed to import every feature package and
@@ -62,8 +54,6 @@ private struct TaskDetailDestination: View {
     let container: AppContainer
     let account: InstanceAccount
     @State private var viewModel: TaskDetailViewModel
-    /// Inactive tab stacks stay mounted and continue contributing preferences.
-    @State private var isVisible = false
 
     init(container: AppContainer, account: InstanceAccount, task: VikunjaTask, project: Project) {
         self.container = container
@@ -77,9 +67,6 @@ private struct TaskDetailDestination: View {
 
     var body: some View {
         TaskDetailView(viewModel: viewModel)
-            .onAppear { isVisible = true }
-            .onDisappear { isVisible = false }
-            .preference(key: TaskDetailVisibleKey.self, value: isVisible)
     }
 }
 
