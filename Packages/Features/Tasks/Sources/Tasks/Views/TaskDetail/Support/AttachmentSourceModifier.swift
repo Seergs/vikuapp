@@ -7,9 +7,9 @@ import AVFoundation
 import UIKit
 #endif
 
-struct AttachmentSourceButton: View {
-    @Bindable var viewModel: TaskDetailViewModel
-    @State private var isChoosingAttachmentSource = false
+struct AttachmentSourceModifier: ViewModifier {
+    let viewModel: TaskDetailViewModel
+    @Binding var isChoosingAttachmentSource: Bool
     @State private var isShowingFileImporter = false
     @State private var isShowingPhotos = false
     @State private var selectedPhoto: PhotosPickerItem?
@@ -20,63 +20,55 @@ struct AttachmentSourceButton: View {
     @State private var cameraIssue: CameraIssue?
     #endif
 
-    var body: some View {
-        SectionHeaderButton(title: String(localized: "Add", bundle: .module)) {
-            Task {
-                if await viewModel.canStartAddingAttachment() {
-                    isChoosingAttachmentSource = true
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                Text("Add Attachment", bundle: .module),
+                isPresented: $isChoosingAttachmentSource,
+            ) {
+                sourceActions
+                Button(role: .cancel) {} label: {
+                    Text("Cancel", bundle: .module)
                 }
             }
-        }
-        .disabled(viewModel.isAddingAttachment)
-        .accessibilityLabel(Text("Add Attachment", bundle: .module))
-        .accessibilityIdentifier("taskDetail.addAttachment")
-        .confirmationDialog(
-            Text("Add Attachment", bundle: .module),
-            isPresented: $isChoosingAttachmentSource,
-        ) {
-            sourceActions
-        }
-        .tint(nil)
-        .fileImporter(
-            isPresented: $isShowingFileImporter,
-            allowedContentTypes: [.item],
-            allowsMultipleSelection: false,
-            onCompletion: importFile,
-        )
-        .photosPicker(
-            isPresented: $isShowingPhotos,
-            selection: $selectedPhoto,
-            matching: .images,
-            preferredItemEncoding: .current,
-        )
-        .task(id: selectedPhoto) { await importPhoto() }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $isShowingCamera, onDismiss: attachCapturedPhoto) {
-            AttachmentCamera { capture in
-                cameraCapture = capture
-                isShowingCamera = false
+            .fileImporter(
+                isPresented: $isShowingFileImporter,
+                allowedContentTypes: [.item],
+                allowsMultipleSelection: false,
+                onCompletion: importFile,
+            )
+            .photosPicker(
+                isPresented: $isShowingPhotos,
+                selection: $selectedPhoto,
+                matching: .images,
+                preferredItemEncoding: .current,
+            )
+            .task(id: selectedPhoto) { await importPhoto() }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $isShowingCamera, onDismiss: attachCapturedPhoto) {
+                AttachmentCamera { capture in
+                    cameraCapture = capture
+                    isShowingCamera = false
+                }
+                .ignoresSafeArea()
             }
-            .ignoresSafeArea()
-        }
-        .alert(
-            Text("Camera Unavailable", bundle: .module),
-            isPresented: Binding(
-                get: { cameraIssue != nil },
-                set: {
-                    if !$0 {
-                        cameraIssue = nil
-                    }
-                },
-            ),
-            presenting: cameraIssue,
-        ) { issue in
-            cameraRecoveryActions(for: issue)
-        } message: { issue in
-            cameraMessage(for: issue)
-        }
-        #endif
-        .textCase(nil)
+            .alert(
+                Text("Camera Unavailable", bundle: .module),
+                isPresented: Binding(
+                    get: { cameraIssue != nil },
+                    set: {
+                        if !$0 {
+                            cameraIssue = nil
+                        }
+                    },
+                ),
+                presenting: cameraIssue,
+            ) { issue in
+                cameraRecoveryActions(for: issue)
+            } message: { issue in
+                cameraMessage(for: issue)
+            }
+            #endif
     }
 
     @ViewBuilder

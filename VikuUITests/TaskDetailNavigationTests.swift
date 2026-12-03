@@ -64,7 +64,7 @@ final class TaskDetailNavigationTests: XCTestCase {
         project.backToProjects().assertProjectVisible("UI Test Project")
     }
 
-    func testAttachmentSourcePickerCanBeDismissedAndReopened() {
+    func testToolbarShowsLabelsRemindersAndSubtasksOnTheLeading() {
         continueAfterFailure = false
         let application = UITestApp()
         defer { application.terminate() }
@@ -72,11 +72,32 @@ final class TaskDetailNavigationTests: XCTestCase {
         _ = today.openTask("UI Test: Plan today")
 
         let app = application.app
-        let add = app.buttons["taskDetail.addAttachment"]
-        for _ in 0 ..< 5 where !add.isHittable {
-            app.swipeUp()
+        let actions = ["taskDetail.addLabels", "taskDetail.addReminder", "taskDetail.addSubtask"]
+            .map { app.buttons[$0] }
+        for action in actions {
+            XCTAssertTrue(action.waitForExistence(timeout: 5))
         }
-        XCTAssertTrue(add.isHittable)
+        for (leading, trailing) in zip(actions, actions.dropFirst()) {
+            XCTAssertLessThan(leading.frame.midX, trailing.frame.midX)
+        }
+        XCTAssertLessThan(actions[actions.count - 1].frame.maxX, app.frame.midX)
+        XCTAssertFalse(app.buttons["taskDetail.addRelation"].exists)
+        XCTAssertFalse(app.buttons["taskDetail.addAttachmentFromToolbar"].exists)
+    }
+
+    func testAttachmentSourcePickerOpensFromTheMoreMenuAndCanBeReopened() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch()
+        _ = today.openTask("UI Test: Plan today")
+
+        let app = application.app
+        let more = app.buttons["taskDetail.more"]
+        let add = app.buttons["Add Attachment"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
 
         let files = app.buttons["Files"].firstMatch
@@ -87,9 +108,13 @@ final class TaskDetailNavigationTests: XCTestCase {
         if cancel.exists {
             cancel.tap()
         } else {
-            app.navigationBars["Task Details"].staticTexts["Task Details"].tap()
+            // A popover can visibly cover the navigation bar while still
+            // reporting the underlying title in the accessibility hierarchy.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
         }
         XCTAssertTrue(photoLibrary.waitForNonExistence(timeout: 5))
+        more.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
         XCTAssertTrue(photoLibrary.waitForExistence(timeout: 5))
     }

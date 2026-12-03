@@ -10,10 +10,9 @@ final class TaskRemindersTests: XCTestCase {
         _ = today.openTask("UI Test: Plan today")
 
         let app = application.app
-        app.buttons["taskDetail.more"].tap()
-        let reminders = app.buttons["Reminders"]
-        XCTAssertTrue(reminders.waitForExistence(timeout: 5))
-        reminders.tap()
+        let toolbarReminder = app.buttons["taskDetail.addReminder"]
+        XCTAssertTrue(toolbarReminder.waitForExistence(timeout: 5))
+        toolbarReminder.tap()
 
         let list = app.navigationBars["Reminders"]
         let addReminder = app.buttons["taskReminders.add"]

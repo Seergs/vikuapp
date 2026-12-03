@@ -35,6 +35,7 @@ public struct TaskDetailView: View {
     @State private var commentPendingEdit: CommentEditSession?
     @State private var relationEditStep: RelationEditStep?
     @State private var presentedInlineQuickAdd: PresentedInlineQuickAdd?
+    @State private var isChoosingAttachmentSource = false
     @State private var attachmentPendingDeletion: TaskAttachment?
     @State private var attachmentPreviewURL: URL?
     @State private var isEditingTitle = false
@@ -121,6 +122,9 @@ public struct TaskDetailView: View {
             // doesn't need it: it's single-line, so its own Return key already
             // submits.
             .toolbar {
+                if viewModel.loadState.failureMessage == nil {
+                    taskActionsToolbar
+                }
                 if focusedField == .description || focusedField == .title {
                     ToolbarItem(placement: .confirmationAction) {
                         Button {
@@ -158,30 +162,15 @@ public struct TaskDetailView: View {
                             onSelect: { date in Task { await viewModel.setDueDate(date) } },
                             onCustom: { isShowingDueDatePicker = true },
                         )
-                        Menu(String(localized: "Priority", bundle: .module), systemImage: "flag") {
-                            ForEach(VikunjaTask.Priority.selectable, id: \.self) { priority in
-                                Button {
-                                    Task { await viewModel.setPriority(priority) }
-                                } label: {
-                                    HStack {
-                                        Text(verbatim: priority.localizedMenuLabel)
-                                        if viewModel.task.priority == priority {
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Button(String(localized: "Labels", bundle: .module), systemImage: "tag") {
-                            isShowingLabelPicker = true
-                        }
-                        Button(String(localized: "Reminders", bundle: .module), systemImage: "bell") {
-                            openReminders()
-                        }
                         Divider()
                         Button(String(localized: "Add Relation", bundle: .module), systemImage: "link") {
-                            relationEditStep = .pickKind(viewModel.task)
+                            addRelation()
                         }
+                        Button(String(localized: "Add Attachment", bundle: .module), systemImage: "paperclip") {
+                            openAttachmentSources()
+                        }
+                        .disabled(viewModel.isAddingAttachment)
+                        Divider()
                         Button(
                             String(localized: "Duplicate Task", bundle: .module),
                             systemImage: "plus.square.on.square",
@@ -354,6 +343,9 @@ public struct TaskDetailView: View {
                     previewURL: $attachmentPreviewURL,
                 ),
             )
+            .modifier(
+                AttachmentSourceModifier(viewModel: viewModel, isChoosingAttachmentSource: $isChoosingAttachmentSource),
+            )
             .sheet(item: $relationEditStep) { step in
                 switch step {
                 case let .pickKind(task):
@@ -467,6 +459,73 @@ public struct TaskDetailView: View {
         }
     }
 
+    private func openAttachmentSources() {
+        Task {
+            if await viewModel.canStartAddingAttachment() {
+                isChoosingAttachmentSource = true
+            }
+        }
+    }
+
+    private func addSubtask() {
+        relationEditStep = .pickTask(viewModel.task, .subtask)
+    }
+
+    private func addRelation() {
+        relationEditStep = .pickKind(viewModel.task)
+    }
+
+    private var taskActionsPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .bottomBar
+        #else
+        .automatic
+        #endif
+    }
+
+    /// Brand marks an action whose data the task already has; the rest stay
+    /// neutral so the inherited brand tint doesn't color every icon.
+    private func actionTint(isSet: Bool) -> Color {
+        isSet ? palette.brand : Color.primary
+    }
+
+    /// The three most frequent additions, leading-aligned. Relations and
+    /// attachments are less frequent and live in the "…" menu.
+    @ToolbarContentBuilder
+    private var taskActionsToolbar: some ToolbarContent {
+        let task = viewModel.task
+        ToolbarItemGroup(placement: taskActionsPlacement) {
+            Button {
+                isShowingLabelPicker = true
+            } label: {
+                Label(String(localized: "Add labels…", bundle: .module), systemImage: "tag")
+                    .labelStyle(.iconOnly)
+            }
+            .tint(actionTint(isSet: !task.labels.isEmpty))
+            .accessibilityIdentifier("taskDetail.addLabels")
+
+            Button {
+                reminderSheet = .create
+            } label: {
+                Label(String(localized: "Add Reminder", bundle: .module), systemImage: "bell")
+                    .labelStyle(.iconOnly)
+            }
+            .disabled(viewModel.isUpdatingReminders)
+            .tint(actionTint(isSet: !task.reminders.isEmpty))
+            .accessibilityIdentifier("taskDetail.addReminder")
+
+            Button(action: addSubtask) {
+                Label(String(localized: "Add Subtask", bundle: .module), systemImage: "checklist")
+                    .labelStyle(.iconOnly)
+            }
+            .tint(actionTint(isSet: !task.subtasks.isEmpty))
+            .accessibilityIdentifier("taskDetail.addSubtask")
+        }
+        if #available(iOS 26.0, macOS 26.0, *) {
+            ToolbarSpacer(.flexible, placement: taskActionsPlacement)
+        }
+    }
+
     @ViewBuilder
     private var loadedContent: some View {
         let task = viewModel.task
@@ -530,7 +589,7 @@ public struct TaskDetailView: View {
         SubtasksSection(
             subtasks: task.subtasks,
             color: swatchColor(project),
-            onAdd: { relationEditStep = .pickTask(viewModel.task, .subtask) },
+            onAdd: addSubtask,
             onTap: openRelation,
             onToggleDone: { relation in Task { await viewModel.toggleDone(for: relation, kind: .subtask) } },
             onRemove: { relation in Task { await viewModel.removeRelation(relation, kind: .subtask) } },
@@ -538,7 +597,7 @@ public struct TaskDetailView: View {
 
         RelationsSection(
             viewModel: viewModel,
-            onAdd: { relationEditStep = .pickKind(viewModel.task) },
+            onAdd: addRelation,
             onOpenRelation: openRelation,
         )
 
@@ -546,6 +605,7 @@ public struct TaskDetailView: View {
             viewModel: viewModel,
             onOpen: openAttachment,
             onDelete: { attachmentPendingDeletion = $0 },
+            onAdd: openAttachmentSources,
         )
 
         CommentsSection(
