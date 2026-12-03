@@ -1650,7 +1650,7 @@ struct TaskDetailViewModelTests {
             toastPresenter: FakeToastPresenter(),
         )
 
-        await viewModel.addComment("Sounds good")
+        #expect(await (viewModel.addComment("Sounds good")))
 
         #expect(viewModel.comments.map(\.comment) == ["Sounds good"])
     }
@@ -1671,7 +1671,7 @@ struct TaskDetailViewModelTests {
             toastPresenter: FakeToastPresenter(),
         )
 
-        await viewModel.addComment("   ")
+        #expect(await !(viewModel.addComment("   ")))
 
         #expect(viewModel.comments.isEmpty)
     }
@@ -1694,7 +1694,7 @@ struct TaskDetailViewModelTests {
             toastPresenter: toastPresenter,
         )
 
-        await viewModel.addComment("Sounds good")
+        #expect(await !(viewModel.addComment("Sounds good")))
 
         #expect(viewModel.comments.isEmpty)
         #expect(toastPresenter.shownMessages.map(\.style) == [.error])

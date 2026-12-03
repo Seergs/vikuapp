@@ -23,6 +23,7 @@ public struct TaskDetailView: View {
     /// never imports `Projects` or knows what screen a route resolves to.
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vikuPalette) private var palette
     @Environment(\.pendingSyncStatuses) private var pendingSyncStatuses
     @State private var isShowingDueDatePicker = false
@@ -106,8 +107,7 @@ public struct TaskDetailView: View {
                     }
                 }
                 .padding(.horizontal, VikuSpacing.md)
-                // Keep the comment action above the global quick-add overlay when scrolled to the end.
-                .padding(.bottom, VikuSpacing.xxl * 2 + keyboardHeight)
+                .padding(.bottom, keyboardHeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(palette.pageBackground)
@@ -213,11 +213,12 @@ public struct TaskDetailView: View {
                       let duration = info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval
                 else { return }
                 let newHeight = max(0, UIScreen.main.bounds.height - endFrame.origin.y)
-                withAnimation(.easeInOut(duration: duration)) {
+                let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: duration)
+                withAnimation(animation) {
                     keyboardHeight = newHeight
                 }
                 if newHeight > 0, isCommentComposerFocused {
-                    withAnimation(.easeInOut(duration: duration)) {
+                    withAnimation(animation) {
                         proxy.scrollTo(Self.commentsAnchorID, anchor: .bottom)
                     }
                 }
@@ -614,10 +615,6 @@ public struct TaskDetailView: View {
             onDelete: { commentPendingDeletion = $0 },
             isComposerFocused: $isCommentComposerFocused,
         )
-        // The extra bottom padding is inside the scrolled-to id, so
-        // `anchor: .bottom` below leaves this much breathing room between
-        // the composer and the keyboard instead of butting flush against it.
-        .padding(.bottom, VikuSpacing.md)
         .id(Self.commentsAnchorID)
     }
 
