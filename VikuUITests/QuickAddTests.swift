@@ -68,18 +68,12 @@ final class QuickAddTests: XCTestCase {
         today.assertTaskVisible(title)
         let detail = today.openTask(title)
         let button = app.buttons["quickAdd.open"]
-        XCTAssertTrue(button.waitForNonExistence(timeout: 5))
-
-        _ = navigation.showProjects()
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
-        _ = navigation.showToday()
-        detail.assertTaskTitle(title)
-        XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(button.isHittable)
 
         _ = detail.backToToday()
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5))
         _ = today.openTask(title)
-        XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(button.isHittable)
 
         let url = try XCTUnwrap(URL(string: "viku-dev://quick-add"))
         XCUIDevice.shared.system.open(url)

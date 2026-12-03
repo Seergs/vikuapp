@@ -120,7 +120,7 @@ vikunja-ios/
         ├── Projects/              # projects tab — built end to end (list, tree, overview, create, delete)
         ├── Search/                # search tab (iOS 26 `.search` role) — local task search
         ├── Settings/              # settings tab — built end to end (multi-account: list/add/edit/delete/switch)
-        ├── Tasks/                 # task detail (pushed by Home/Projects as a leaf) + quick-add sheet
+        ├── Tasks/                 # task detail (presented above the tabs) + quick-add sheet
         └── ...
 ```
 
@@ -220,10 +220,15 @@ Features/Tasks/Sources/Tasks/
     binds the tab's `NavigationStack(path:)` to it, and puts it in that stack's
     environment; any screen — however deep, across module boundaries — reads
     `@Environment(AppRouter.self)` and calls `push`. A single
-    `.appDestinations(...)` modifier in the app target (`Viku/Navigation/
-    AppDestinations.swift`) is the only place an `AppRoute` resolves to a
-    concrete screen. Because `.navigationDestination(for:)` keys off the stable
-    value in the path, the pushed screen and its view model survive re-renders
+    resolver in the app target (`Viku/Navigation/AppDestinations.swift`) maps
+    each `AppRoute` to a concrete screen. Tab routers let the app shell present
+    an initial task detail above the tabs with its own `NavigationStack` and
+    `AppRouter`, so the task's bottom toolbar never competes with the tab bar.
+    `TaskDetailPresenter` presents it from UIKit with a push-style slide and
+    an interactive back swipe from anywhere on the screen to close, which `fullScreenCover` can't offer.
+    The tab's path stays in place beneath it. A project route from a task dismisses the cover and opens the
+    project in the Projects tab. Because `.navigationDestination(for:)` keys off
+    the stable value in the path, the pushed screen and its view model survive re-renders
     — this replaced the `(T) -> AnyView` destination closures and the
     `...DestinationBox` identity workarounds.
   - **Intra-feature**: a feature-local `Route` enum carries private payloads
@@ -238,9 +243,9 @@ Features/Tasks/Sources/Tasks/
 This keeps "V" and "VM" cleanly separated from "M", and the Model never knows HTTP
 exists — only `VikunjaNetworking` does.
 
-**A feature with no top-level screen of its own**: `Features/Tasks` as actually
-built is a task-detail screen (always pushed as a leaf onto whichever feature's
-stack opened it) plus a quick-add sheet (presented as a `.sheet` by
+**A feature with no top-level screen of its own**: `Features/Tasks` owns the
+task-detail screen (presented by the app shell above the tabs) and the
+quick-add sheet (presented as a `.sheet` by
 `MainTabView`'s FAB). It owns no `NavigationStack`/`Router`; `TaskDetailView`
 navigates to a related task, its project pill, or a just-created duplicate by
 pushing an `AppRoute` onto the hosting stack's `AppRouter` — it never imports

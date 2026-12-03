@@ -39,7 +39,7 @@ struct MainTabView: View {
 
     @State private var selection: AppTab = .home
     @State private var isTaskSelectionActive = false
-    @State private var isTaskDetailVisible = false
+    @State private var taskDetailPresentation: TaskDetailPresentation
 
     /// Per-row pending-sync lookups for the whole shell. Kept as plain
     /// `@State` (not a shared store) because this shell is itself keyed by
@@ -57,14 +57,14 @@ struct MainTabView: View {
     // - across feature module boundaries - navigates by pushing an `AppRoute`.
     // Held in `@State` (stable across `body` re-evaluation, like the view
     // models below) and rebuilt on account switch via `.id(connectedAccount.id)`.
-    @State private var homeRouter = AppRouter()
-    @State private var projectsRouter = AppRouter()
-    @State private var calendarRouter = AppRouter()
-    @State private var searchRouter = AppRouter()
+    @State private var homeRouter: AppRouter
+    @State private var projectsRouter: AppRouter
+    @State private var calendarRouter: AppRouter
+    @State private var searchRouter: AppRouter
     /// Owned here rather than by `SettingsRootView` itself (see that type's
     /// doc comment) so a session-expiry prompt on any tab can push straight
     /// to the reconnect screen on this one.
-    @State private var settingsRouter = AppRouter()
+    @State private var settingsRouter: AppRouter
 
     /// Drives the "your session expired" alert — set either from
     /// `account.needsReauthentication` already being true when this shell
@@ -94,6 +94,13 @@ struct MainTabView: View {
         self.container = container
         self.onAccountsChanged = onAccountsChanged
         self.onPreviewOnboarding = onPreviewOnboarding
+        let presentation = TaskDetailPresentation()
+        _taskDetailPresentation = State(initialValue: presentation)
+        _homeRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
+        _projectsRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
+        _calendarRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
+        _searchRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
+        _settingsRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
         _todayViewModel = State(initialValue: container.makeTodayViewModel(account: account))
         _projectsViewModel = State(initialValue: container.makeProjectsListViewModel(account: account))
         _calendarViewModel = State(initialValue: container.makeCalendarViewModel(account: account))
@@ -101,6 +108,7 @@ struct MainTabView: View {
     }
 
     var body: some View {
+        @Bindable var taskDetailPresentation = taskDetailPresentation
         TabView(selection: $selection) {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: .home) {
                 NavigationStack(path: $homeRouter.path) {
@@ -193,10 +201,7 @@ struct MainTabView: View {
                 .environment(searchRouter)
             }
         }
-        .environment(\.pendingSyncStatuses, pendingSyncStatuses)
-        .environment(\.vikuIsOnline, isOnline)
         .onPreferenceChange(TaskBulkSelectionActiveKey.self) { isTaskSelectionActive = $0 }
-        .onPreferenceChange(TaskDetailVisibleKey.self) { isTaskDetailVisible = $0 }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tint(palette.brand)
         // A light selection tick whenever the active tab changes — including a
@@ -260,19 +265,7 @@ struct MainTabView: View {
                 isOnline = reachable
             }
         }
-        .alert(Text("Session Expired"), isPresented: $isShowingSessionExpiredAlert) {
-            Button {
-                selection = .settings
-                settingsRouter.push(SettingsRoute.connectionForm(.edit(account)))
-            } label: {
-                Text("Sign In Again")
-            }
-            Button(role: .cancel) {} label: {
-                Text("Not Now")
-            }
-        } message: {
-            Text("Your session for \"\(account.displayName)\" expired. Sign in again to keep using Viku.")
-        }
+        .modifier(sessionExpiryAlert(isActive: taskDetailPresentation.flow == nil))
         .overlay(alignment: .topTrailing) {
             if BuildConfig.isDevBuild, container.devToolsCenter.isDevBadgeVisible {
                 Text(verbatim: "DEV")
@@ -289,11 +282,97 @@ struct MainTabView: View {
                 container: container,
                 account: account,
                 showsButton: selection != .settings && !isTaskSelectionActive,
-                isTaskDetailVisible: isTaskDetailVisible,
+                isTaskDetailVisible: taskDetailPresentation.flow != nil,
+                handlesDeepLinks: taskDetailPresentation.flow == nil,
             )
             .padding(.trailing, VikuSpacing.md)
             .padding(.bottom, VikuSpacing.xxl + VikuSpacing.lg)
         }
+        .background {
+            TaskDetailPresenter(
+                flow: taskDetailPresentation.flow,
+                onDismiss: {
+                    taskDetailPresentation.flow = nil
+                    openProjectAfterTaskDetail()
+                },
+                content: taskDetailCover,
+            )
+        }
+        .environment(\.pendingSyncStatuses, pendingSyncStatuses)
+        .environment(\.vikuIsOnline, isOnline)
+    }
+
+    /// Hosted by UIKit, so it carries the environment the tab shell would
+    /// otherwise pass down implicitly.
+    private func taskDetailCover(_ flow: TaskDetailPresentation.Flow) -> some View {
+        TaskDetailCover(flow: flow, container: container, account: account) {
+            taskDetailPresentation.flow = nil
+        }
+        .modifier(sessionExpiryAlert(isActive: true))
+        .overlay {
+            QuickAddOverlay(
+                container: container,
+                account: account,
+                showsButton: false,
+                isTaskDetailVisible: true,
+                handlesDeepLinks: true,
+            )
+        }
+        .environment(\.pendingSyncStatuses, pendingSyncStatuses)
+        .environment(\.vikuIsOnline, isOnline)
+        .environment(\.vikuPalette, palette)
+        .preferredColorScheme(container.themeCenter.colorScheme)
+        #if DEBUG
+        .modifier(UITestPresentationModifier())
+        #endif
+    }
+
+    private func openProjectAfterTaskDetail() {
+        guard let project = taskDetailPresentation.projectAfterDismissal else { return }
+        taskDetailPresentation.projectAfterDismissal = nil
+        selection = .projects
+
+        let route = AppRoute.projectOverview(project)
+        guard !projectsRouter.isShowing(route) else { return }
+        if let node = projectNode(withID: project.id, in: projectsViewModel.rootNodes) {
+            let projectsRoute = ProjectsRoute.projectOverview(node)
+            if !projectsRouter.isShowing(projectsRoute) {
+                projectsRouter.push(projectsRoute)
+            }
+        } else {
+            projectsRouter.push(route)
+        }
+    }
+
+    private func projectNode(withID id: EntityID, in nodes: [ProjectNode]) -> ProjectNode? {
+        for node in nodes {
+            if node.id == id {
+                return node
+            }
+            if let match = projectNode(withID: id, in: node.children) {
+                return match
+            }
+        }
+        return nil
+    }
+
+    private func sessionExpiryAlert(isActive: Bool) -> SessionExpiryAlert {
+        SessionExpiryAlert(
+            accountName: account.displayName,
+            isPresented: Binding(
+                get: { isActive && isShowingSessionExpiredAlert },
+                set: {
+                    if isActive {
+                        isShowingSessionExpiredAlert = $0
+                    }
+                },
+            ),
+            onSignIn: {
+                taskDetailPresentation.flow = nil
+                selection = .settings
+                settingsRouter.push(SettingsRoute.connectionForm(.edit(account)))
+            },
+        )
     }
 
     /// Consumes the account's pending-sync snapshots until this shell goes
@@ -313,29 +392,19 @@ struct MainTabView: View {
         }
     }
 
-    /// Pushes a tapped toast's action onto the active tab's `AppRouter`.
+    /// Opens the task referenced by a tapped toast.
     private func navigate(to action: ToastAction) {
         switch action {
-        case let .taskDetail(task, project): pushTaskDetail(task, project)
+        case let .taskDetail(task, project): openTaskDetail(task, project)
         }
     }
 
-    /// Pushes a task's detail screen onto the active tab's `AppRouter`.
-    /// Task navigation from Settings switches to Home, preserving the
-    /// existing task deep-link behavior. Shared by a tapped toast action and a tapped push
-    /// notification (`handleTaskDeepLink` below) - both resolve a task the
-    /// same screen needs to show, just from different triggers.
-    private func pushTaskDetail(_ task: VikunjaTask, _ project: Project) {
-        let route = AppRoute.taskDetail(task, project)
-        switch selection {
-        case .home: homeRouter.push(route)
-        case .projects: projectsRouter.push(route)
-        case .calendar: calendarRouter.push(route)
-        case .search: searchRouter.push(route)
-        case .settings:
+    /// Keep Home underneath task details opened from Settings.
+    private func openTaskDetail(_ task: VikunjaTask, _ project: Project) {
+        if selection == .settings {
             selection = .home
-            homeRouter.push(route)
         }
+        _ = taskDetailPresentation.handleTabRoute(.taskDetail(task, project))
     }
 
     /// Resolves a tapped push notification's `.task` deep link and opens it,
@@ -354,9 +423,28 @@ struct MainTabView: View {
 
         do {
             let (task, project) = try await container.resolveTaskDeepLink(id: id, account: account)
-            pushTaskDetail(task, project)
+            openTaskDetail(task, project)
         } catch {
             container.toastCenter.show(String(localized: "Couldn't open this task."), style: .error)
+        }
+    }
+}
+
+private struct SessionExpiryAlert: ViewModifier {
+    let accountName: String
+    @Binding var isPresented: Bool
+    let onSignIn: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert(Text("Session Expired"), isPresented: $isPresented) {
+            Button(action: onSignIn) {
+                Text("Sign In Again")
+            }
+            Button(role: .cancel) {} label: {
+                Text("Not Now")
+            }
+        } message: {
+            Text("Your session for \"\(accountName)\" expired. Sign in again to keep using Viku.")
         }
     }
 }
@@ -373,9 +461,9 @@ private struct QuickAddOverlay: View {
     /// `false` hides the floating button (e.g. on Settings) while keeping this
     /// view mounted, so the sheet and `viku://quick-add` handling still work.
     let showsButton: Bool
+    /// Inside task details, quick add ignores the project context.
     let isTaskDetailVisible: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let handlesDeepLinks: Bool
 
     /// Wraps an already-built `QuickAddTaskViewModel` so `.sheet(item:)` can
     /// present it. Built once, synchronously, in the tap handler / deep-link
@@ -401,8 +489,8 @@ private struct QuickAddOverlay: View {
     @State private var presented: PresentedQuickAdd?
 
     var body: some View {
-        ZStack {
-            if showsButton, !isTaskDetailVisible {
+        Group {
+            if showsButton {
                 QuickAddButton {
                     presented = PresentedQuickAdd(
                         viewModel: container.makeQuickAddTaskViewModel(
@@ -412,13 +500,8 @@ private struct QuickAddOverlay: View {
                         ),
                     )
                 }
-                .transition(reduceMotion ? .identity : .asymmetric(
-                    insertion: .opacity.combined(with: .offset(y: VikuSpacing.xs)),
-                    removal: .identity,
-                ))
             }
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isTaskDetailVisible)
         .sheet(item: $presented) { presented in
             QuickAddSheetView(viewModel: presented.viewModel)
                 .vikuNativeSheetAppearance()
@@ -431,17 +514,21 @@ private struct QuickAddOverlay: View {
         .onChange(of: container.deepLinkRouter.pending) { _, link in
             handleDeepLink(link)
         }
+        .onChange(of: handlesDeepLinks) { _, _ in
+            handleDeepLink(container.deepLinkRouter.pending)
+        }
         .task {
             handleDeepLink(container.deepLinkRouter.pending)
         }
     }
 
     private func handleDeepLink(_ link: DeepLink?) {
-        guard case let .quickAdd(projectID) = link else { return }
+        guard handlesDeepLinks, case let .quickAdd(projectID) = link else { return }
+        let project = isTaskDetailVisible ? nil : container.quickAddContext.preselectedProject
         presented = PresentedQuickAdd(
             viewModel: container.makeQuickAddTaskViewModel(
-                preselectedProjectID: projectID.map(EntityID.remote) ?? container.quickAddContext.preselectedProjectID,
-                preselectedProject: container.quickAddContext.preselectedProject,
+                preselectedProjectID: projectID.map(EntityID.remote) ?? project?.id,
+                preselectedProject: project,
                 account: account,
             ),
         )
