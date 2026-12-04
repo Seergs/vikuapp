@@ -19,7 +19,9 @@ actor UITestTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepositoryProt
             url: directory.appendingPathComponent("tasks.json"),
         )
         self.state = try file.load(seed: seed.map { scenario in
-            let tasks = scenario == .empty ? [] : UITestFixtures.tasks(secondInstance: secondInstance)
+            let tasks = scenario == .empty
+                ? []
+                : UITestFixtures.tasks(secondInstance: secondInstance, scenario: scenario)
             return try UITestServerCollection(records: tasks.map { try ServerTask($0) })
         })
         self.file = file

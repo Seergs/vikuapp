@@ -10,6 +10,7 @@ final class UITestApp {
         case empty
         case multiAccount
         case capabilityLimited
+        case descriptionEditor
     }
 
     struct Presentation {
