@@ -194,7 +194,8 @@ struct ProjectOverviewView: View {
                 onShowList: viewModel.project.kind == .project ? { modeSelection.wrappedValue = .list } : nil,
                 taskContextMenu: { task in
                     let boardID = kanbanViewModel.viewID
-                    return taskContextMenu(for: task, orderingActions: kanbanOrderingActions(for: task)) {
+                    let kanbanActions = kanbanOrderingActions(for: task) + kanbanMoveActions(for: task)
+                    return taskContextMenu(for: task, kanbanActions: kanbanActions) {
                         Task {
                             guard kanbanViewModel.viewID == boardID else { return }
                             await kanbanViewModel.setCompletion(task, isDone: !task.isDone)
@@ -407,10 +408,32 @@ struct ProjectOverviewView: View {
         }
     }
 
+    private func kanbanMoveActions(for task: VikunjaTask) -> [ContextMenuItem] {
+        guard let options = kanbanViewModel.moveOptions(for: task) else { return [] }
+        return [
+            .submenu(
+                "moveToBucket", title: String(localized: "Move to Column", bundle: .module),
+                systemImage: "arrow.right.square",
+                items: options.destinations.map { destination in
+                    let isCurrent = destination.id == options.sourceBucketID
+                    let title = destination.isFull
+                        ? String(localized: "\(destination.title) (Full)", bundle: .module)
+                        : destination.title
+                    return .action(
+                        "moveToBucket-\(destination.id)", title: title,
+                        isSelected: isCurrent, isEnabled: !isCurrent && !destination.isFull,
+                    ) {
+                        Task { await kanbanViewModel.moveTask(options, to: destination.id) }
+                    }
+                },
+            ),
+        ]
+    }
+
     /// Both presentations use the same actions and sheets. Completion stays with
     /// the presentation because Kanban also changes the task's bucket.
     private func taskContextMenu(
-        for task: VikunjaTask, orderingActions: [ContextMenuItem] = [],
+        for task: VikunjaTask, kanbanActions: [ContextMenuItem] = [],
         onToggleDone: @escaping @MainActor () -> Void,
     ) -> [ContextMenuItem] {
         [
@@ -422,7 +445,7 @@ struct ProjectOverviewView: View {
                         : String(localized: "Mark as Done", bundle: .module),
                     systemImage: task.isDone ? "circle" : "checkmark.circle", perform: onToggleDone,
                 ),
-            ] + orderingActions),
+            ] + kanbanActions),
             .group("fields", items: [
                 DueDateMenu.item(
                     currentDueDate: task.dueDate,

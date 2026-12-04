@@ -329,7 +329,7 @@ struct KanbanLifecycleTests {
             KanbanBucket(id: 1, title: "Todo", tasks: [task]),
             KanbanBucket(id: 2, title: "Done", isDoneBucket: true),
         ]
-        repository.moveError = .notFound
+        repository.moveError = VikunjaError.notFound
         let haptics = FakeHapticPresenter()
         let toast = FakeToastPresenter()
         let viewModel = model(repository, sync: TestScreenSync(), toast: toast, haptics: haptics)
