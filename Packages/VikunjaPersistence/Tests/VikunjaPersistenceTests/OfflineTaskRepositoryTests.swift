@@ -62,8 +62,9 @@ struct OfflineTaskRepositoryTests {
         online: Bool,
         accountID: UUID = UUID(),
         network: FakeTaskRepository = FakeTaskRepository(),
+        directory: URL? = nil,
     ) async throws -> Fixture {
-        let store = try LocalStore(directory: temporaryDirectory())
+        let store = try LocalStore(directory: directory ?? temporaryDirectory())
         let project = try await seedProject(in: store, accountID: accountID)
         let engine = SyncEngine(
             localStore: store, projectRepository: FakeProjectRepository(),
@@ -974,5 +975,160 @@ struct OfflineTaskRepositoryTests {
         let task = try await fixture.repository.fetchTask(id: created.id)
 
         #expect(task.subtasks.isEmpty)
+    }
+}
+
+extension OfflineTaskRepositoryTests {
+    @Test func `draft survives reopening storage and offline task ID resolution`() async throws {
+        let directory = temporaryDirectory()
+        let fixture = try await makeRepository(online: false, directory: directory)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: "Task", description: "<p>Original</p>", projectID: fixture.project),
+        )
+        let date = Date(timeIntervalSince1970: 1_750_000_000)
+        let draft = TaskDescriptionDraft(originalHTML: created.description, html: "<p>Draft</p>", updatedAt: date)
+        try await fixture.repository.replaceDescriptionDraft(draft, previousRevision: nil, for: created.id)
+        #expect(try await fixture.repository.fetchTask(id: created.id).description == created.description)
+        let queued = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(queued.map(\.operation) == [.create])
+
+        let reopenedStore = try LocalStore(directory: directory)
+        let reopened = OfflineTaskRepository(
+            localStore: reopenedStore, accountID: fixture.accountID, syncRequester: fixture.syncRequester,
+        )
+        #expect(try await reopened.descriptionDraft(for: created.id) == draft)
+        #expect(try await reopened.descriptionDraft(for: created.id)?.updatedAt == date)
+        await fixture.reachability.setReachable(true)
+        await fixture.syncRequester.requestSync()
+        let remote = try #require(fixture.network.tasks.first)
+        #expect(remote.description == created.description)
+        #expect(try await reopened.descriptionDraft(for: remote.id) == draft)
+
+        let snapshot = try await fixture.store.read { db in try AccountSnapshot(accountID: fixture.accountID, db: db) }
+        try await fixture.store.replaceAccount(accountID: fixture.accountID, with: snapshot)
+        #expect(try await reopened.descriptionDraft(for: remote.id) == draft)
+    }
+
+    @Test func `save queues the description with the latest task fields and retries on reconnect`() async throws {
+        let fixture = try await makeRepository(online: true)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: "Task", description: "<p>Original</p>", projectID: fixture.project),
+        )
+        await fixture.reachability.setReachable(false)
+        let draft = TaskDescriptionDraft(originalHTML: created.description, html: "<p><b>New</b>  text</p>")
+        try await fixture.repository.replaceDescriptionDraft(draft, previousRevision: nil, for: created.id)
+        var updatedTitle = created
+        updatedTitle.title = "Renamed while editor was open"
+        _ = try await fixture.repository.update(updatedTitle)
+
+        let saved = try await fixture.repository.saveDescriptionDraft(
+            draft, replacing: created.description, for: created.id,
+        )
+        #expect(saved.title == updatedTitle.title)
+        #expect(saved.description == draft.html)
+        #expect(try await fixture.repository.descriptionDraft(for: created.id) == nil)
+        #expect(fixture.network.updatedTasks.isEmpty)
+        let pending = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(pending.map(\.status) == [.pending])
+
+        fixture.network.updateError = VikunjaError.network("unavailable")
+        await fixture.reachability.setReachable(true)
+        await fixture.syncRequester.requestSync()
+        let failed = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(failed.map(\.status) == [.failed])
+        #expect(failed.first?.payload == pending.first?.payload)
+
+        fixture.network.updateError = nil
+        await fixture.syncRequester.requestSync()
+        #expect(fixture.network.updatedTasks.map(\.description) == [draft.html])
+        #expect(fixture.network.updatedTasks.map(\.title) == [updatedTitle.title])
+        let remaining = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(remaining.isEmpty)
+    }
+
+    @Test func `stale save and discard cannot remove a newer revision or overwrite the task`() async throws {
+        let fixture = try await makeRepository(online: false)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: "Task", description: "Original", projectID: fixture.project),
+        )
+        let old = TaskDescriptionDraft(originalHTML: created.description, html: "Old edit")
+        let latest = TaskDescriptionDraft(originalHTML: created.description, html: nil)
+        try await fixture.repository.replaceDescriptionDraft(old, previousRevision: nil, for: created.id)
+        try await fixture.repository.replaceDescriptionDraft(latest, previousRevision: old.revision, for: created.id)
+        await #expect(throws: TaskDescriptionDraftError.draftChanged) {
+            try await fixture.repository.replaceDescriptionDraft(nil, previousRevision: old.revision, for: created.id)
+        }
+        await #expect(throws: TaskDescriptionDraftError.draftChanged) {
+            try await fixture.repository.saveDescriptionDraft(old, replacing: old.originalHTML, for: created.id)
+        }
+        #expect(try await fixture.repository.descriptionDraft(for: created.id) == latest)
+        #expect(try await fixture.repository.fetchTask(id: created.id).description == created.description)
+
+        var current = created
+        current.description = "Newer description"
+        _ = try await fixture.repository.update(current)
+        await #expect(throws: TaskDescriptionDraftError.descriptionChanged(currentHTML: "Newer description")) {
+            try await fixture.repository.saveDescriptionDraft(latest, replacing: latest.originalHTML, for: created.id)
+        }
+        #expect(try await fixture.repository.descriptionDraft(for: created.id) == latest)
+        #expect(try await fixture.repository.fetchTask(id: created.id).description == "Newer description")
+
+        let saved = try await fixture.repository.saveDescriptionDraft(
+            latest, replacing: current.description, for: created.id,
+        )
+        #expect(saved.description == nil)
+        #expect(try await fixture.repository.descriptionDraft(for: created.id) == nil)
+        let queue = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(queue.map(\.operation) == [.create])
+    }
+
+    @Test func `server conflict on reconnect leaves the saved description in Pending Sync`() async throws {
+        let fixture = try await makeRepository(online: true)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: "Task", description: "Original", projectID: fixture.project),
+        )
+        await fixture.reachability.setReachable(false)
+        let draft = TaskDescriptionDraft(originalHTML: created.description, html: "Local edit")
+        try await fixture.repository.replaceDescriptionDraft(draft, previousRevision: nil, for: created.id)
+        _ = try await fixture.repository.saveDescriptionDraft(draft, replacing: draft.originalHTML, for: created.id)
+
+        fixture.network.tasks[0].description = "Newer server description"
+        fixture.network.tasks[0].updated = Date().addingTimeInterval(60)
+        await fixture.reachability.setReachable(true)
+        await fixture.syncRequester.requestSync()
+
+        let queue = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        let conflict = try #require(queue.first)
+        #expect(conflict.needsConflictResolution)
+        let pending = try KanbanLocalMutations.decode(TaskCreateOrUpdatePayload.self, item: conflict)
+        #expect(pending.description == draft.html)
+        #expect(try await fixture.repository.fetchTask(id: created.id).description == "Newer server description")
+        #expect(try await fixture.repository.descriptionDraft(for: created.id) == nil)
+    }
+
+    @Test func `drafts are isolated when two accounts have the same remote task ID`() async throws {
+        let fixture = try await makeRepository(online: true)
+        let task = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: "Task", projectID: fixture.project),
+        )
+        let remoteID = try #require(task.id.remoteValue)
+        let otherAccount = UUID()
+        let otherProject = try await seedProject(in: fixture.store, accountID: otherAccount)
+        let otherTask = TaskRecord(
+            localID: UUID(), accountID: otherAccount, remoteID: remoteID, title: "Other", description: nil,
+            isDone: false, dueDate: nil, priority: 0, projectLocalID: otherProject.localID, serverUpdatedAt: nil,
+        )
+        try await fixture.store.write { db in try otherTask.insert(db) }
+        let other = OfflineTaskRepository(
+            localStore: fixture.store, accountID: otherAccount, syncRequester: fixture.syncRequester,
+        )
+        let draft = TaskDescriptionDraft(originalHTML: nil, html: "Private draft")
+        try await fixture.repository.replaceDescriptionDraft(draft, previousRevision: nil, for: task.id)
+        #expect(try await other.descriptionDraft(for: task.id) == nil)
+
+        let otherDraft = TaskDescriptionDraft(originalHTML: nil, html: "Other account")
+        try await other.replaceDescriptionDraft(otherDraft, previousRevision: nil, for: task.id)
+        #expect(try await fixture.repository.descriptionDraft(for: task.id) == draft)
+        #expect(try await other.descriptionDraft(for: task.id) == otherDraft)
     }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Audits Features/*, VikuDesignSystem, VikuUI, VikuWidgetKit, and the Viku app target
+# Audits feature packages, shared UI packages, and the Viku app target
 # for raw string literals that aren't going through a String Catalog yet (see
 # docs/LOCALIZATION_PLAN.md). Counts Text(", Button(", Label(", and
 # .navigationTitle(" call sites, per module.
@@ -24,7 +24,7 @@
 #
 # Wired into CI as the "Localization audit" step of the `lint` job
 # (.github/workflows/ci.yaml) via --ci, so a PR introducing a new raw
-# literal in Features/*, VikuDesignSystem, VikuWidgetKit, or Viku fails
+# literal in an audited module fails
 # instead of silently shipping unlocalized copy (VIKU-104).
 
 set -euo pipefail
@@ -58,6 +58,7 @@ modules=(
     "Packages/Features/WhatsNew"
     "Packages/VikuDesignSystem"
     "Packages/VikuUI"
+    "Packages/VikuRichTextEditor"
     "Packages/VikuWidgetKit"
     "Viku"
 )
