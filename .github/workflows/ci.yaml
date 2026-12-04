@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/new-description-editor
     paths-ignore:
       - 'website/**'
       - 'README.md'
