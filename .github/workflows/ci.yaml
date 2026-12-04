@@ -82,6 +82,7 @@ jobs:
          - "Packages/Features/Settings Packages/Features/Tasks Packages/VikuAuth"
          - "Packages/VikuDesignSystem Packages/VikuNavigation Packages/VikunjaCore"
          - "Packages/VikunjaNetworking Packages/VikunjaPersistence Packages/VikuUI Packages/VikuWidgetKit"
+         - "Packages/VikuRichTextEditor"
     steps:
       - uses: actions/checkout@v7
       - name: Run tests
@@ -96,3 +97,20 @@ jobs:
             echo "::endgroup::"
           done
           exit $failed
+
+  test-editor-assets:
+    name: Test rich text editor assets
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/rich-text-editor
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run build
+      - name: Verify bundled assets match the source
+        run: git diff --exit-code -- ../../Packages/VikuRichTextEditor/Sources/VikuRichTextEditor/Resources/Editor
