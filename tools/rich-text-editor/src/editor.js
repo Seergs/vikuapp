@@ -1,0 +1,196 @@
+import { Editor } from '@tiptap/core'
+import { EditorState } from '@tiptap/pm/state'
+import StarterKit from '@tiptap/starter-kit'
+import { TaskList } from '@tiptap/extension-list'
+import { Table, TableRow, TableHeader } from '@tiptap/extension-table'
+import Superscript from '@tiptap/extension-superscript'
+import Subscript from '@tiptap/extension-subscript'
+import Highlight from '@tiptap/extension-highlight'
+import { Color, TextStyle } from '@tiptap/extension-text-style'
+import { AttachmentImage } from './attachment-image.js'
+import { IdentifiedTaskItem, ReplyBlockquote, ColoredTableCell, ExistingUserMention, additionalLinkProtocols } from './compatibility.js'
+
+// Understand existing formatting without adding controls, shortcuts, or new
+// Markdown input/paste behavior to the intentionally small editing interface.
+function compatibilityMark(extension) {
+  return extension.extend({
+    addKeyboardShortcuts: () => ({}),
+    addInputRules: () => [],
+    addPasteRules: () => [],
+  })
+}
+
+export function createEditor(element, content, onUpdate = () => {}, imagePreview) {
+  return new Editor({
+    element,
+    content,
+    parseOptions: { preserveWhitespace: true },
+    extensions: [
+      StarterKit.configure({
+        blockquote: false,
+        link: { openOnClick: false, protocols: additionalLinkProtocols },
+      }),
+      ReplyBlockquote,
+      TaskList,
+      IdentifiedTaskItem.configure({
+        nested: true,
+        // The live NodeView needs the same selector as serialized checklist items.
+        HTMLAttributes: { 'data-type': 'taskItem' },
+      }),
+      Table.configure({ resizable: false }), TableRow, ColoredTableCell, TableHeader,
+      ExistingUserMention,
+      AttachmentImage.configure({ allowBase64: true, imagePreview }),
+      compatibilityMark(Superscript),
+      compatibilityMark(Subscript),
+      compatibilityMark(Highlight).configure({ multicolor: true }),
+      TextStyle,
+      Color,
+    ],
+    onUpdate,
+  })
+}
+
+const commands = {
+  bold: editor => editor.chain().focus().toggleBold().run(),
+  italic: editor => editor.chain().focus().toggleItalic().run(),
+  underline: editor => editor.chain().focus().toggleUnderline().run(),
+  heading: editor => editor.chain().focus().toggleHeading({ level: 2 }).run(),
+  bulletList: editor => editor.chain().focus().toggleBulletList().run(),
+  orderedList: editor => editor.chain().focus().toggleOrderedList().run(),
+  taskList: editor => editor.chain().focus().toggleTaskList().run(),
+  codeBlock: editor => editor.chain().focus().toggleCodeBlock().run(),
+  table: editor => editor.chain().focus().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run(),
+  undo: editor => editor.chain().focus().undo().run(),
+  redo: editor => editor.chain().focus().redo().run(),
+}
+
+export function mountEditor(configuration) {
+  for (const [key, value] of Object.entries(configuration.theme)) {
+    document.documentElement.style.setProperty(`--${key}`, value)
+  }
+  document.documentElement.lang = configuration.language
+  const mounted = window.editorBridge.editor
+  if (mounted) {
+    if (mounted.isEditable !== configuration.isEditable) {
+      mounted.setEditable(configuration.isEditable, false)
+      if (!configuration.isEditable) mounted.view.dom.blur()
+    }
+    return
+  }
+
+  const root = document.getElementById('editor')
+  let documentID = null
+  let transitioningDocumentID = null
+  let replacementFade = null
+  let originalHTML
+  let originalDocument
+  let lastState = ''
+  let importing = false
+  const editor = createEditor(root, '', () => {
+    // Selection, focus and import events carry no serialized document.
+    if (!importing && documentID !== null) {
+      publish(editor.state.doc.eq(originalDocument) ? originalHTML : editor.getHTML())
+    }
+  }, {
+    labels: configuration.imageLabels,
+    load: source => window.webkit?.messageHandlers?.editorImage?.postMessage(source),
+  })
+  editor.setEditable(configuration.isEditable, false)
+  const input = editor.view.dom
+  input.setAttribute('aria-label', configuration.editorLabel)
+  input.setAttribute('role', 'textbox')
+  input.setAttribute('aria-multiline', 'true')
+
+  function publish(html) {
+    if (documentID === null || importing || documentID === transitioningDocumentID) return
+    const state = {
+      documentID,
+      focused: editor.isFocused,
+      active: Object.keys(commands).filter(name => editor.isActive(name)),
+      canUndo: editor.can().undo(),
+      canRedo: editor.can().redo(),
+    }
+    const serialized = JSON.stringify(state)
+    if (html === undefined && serialized === lastState) return
+    lastState = serialized
+    window.webkit?.messageHandlers?.editorState?.postMessage(
+      html === undefined ? state : { ...state, html },
+    )
+  }
+
+  window.editorBridge.editor = editor
+  function importDocument(html, id) {
+    importing = true
+    documentID = null
+    try {
+      editor.commands.blur()
+      input.blur()
+      if (!editor.commands.setContent(html, { parseOptions: { preserveWhitespace: true } })) {
+        throw new Error('Could not load editor document')
+      }
+      editor.view.updateState(EditorState.create({
+        schema: editor.schema, doc: editor.state.doc, plugins: editor.state.plugins,
+      }))
+      originalHTML = html
+      originalDocument = editor.state.doc
+      documentID = id
+      root.hidden = false
+    } finally {
+      importing = false
+    }
+  }
+  async function revealReplacement(html, id) {
+    transitioningDocumentID = id
+    try {
+      importDocument(html, id)
+      // Give the restored text a brief reveal without dimming the outgoing text.
+      replacementFade = input.animate([{ opacity: 0.9 }, { opacity: 1 }], {
+        duration: 135, easing: 'ease-out',
+      })
+      await replacementFade.finished
+    } catch (error) {
+      if (transitioningDocumentID !== id) return
+      throw error
+    } finally {
+      if (transitioningDocumentID === id) {
+        transitioningDocumentID = null
+        replacementFade = null
+      }
+    }
+    if (documentID === id) publish()
+  }
+
+  window.editorBridge.loadDocument = (html, id, animate = false) => {
+    replacementFade?.cancel()
+    replacementFade = null
+    transitioningDocumentID = null
+    if (animate && !root.hidden && typeof input.animate === 'function') {
+      return revealReplacement(html, id)
+    }
+    importDocument(html, id)
+    publish()
+  }
+  window.editorBridge.execute = (name, id) => {
+    if (documentID === null || id !== documentID || !editor.isEditable) return false
+    if (name === 'dismissKeyboard') {
+      editor.commands.blur()
+      input.blur()
+      publish()
+      return true
+    }
+    if (!Object.hasOwn(commands, name)) return false
+    const result = commands[name](editor)
+    publish()
+    return result
+  }
+  editor.on('transaction', ({ transaction }) => {
+    if (!transaction.docChanged) publish()
+  })
+  editor.on('focus', () => publish())
+  editor.on('blur', () => publish())
+  root.addEventListener('click', event => {
+    if (event.target.closest('a')) event.preventDefault()
+  })
+}
+
+window.editorBridge = { configure: mountEditor, editor: null }
