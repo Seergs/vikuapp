@@ -1730,6 +1730,16 @@
         }
       }
     },
+    "Search or create task...": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar o crear tarea..."
+          }
+        }
+      }
+    },
     "Search tasks...": {
       "localizations": {
         "es": {

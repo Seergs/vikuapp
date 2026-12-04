@@ -97,7 +97,12 @@ public struct RelationTaskPickerSheet: View {
                     createNewRow
                 }
             }
-            .searchable(text: $query, prompt: Text("Search tasks...", bundle: .module))
+            .searchable(
+                text: $query,
+                prompt: onCreateNew == nil
+                    ? Text("Search tasks...", bundle: .module)
+                    : Text("Search or create task...", bundle: .module),
+            )
             .onChange(of: query) { _, newValue in
                 Task { await onSearch(newValue) }
             }
