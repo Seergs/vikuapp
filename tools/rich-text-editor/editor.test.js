@@ -1,0 +1,270 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { JSDOM } from 'jsdom'
+
+const assets = '../../Packages/VikuRichTextEditor/Sources/VikuRichTextEditor/Resources/Editor'
+const dom = new JSDOM(readFileSync(`${assets}/index.html`, 'utf8'), { pretendToBeVisual: true })
+for (const key of ['window', 'document', 'navigator', 'Node', 'HTMLElement', 'Element', 'MutationObserver', 'getComputedStyle']) {
+  Object.defineProperty(globalThis, key, { configurable: true, value: dom.window[key] })
+}
+globalThis.requestAnimationFrame = dom.window.requestAnimationFrame.bind(dom.window)
+globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.window)
+// JSDOM has no ClipboardEvent constructor. pasteHTML supplies the HTML directly;
+// ProseMirror only needs an event object for its normal paste pipeline here.
+globalThis.ClipboardEvent = dom.window.ClipboardEvent ?? dom.window.Event
+const { createEditor, mountEditor } = await import('./src/editor.js')
+
+function editorFor(content) {
+  const element = document.createElement('div')
+  document.body.append(element)
+  return createEditor(element, content)
+}
+function parse(html) { return new dom.window.DOMParser().parseFromString(html, 'text/html') }
+
+function checklistItems(editor) {
+  return [...parse(editor.getHTML()).querySelectorAll('li[data-type="taskItem"]')]
+}
+
+test('checklist text edits and toggles preserve IDs; split, undo and redo keep identities unique', () => {
+  const editor = editorFor('<ul data-type="taskList"><li data-type="taskItem" data-task-id="original" data-checked="true"><p>Milk</p></li></ul>')
+  editor.commands.insertContentAt(3, 'Buy ')
+  editor.commands.setTextSelection(5)
+  editor.commands.updateAttributes('taskItem', { checked: false })
+  assert.equal(checklistItems(editor)[0].dataset.taskId, 'original')
+  assert.equal(checklistItems(editor)[0].dataset.checked, 'false')
+  // Isolate the split from preceding typing in the undo history.
+  editor.commands.setContent(editor.getHTML())
+  editor.commands.setTextSelection(7)
+  assert.equal(editor.commands.splitListItem('taskItem'), true)
+  const splitIds = checklistItems(editor).map(item => item.dataset.taskId)
+  assert.equal(splitIds.length, 2)
+  assert.equal(splitIds[0], 'original')
+  assert.ok(splitIds[1])
+  assert.notEqual(splitIds[1], splitIds[0])
+  editor.commands.undo()
+  assert.deepEqual(checklistItems(editor).map(item => item.dataset.taskId), ['original'])
+  editor.commands.redo()
+  assert.deepEqual(checklistItems(editor).map(item => item.dataset.taskId), splitIds)
+  editor.destroy()
+})
+
+test('creating checklists and inserting duplicate or missing IDs yields distinct identities', () => {
+  const editor = editorFor('<p>First</p><p>Second</p>')
+  editor.commands.setTextSelection({ from: 1, to: 14 })
+  editor.commands.toggleTaskList()
+  const created = checklistItems(editor).map(item => item.dataset.taskId)
+  assert.equal(created.length, 2)
+  assert.ok(created.every(Boolean))
+  assert.equal(new Set(created).size, 2)
+  editor.commands.setContent('<ul data-type="taskList"><li data-type="taskItem" data-task-id="duplicate"><p>A</p></li><li data-type="taskItem" data-task-id="duplicate"><p>B</p></li><li data-type="taskItem"><p>C</p></li></ul>')
+  editor.commands.insertContentAt(3, 'Edited ')
+  const repaired = checklistItems(editor).map(item => item.dataset.taskId)
+  assert.equal(repaired[0], 'duplicate')
+  assert.ok(repaired.every(Boolean))
+  assert.equal(new Set(repaired).size, 3)
+  editor.destroy()
+})
+
+test('actual HTML paste before the original resets copied and nested IDs without changing originals', () => {
+  const html = '<ul data-type="taskList"><li data-type="taskItem" data-task-id="parent" data-checked="true"><p>Parent</p><ul data-type="taskList"><li data-type="taskItem" data-task-id="child" data-checked="false"><p>Child</p></li></ul></li></ul>'
+  const editor = editorFor(`<p>Paste here</p>${html}`)
+  editor.commands.setTextSelection({ from: 1, to: 11 })
+  assert.equal(editor.view.pasteHTML(html), true)
+  const items = checklistItems(editor)
+  const ids = items.map(item => item.dataset.taskId)
+  assert.equal(ids.length, 4)
+  assert.equal(new Set(ids).size, 4)
+  assert.deepEqual(ids.slice(-2), ['parent', 'child'])
+  assert.deepEqual(items.map(item => item.dataset.checked), ['true', 'false', 'true', 'false'])
+  editor.commands.undo()
+  assert.deepEqual(checklistItems(editor).map(item => item.dataset.taskId), ['parent', 'child'])
+  editor.commands.redo()
+  assert.deepEqual(checklistItems(editor).map(item => item.dataset.taskId), ids)
+  editor.destroy()
+})
+
+test('reply metadata, colored cells, legacy mentions, protocols and whitespace survive repeated edits', () => {
+  let html = readFileSync(new URL('./fixtures/vikunja-compatibility.html', import.meta.url), 'utf8')
+  for (let pass = 0; pass < 3; pass++) {
+    const editor = editorFor(html)
+    editor.commands.insertContentAt(1, 'Edited ')
+    html = editor.getHTML()
+    const output = parse(html)
+    assert.equal(output.querySelector('blockquote').dataset.commentId, '123')
+    assert.equal(output.querySelector('td').dataset.backgroundColor, '#e03131')
+    assert.equal(output.querySelector('td').style.backgroundColor, 'rgb(224, 49, 49)')
+    assert.equal(output.querySelector('mention-user').dataset.id, 'alice')
+    assert.equal(output.querySelector('mention-user').dataset.label, 'Alice')
+    assert.equal(output.querySelector('mention-user').textContent, '@Alice')
+    assert.ok(editor.getText().includes('@Alice'))
+    assert.ok(output.body.textContent.includes('Two  spaces'))
+    assert.deepEqual([...output.querySelectorAll('a')].map(link => link.getAttribute('href')), ['obsidian://vault/page', 'message://message-id'])
+    editor.destroy()
+  }
+})
+
+test('invalid reply IDs and injected cell styles are omitted; missing mention labels use the identity', () => {
+  const editor = editorFor('<blockquote data-comment-id="-5"><p>Quote</p></blockquote>'
+    + '<table><tbody><tr><td data-background-color="red; background-image:url(https://example.test)"><p>Cell</p></td></tr></tbody></table>'
+    + '<p><mention-user data-id="alice"></mention-user><a href="javascript:alert(1)">Unsafe</a></p>')
+  const output = parse(editor.getHTML())
+  assert.equal(output.querySelector('blockquote').getAttribute('data-comment-id'), null)
+  assert.equal(output.querySelector('td').getAttribute('data-background-color'), null)
+  assert.equal(output.querySelector('td').style.backgroundImage, '')
+  assert.equal(output.querySelector('mention-user').textContent, '@alice')
+  assert.equal(output.querySelector('a'), null)
+  editor.destroy()
+})
+
+test('formatting, links, nested checklists, tables, and attachment references survive an edit', () => {
+  const editor = editorFor(`<h2>Heading</h2><p><strong>Bold</strong> <em>Italic</em> <u>Underline</u>
+    <a href="https://vikunja.io/">Link</a></p>
+    <ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>Parent</p>
+    <ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Child</p></li></ul></li></ul>
+    <table><tbody><tr><th>Title</th><td>Cell</td></tr></tbody></table>
+    <img src="#" data-src="https://example.test/api/v1/tasks/1/attachments/2" alt="Attachment">`)
+  editor.commands.insertContentAt(1, 'Edited ')
+  const output = parse(editor.getHTML())
+  assert.equal(output.querySelector('h2').textContent, 'Edited Heading')
+  for (const tag of ['strong', 'em', 'u', 'a', 'table', 'th', 'td']) assert.ok(output.querySelector(tag), tag)
+  assert.equal(output.querySelector('a').getAttribute('href'), 'https://vikunja.io/')
+  assert.deepEqual([...output.querySelectorAll('li[data-type="taskItem"]')].map(el => el.dataset.checked), ['true', 'false'])
+  assert.equal(output.querySelector('img').dataset.src, 'https://example.test/api/v1/tasks/1/attachments/2')
+  const again = editorFor(output.body.innerHTML)
+  assert.equal(again.getText(), editor.getText())
+  again.destroy()
+  editor.destroy()
+})
+
+test('formatting and checkbox commands change exported HTML and undo restores it', () => {
+  const editor = editorFor('<p>Hello</p>')
+  editor.commands.setTextSelection({ from: 1, to: 6 })
+  editor.commands.toggleBold()
+  assert.equal(parse(editor.getHTML()).querySelector('strong').textContent, 'Hello')
+  editor.commands.undo()
+  assert.equal(parse(editor.getHTML()).querySelector('strong'), null)
+  editor.commands.redo()
+  assert.ok(parse(editor.getHTML()).querySelector('strong'))
+  editor.commands.toggleTaskList()
+  editor.commands.updateAttributes('taskItem', { checked: true })
+  assert.equal(parse(editor.getHTML()).querySelector('li').dataset.checked, 'true')
+  editor.destroy()
+})
+
+test('unrelated edits preserve superscript, subscript, highlight colors, and mixed text color across imports', () => {
+  let html = `<h2>Change this heading</h2>
+    <p>Math x<sup><strong>2</strong></sup> and H<sub>2</sub>O.</p>
+    <p><mark>Plain highlight</mark> and
+    <mark data-color="#00ff00" style="background-color:#00ff00">Colored highlight</mark>.</p>
+    <p><span style="color:#e03131">Colored <em>emphasis</em></span> and plain text.</p>`
+  for (let pass = 0; pass < 3; pass++) {
+    const editor = editorFor(html)
+    editor.commands.insertContentAt(1, 'Edited ')
+    html = editor.getHTML()
+    const output = parse(html)
+    const superscript = output.querySelector('sup')
+    assert.equal(superscript.textContent, '2')
+    assert.ok(superscript.closest('strong') || superscript.querySelector('strong'))
+    assert.equal(output.querySelector('sub').textContent, '2')
+    assert.deepEqual([...output.querySelectorAll('mark')].map(el => el.textContent),
+      ['Plain highlight', 'Colored highlight'])
+    assert.equal(output.querySelector('mark[data-color]').style.backgroundColor, 'rgb(0, 255, 0)')
+    const colored = [...output.querySelectorAll('span')].filter(el => el.style.color)
+    assert.equal(colored.map(el => el.textContent).join(''), 'Colored emphasis')
+    assert.ok(colored.every(el => el.style.color === 'rgb(224, 49, 49)'))
+    const emphasis = output.querySelector('em')
+    assert.equal(emphasis.textContent, 'emphasis')
+    assert.ok(colored.some(el => el.contains(emphasis) || emphasis.contains(el)))
+    assert.ok(output.querySelector('h2').textContent.startsWith('Edited '))
+    editor.destroy()
+  }
+})
+
+test('script tags are not exported and Unicode and literal markup stay text', () => {
+  const editor = editorFor('<p>&lt;strong&gt; &amp; café 👩🏽‍💻</p><script>window.pocExecuted=true</script>')
+  const output = parse(editor.getHTML())
+  assert.equal(output.querySelector('script'), null)
+  assert.equal(output.body.textContent, '<strong> & café 👩🏽‍💻')
+  assert.equal(window.pocExecuted, undefined)
+  editor.commands.setContent('')
+  assert.equal(editor.getText(), '')
+  editor.destroy()
+})
+
+test('the native bridge sends edits only and keeps selection, draft and undo scoped to the document', async () => {
+  const messages = []
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  const configuration = { language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: { text: 'black' } }
+  mountEditor(configuration)
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  assert.equal(bridge.execute('bold', 'first'), false)
+  const source = '<h2>Real task</h2><p><b>Original</b> two  spaces</p>'
+  bridge.loadDocument(source, 'first')
+  assert.ok(editor.getHTML().includes('two  spaces'))
+  assert.equal(messages.at(-1).documentID, 'first')
+  assert.equal(messages.at(-1).html, undefined)
+  assert.equal(messages.at(-1).canUndo, false)
+
+  const getHTML = editor.getHTML.bind(editor)
+  let serializations = 0
+  editor.getHTML = () => { serializations++; return getHTML() }
+  const messageStart = messages.length
+  for (let position = 1; position <= 6; position++) editor.commands.setTextSelection(position)
+  assert.equal(serializations, 0)
+  assert.ok(messages.slice(messageStart).every(state => state.html === undefined))
+
+  editor.commands.setTextSelection({ from: 1, to: 5 })
+  const selection = editor.state.selection.toJSON()
+  for (const command of ['superscript', 'subscript', 'highlight', 'color', '__proto__']) {
+    assert.equal(bridge.execute(command, 'first'), false)
+  }
+  assert.equal(bridge.execute('bold', 'first'), true)
+  assert.deepEqual(editor.state.selection.toJSON(), selection)
+  assert.ok(messages.at(-1).active.includes('bold'))
+  assert.equal(messages.at(-1).canUndo, true)
+  assert.equal(serializations, 1)
+  assert.equal(messages.at(-1).html, getHTML())
+
+  mountEditor({ ...configuration, theme: { text: 'white' } })
+  assert.equal(bridge.editor, editor)
+  assert.ok(getHTML().includes('<strong>Real</strong>'))
+  const eventCount = messages.length
+  mountEditor({ ...configuration, isEditable: false })
+  assert.equal(editor.view.dom.getAttribute('contenteditable'), 'false')
+  assert.equal(bridge.execute('undo', 'first'), false)
+  assert.equal(messages.slice(eventCount).some(state => state.html !== undefined), false)
+  mountEditor(configuration)
+  assert.equal(bridge.execute('undo', 'first'), true)
+  assert.equal(messages.at(-1).canRedo, true)
+  assert.equal(messages.at(-1).html, source, 'undo restores the original HTML after import normalization')
+  bridge.loadDocument('<p>Another document</p>', 'second')
+  assert.equal(bridge.execute('redo', 'first'), false)
+  assert.equal(bridge.execute('undo', 'second'), false)
+  assert.equal(editor.getText(), 'Another document')
+  assert.equal(messages.at(-1).documentID, 'second')
+  assert.equal(messages.at(-1).html, undefined)
+
+  let finishReveal
+  const animations = []
+  editor.view.dom.animate = keyframes => {
+    animations.push({ keyframes, text: editor.getText() })
+    const finished = new Promise(resolve => { finishReveal = resolve })
+    return { finished, cancel() {} }
+  }
+  const replacement = bridge.loadDocument('<p>Saved description</p>', 'saved', true)
+  assert.deepEqual(animations, [{
+    keyframes: [{ opacity: 0.9 }, { opacity: 1 }],
+    text: 'Saved description',
+  }])
+  assert.equal(editor.getText(), 'Saved description')
+  editor.commands.setTextSelection(3)
+  assert.equal(messages.at(-1).documentID, 'second')
+  finishReveal()
+  await replacement
+  assert.equal(messages.at(-1).documentID, 'saved')
+  assert.equal(messages.at(-1).html, undefined)
+
+  editor.destroy()
+})
