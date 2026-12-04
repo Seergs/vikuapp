@@ -244,9 +244,13 @@ public final class ContextMenuCardController: UIViewController,
             let image = item.systemImage.flatMap(UIImage.init(systemName:))
             switch item.content {
             case let .action(isSelected, isDestructive, perform):
+                var attributes: UIMenuElement.Attributes = isDestructive ? .destructive : []
+                if !item.isEnabled {
+                    attributes.insert(.disabled)
+                }
                 return UIAction(
                     title: item.title, image: image, identifier: UIAction.Identifier(item.id),
-                    attributes: isDestructive ? .destructive : [], state: isSelected ? .on : .off,
+                    attributes: attributes, state: isSelected ? .on : .off,
                 ) { _ in perform() }
             case let .submenu(children):
                 return UIMenu(
