@@ -41,8 +41,12 @@ public struct TaskDetailView: View {
     @State private var attachmentPreviewURL: URL?
     @State private var isEditingTitle = false
     @State private var titleDraft = ""
+    #if DEBUG
+    @State private var descriptionPendingEdit: DescriptionEditSession?
+    #else
     @State private var isEditingDescription = false
     @State private var descriptionDraft = ""
+    #endif
     @FocusState private var focusedField: EditableField?
     // The comment composer sits at the very bottom of the scroll content.
     // SwiftUI's automatic keyboard avoidance only
@@ -61,7 +65,9 @@ public struct TaskDetailView: View {
 
     private enum EditableField: Hashable {
         case title
+        #if !DEBUG
         case description
+        #endif
     }
 
     private enum ReminderSheet: Identifiable {
@@ -114,18 +120,11 @@ public struct TaskDetailView: View {
             .contentShape(Rectangle())
             .onTapGesture { focusedField = nil }
             .scrollDismissesKeyboard(.interactively)
-            // The tap-outside/scroll dismissal above isn't reliable on a physical
-            // device once the keyboard is up (a background tap there commonly
-            // resigns the keyboard through UIKit without SwiftUI's gesture ever
-            // firing) — a checkmark in the nav bar, matching Notes/Reminders, is
-            // the dependable way to commit the description edit. The title field
-            // doesn't need it: it's single-line, so its own Return key already
-            // submits.
             .toolbar {
                 if viewModel.loadState.failureMessage == nil {
                     taskActionsToolbar
                 }
-                if focusedField == .description || focusedField == .title {
+                if focusedField != nil {
                     ToolbarItem(placement: .confirmationAction) {
                         Button {
                             focusedField = nil
@@ -156,6 +155,17 @@ public struct TaskDetailView: View {
                         ) {
                             Task { await viewModel.toggleDone() }
                         }
+                        #if DEBUG
+                        Button {
+                            beginEditingDescription()
+                        } label: {
+                            Label {
+                                Text("Edit Description", bundle: .module)
+                            } icon: {
+                                Image(systemName: "pencil")
+                            }
+                        }
+                        #endif
                         Divider()
                         DueDateMenu(
                             currentDueDate: viewModel.task.dueDate,
@@ -328,6 +338,23 @@ public struct TaskDetailView: View {
                     Text("Cancel", bundle: .module)
                 }
             }
+            #if DEBUG
+            .sheet(
+                item: $descriptionPendingEdit,
+                onDismiss: { Task { await viewModel.refreshDescriptionDraft() } },
+                content: { session in
+                    EditDescriptionSheet(
+                        session: session,
+                        inlineImageLoader: viewModel.inlineImageLoader,
+                        currentDescription: { viewModel.task.description },
+                        onSave: { draft, originalHTML in
+                            try await viewModel.saveDescriptionEdit(draft, replacing: originalHTML, for: session.taskID)
+                        },
+                    )
+                },
+            )
+            .task(id: viewModel.task.id) { await viewModel.refreshDescriptionDraft() }
+            #endif
             .sheet(item: $commentPendingEdit) { session in
                 EditCommentSheet(session: session) { newText in
                     Task { await viewModel.editComment(session.comment, newText: newText) }
@@ -392,9 +419,11 @@ public struct TaskDetailView: View {
                 if previous == .title, current != .title {
                     commitTitleEdit()
                 }
+                #if !DEBUG
                 if previous == .description, current != .description {
                     commitDescriptionEdit()
                 }
+                #endif
             }
         }
     }
@@ -412,6 +441,14 @@ public struct TaskDetailView: View {
         Task { await viewModel.setTitle(trimmed) }
     }
 
+    #if DEBUG
+    private func beginEditingDescription() {
+        guard let session = viewModel.makeDescriptionEditSession() else { return }
+        focusedField = nil
+        isCommentComposerFocused = false
+        descriptionPendingEdit = session
+    }
+    #else
     private func beginEditingDescription() {
         // The stored value is the web editor's HTML. Editing it as rich text
         // isn't supported yet, so an empty description (often `<p></p>`) opens
@@ -435,6 +472,7 @@ public struct TaskDetailView: View {
         }
         Task { await viewModel.setDescription(newDescription) }
     }
+    #endif
 
     private func openReminders() {
         guard !viewModel.isUpdatingReminders else { return }
@@ -621,13 +659,60 @@ public struct TaskDetailView: View {
 
     @ViewBuilder
     private func descriptionRow(task: VikunjaTask) -> some View {
+        #if DEBUG
+        descriptionPreview(task: task)
+        if let updatedAt = viewModel.descriptionDraftUpdatedAt {
+            descriptionDraftRow(updatedAt: updatedAt)
+        }
+        #else
+        if isEditingDescription {
+            descriptionEditor
+                .padding(.top, VikuSpacing.md)
+        } else {
+            descriptionPreview(task: task)
+        }
+        #endif
+    }
+
+    #if DEBUG
+    private func descriptionDraftRow(updatedAt: Date) -> some View {
+        VStack(spacing: VikuSpacing.sm) {
+            Divider()
+            HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.md) {
+                HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
+                    Image(systemName: "pencil")
+                        .accessibilityHidden(true)
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        let age = RelativeTimeFormatter.string(for: updatedAt, relativeTo: context.date)
+                        Text("Unsaved draft \(age)", bundle: .module)
+                    }
+                    .accessibilityIdentifier("taskDetail.descriptionDraft")
+                }
+                .foregroundStyle(palette.textSecondary)
+
+                Spacer(minLength: 0)
+                Button(action: beginEditingDescription) {
+                    HStack(spacing: VikuSpacing.xs) {
+                        Text("Continue", bundle: .module)
+                        Image(systemName: "chevron.forward")
+                            .font(VikuFont.caption.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .font(VikuFont.footnote)
+        }
+        .padding(.top, VikuSpacing.sm)
+    }
+    #endif
+
+    @ViewBuilder
+    private func descriptionPreview(task: VikunjaTask) -> some View {
         let description = task.description ?? ""
         let blocks = RichText.parse(description)
 
         VStack(alignment: .leading, spacing: 0) {
-            if isEditingDescription {
-                descriptionEditor
-            } else if !blocks.isEmpty {
+            if !blocks.isEmpty {
                 let richText = RichTextView(
                     blocks: blocks,
                     taskTogglingEnabled: !viewModel.isUpdatingDescriptionCheckbox,
@@ -643,23 +728,28 @@ public struct TaskDetailView: View {
                         Text("Edit Description", bundle: .module)
                             .font(VikuFont.footnote)
                             .foregroundStyle(palette.textSecondary)
-                            .frame(minHeight: VikuSpacing.xxl)
+                            .frame(maxWidth: .infinity, minHeight: VikuSpacing.xxl, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("taskDetail.editDescription")
                 }
             } else {
-                Text("Add description...", bundle: .module)
-                    .font(VikuFont.callout)
-                    .foregroundStyle(palette.textTertiary)
-                    .contentShape(Rectangle())
-                    .onTapGesture { beginEditingDescription() }
+                Button(action: beginEditingDescription) {
+                    Text("Add description...", bundle: .module)
+                        .font(VikuFont.callout)
+                        .foregroundStyle(palette.textTertiary)
+                        .frame(maxWidth: .infinity, minHeight: VikuSpacing.xxl, alignment: .leading)
+                        .padding(.top, VikuSpacing.md)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(.top, VikuSpacing.md)
+        .padding(.top, blocks.isEmpty ? 0 : VikuSpacing.md)
     }
 
+    #if !DEBUG
     private var descriptionEditor: some View {
         // Return inserts a line break. The toolbar checkmark or a change
         // in focus commits the edit.
@@ -673,6 +763,7 @@ public struct TaskDetailView: View {
         .focused($focusedField, equals: .description)
         .accessibilityIdentifier("taskDetail.descriptionEditor")
     }
+    #endif
 
     private func swatchColor(_ project: Project) -> Color {
         Color(vikuHex: project.hexColor) ?? palette.brand

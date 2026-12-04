@@ -264,13 +264,11 @@ final class TaskDetailNavigationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(edit.frame.minY, image.frame.maxY)
         edit.tap()
 
-        let editor = app.descendants(matching: .any)["taskDetail.descriptionEditor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        XCTAssertTrue((editor.value as? String)?.contains("<img") == true)
-        let finish = app.buttons["taskDetail.finishEditing"]
-        XCTAssertTrue(finish.waitForExistence(timeout: 5))
-        finish.tap()
-        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        let sheet = app.navigationBars["Edit Description"]
+        XCTAssertTrue(app.webViews.firstMatch.images["Test image"].waitForExistence(timeout: 10))
+        XCTAssertFalse(sheet.buttons["Save"].isEnabled)
+        sheet.buttons["Cancel"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
 
         XCTAssertTrue(image.waitForExistence(timeout: 5))
         image.tap()
@@ -291,10 +289,10 @@ final class TaskDetailNavigationTests: XCTestCase {
         XCTAssertTrue(descriptionText.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["taskDetail.editDescription"].exists)
         descriptionText.tap()
-        let editor = app.descendants(matching: .any)["taskDetail.descriptionEditor"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        app.buttons["taskDetail.finishEditing"].tap()
-        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        let sheet = app.navigationBars["Edit Description"]
+        XCTAssertTrue(app.webViews.firstMatch.textViews.firstMatch.waitForExistence(timeout: 10))
+        sheet.buttons["Cancel"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
 
         detail.assertNavigationMetadata(priority: "High")
         detail.selectLowPriority()

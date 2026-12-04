@@ -171,6 +171,7 @@ public final class TaskDetailViewModel {
     /// skip both — in which case the inline sheet just has shortcuts off.
     private let syntaxStore: QuickAddSyntaxStore?
     private let taskChangeBroadcaster: TaskChangeBroadcasting?
+    private let descriptionDraftRepository: TaskDescriptionDraftRepositoryProtocol?
 
     /// Bumped at the start of every operation that will eventually write
     /// `task` back — `load()`, `persist(previous:)`, `toggleLabel(_:)`,
@@ -234,6 +235,7 @@ public final class TaskDetailViewModel {
         inlineImageLoader: (any InlineImageLoading)? = nil,
         syntaxStore: QuickAddSyntaxStore? = nil,
         taskChangeBroadcaster: TaskChangeBroadcasting? = nil,
+        descriptionDraftRepository: TaskDescriptionDraftRepositoryProtocol? = nil,
     ) {
         self.synchronization = LocalScreenSync(
             trigger: syncTrigger, localData: localData, toastPresenter: toastPresenter,
@@ -253,6 +255,7 @@ public final class TaskDetailViewModel {
         self.inlineImageLoader = inlineImageLoader
         self.syntaxStore = syntaxStore
         self.taskChangeBroadcaster = taskChangeBroadcaster
+        self.descriptionDraftRepository = descriptionDraftRepository
         updateRelatedTaskIDsCache()
     }
 
@@ -338,6 +341,52 @@ public final class TaskDetailViewModel {
         task.description = description
         await persist(previous: previous)
     }
+
+    #if DEBUG
+    private(set) var descriptionDraftUpdatedAt: Date?
+    @ObservationIgnored private var descriptionDraftReadID: UUID?
+
+    func refreshDescriptionDraft() async {
+        guard let descriptionDraftRepository else { return }
+        let id = task.id
+        let readID = UUID()
+        descriptionDraftReadID = readID
+        do {
+            let draft = try await descriptionDraftRepository.descriptionDraft(for: id)
+            guard !Task.isCancelled, descriptionDraftReadID == readID else { return }
+            descriptionDraftUpdatedAt = draft?.updatedAt
+        } catch VikunjaError.notFound {
+            guard !Task.isCancelled, descriptionDraftReadID == readID else { return }
+            descriptionDraftUpdatedAt = nil
+        } catch {
+            // Retain the last known date if the local store is temporarily unavailable.
+        }
+    }
+
+    func makeDescriptionEditSession() -> DescriptionEditSession? {
+        guard !isDeletingOrDeleted, !isUpdatingDescriptionCheckbox,
+              let descriptionDraftRepository
+        else { return nil }
+        return DescriptionEditSession(task: task, repository: descriptionDraftRepository)
+    }
+
+    func saveDescriptionEdit(
+        _ draft: TaskDescriptionDraft, replacing originalHTML: String?, for taskID: EntityID,
+    ) async throws {
+        try Task.checkCancellation()
+        guard !isDeletingOrDeleted, let descriptionDraftRepository else { throw VikunjaError.notFound }
+
+        taskWriteToken += 1
+        let token = taskWriteToken
+        let updated = try await descriptionDraftRepository.saveDescriptionDraft(
+            draft, replacing: originalHTML, for: taskID,
+        )
+        if token == taskWriteToken {
+            task = updated
+            updateRelatedTaskIDsCache()
+        }
+    }
+    #endif
 
     /// The source check rejects a tap from a document replaced since rendering.
     /// Keep only one checkbox write in flight; local persistence normally
@@ -1151,11 +1200,7 @@ public final class TaskDetailViewModel {
         taskWriteToken += 1
         let token = taskWriteToken
         do {
-            var updated = try await repository.update(task)
-            updated.subtasks = previous.subtasks
-            updated.dependsOn = previous.dependsOn
-            updated.blocks = previous.blocks
-            updated.otherRelations = previous.otherRelations
+            let updated = try await updatePreservingRelations(task)
             guard token == taskWriteToken else { return nil }
             task = updated
         } catch {
@@ -1167,6 +1212,15 @@ public final class TaskDetailViewModel {
             return (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
         }
         return nil
+    }
+
+    private func updatePreservingRelations(_ edited: VikunjaTask) async throws -> VikunjaTask {
+        var updated = try await repository.update(edited)
+        updated.subtasks = edited.subtasks
+        updated.dependsOn = edited.dependsOn
+        updated.blocks = edited.blocks
+        updated.otherRelations = edited.otherRelations
+        return updated
     }
 
     public func start() async {

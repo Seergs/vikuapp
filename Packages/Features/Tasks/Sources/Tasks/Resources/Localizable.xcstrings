@@ -1,6 +1,206 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Continue": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
+    "Unsaved draft %@": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador sin guardar %@"
+          }
+        }
+      }
+    },
+    "Draft from %@, unsaved": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador de %@, sin guardar"
+          }
+        }
+      }
+    },
+    "Draft saved on this iPhone": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador guardado en este iPhone"
+          }
+        }
+      }
+    },
+    "Draft saved on this device": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador guardado en este dispositivo"
+          }
+        }
+      }
+    },
+    "You Have Unsaved Changes": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tienes cambios pendientes"
+          }
+        }
+      }
+    },
+    "Keep Draft": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conservar borrador"
+          }
+        }
+      }
+    },
+    "Discard Changes": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar cambios"
+          }
+        }
+      }
+    },
+    "Discard Draft": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar borrador"
+          }
+        }
+      }
+    },
+    "Couldn't load the description draft.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar el borrador de la descripción."
+          }
+        }
+      }
+    },
+    "Couldn't save the description draft.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar el borrador de la descripción."
+          }
+        }
+      }
+    },
+    "Couldn't discard the description draft.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo descartar el borrador de la descripción."
+          }
+        }
+      }
+    },
+    "The draft changed in another editor. Reopen it to continue.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El borrador cambió en otro editor. Vuelve a abrirlo para continuar."
+          }
+        }
+      }
+    },
+    "Description Changed": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La descripción cambió"
+          }
+        }
+      }
+    },
+    "The task has a newer description. Replace it with your draft?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarea tiene una descripción más reciente. ¿Quieres reemplazarla con tu borrador?"
+          }
+        }
+      }
+    },
+    "Replace Description": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar descripción"
+          }
+        }
+      }
+    },
+    "Keep Editing": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir editando"
+          }
+        }
+      }
+    },
+    "Loading description editor…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cargando el editor de descripción…"
+          }
+        }
+      }
+    },
+    "Saving description…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando la descripción…"
+          }
+        }
+      }
+    },
+    "Couldn't load the description editor.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar el editor de descripción."
+          }
+        }
+      }
+    },
     "Add Subtask": {
       "localizations": {
         "en": {

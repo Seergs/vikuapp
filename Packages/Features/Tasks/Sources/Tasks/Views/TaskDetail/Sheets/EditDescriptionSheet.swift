@@ -1,0 +1,428 @@
+#if DEBUG
+import SwiftUI
+import VikuDesignSystem
+import VikunjaCore
+import VikuRichTextEditor
+import VikuUI
+#if os(iOS)
+import UIKit
+#endif
+
+struct EditDescriptionSheet: View {
+    let session: DescriptionEditSession
+    let inlineImageLoader: (any InlineImageLoading)?
+    let currentDescription: () -> String?
+    let onSave: (TaskDescriptionDraft, String?) async throws -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.vikuPalette) private var palette
+    @State private var submission = TaskComposerSubmission()
+    @State private var loading = LoadingPresentation()
+    @State private var isClosingOrDiscarding = false
+    @State private var showsCloseOptions = false
+    @State private var draftStatusDuringDiscard: DescriptionEditSession.DraftStatus?
+    @State private var errorMessage: String?
+    @State private var conflict: DescriptionConflict?
+    #if os(iOS)
+    @State private var hasPresented = false
+    #else
+    private let hasPresented = true
+    #endif
+
+    private struct DescriptionConflict {
+        let html: String?
+    }
+
+    private var isLoading: Bool {
+        session.phase == .checkingDraft || session.phase == .loadingEditor || session.phase == .replacingDescription
+    }
+
+    private var isBusy: Bool {
+        submission.isSubmitting || isClosingOrDiscarding || session.phase == .replacingDescription
+    }
+
+    private var canSave: Bool {
+        session.phase == .ready && session.draft != nil && !loading.isVisible && !isBusy
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                editorError
+                draftBar
+                editorContent
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: showsDraftBar)
+            .background(palette.pageBackground)
+            .navigationTitle(Text("Edit Description", bundle: .module))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(action: closeEditor) {
+                        Image(systemName: "xmark")
+                            .fontWeight(.semibold)
+                    }
+                    .accessibilityLabel(Text("Cancel", bundle: .module))
+                    .disabled(isBusy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if submission.showsProgress {
+                        ProgressView {
+                            Text("Saving description…", bundle: .module)
+                        }
+                        .labelsHidden()
+                    } else {
+                        Button {
+                            save(replacing: session.originalHTML)
+                        } label: {
+                            Image(systemName: "checkmark")
+                                .fontWeight(.semibold)
+                        }
+                        .accessibilityLabel(Text("Save", bundle: .module))
+                        .disabled(!canSave)
+                    }
+                }
+            }
+            .confirmationDialog(
+                Text("You Have Unsaved Changes", bundle: .module),
+                isPresented: $showsCloseOptions,
+                titleVisibility: .visible,
+            ) {
+                Button(action: keepDraftAndClose) {
+                    Text("Keep Draft", bundle: .module)
+                }
+                Button(role: .destructive) {
+                    discard(close: true)
+                } label: {
+                    Text("Discard Changes", bundle: .module)
+                }
+                Button(role: .cancel) {} label: {
+                    Text("Cancel", bundle: .module)
+                }
+            }
+            .alert(
+                Text("Description Changed", bundle: .module),
+                isPresented: Binding(
+                    get: { conflict != nil },
+                    set: {
+                        if !$0 {
+                            conflict = nil
+                        }
+                    },
+                ),
+                presenting: conflict,
+            ) { conflict in
+                Button(role: .destructive) {
+                    save(replacing: conflict.html)
+                } label: {
+                    Text("Replace Description", bundle: .module)
+                }
+                Button(role: .cancel) {} label: {
+                    Text("Keep Editing", bundle: .module)
+                }
+            } message: { _ in
+                Text("The task has a newer description. Replace it with your draft?", bundle: .module)
+            }
+        }
+        #if os(iOS)
+        .background {
+            DescriptionSheetAppearance { hasPresented = true }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        #endif
+        .presentationDetents([.large])
+        .presentationBackground(palette.pageBackground)
+        .interactiveDismissDisabled(session.hasDraftToRemove || isBusy)
+        .task { await session.loadDraft() }
+        .task(id: isLoading) {
+            loading.setLoading(isLoading)
+            let clock = ContinuousClock()
+            while let next = loading.nextUpdate {
+                do { try await clock.sleep(until: next) } catch { return }
+                guard !Task.isCancelled else { return }
+                loading.advance()
+            }
+        }
+        .onChange(of: session.phase) { previous, phase in
+            if previous == .replacingDescription, phase != .replacingDescription {
+                draftStatusDuringDiscard = nil
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                session.persistDraft()
+            }
+        }
+        .onDisappear { submission.cancel() }
+    }
+
+    @ViewBuilder
+    private var editorError: some View {
+        if let error = session.draftWriteError {
+            HStack(spacing: VikuSpacing.sm) {
+                Text(verbatim: draftErrorMessage(error))
+                    .foregroundStyle(palette.semanticDangerText)
+                Spacer()
+                if !(error is TaskDescriptionDraftError) {
+                    Button(String(localized: "Retry", bundle: .module), action: session.persistDraft)
+                }
+            }
+            .font(VikuFont.callout)
+            .padding(VikuSpacing.md)
+        } else if let errorMessage {
+            Text(verbatim: errorMessage)
+                .font(VikuFont.callout)
+                .foregroundStyle(palette.semanticDangerText)
+                .padding(VikuSpacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var shownDraftStatus: DescriptionEditSession.DraftStatus? {
+        session.draftStatus ?? draftStatusDuringDiscard
+    }
+
+    private var showsDraftBar: Bool {
+        shownDraftStatus != nil || (session.draft != nil && session.draftWriteError != nil)
+    }
+
+    private var draftBar: some View {
+        VStack(spacing: 0) {
+            if showsDraftBar {
+                HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.md) {
+                    if let status = shownDraftStatus {
+                        HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
+                            Image(systemName: "iphone")
+                                .accessibilityHidden(true)
+                            draftStatus(status)
+                        }
+                        .foregroundStyle(palette.textSecondary)
+                        .transition(.opacity)
+                    }
+                    Spacer(minLength: 0)
+                    Button(role: .destructive) {
+                        discard(close: false)
+                    } label: {
+                        Text("Discard Draft", bundle: .module)
+                    }
+                    .disabled(isBusy)
+                }
+                .font(VikuFont.footnote)
+                .padding(.horizontal, VikuSpacing.md)
+                .padding(.vertical, VikuSpacing.sm)
+                .transition(.opacity.combined(with: .offset(y: -VikuSpacing.xs)))
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: shownDraftStatus != nil)
+    }
+
+    private func draftStatus(_ status: DescriptionEditSession.DraftStatus) -> some View {
+        Group {
+            switch status {
+            case let .restored(updatedAt):
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    let age = RelativeTimeFormatter.string(for: updatedAt, relativeTo: context.date)
+                    Text("Draft from \(age), unsaved", bundle: .module)
+                }
+            case .savedLocally:
+                Text(verbatim: savedDraftStatus)
+            }
+        }
+        .accessibilityIdentifier("descriptionEditor.draftStatus")
+    }
+
+    private var savedDraftStatus: String {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            return String(localized: "Draft saved on this iPhone", bundle: .module)
+        }
+        #endif
+        return String(localized: "Draft saved on this device", bundle: .module)
+    }
+
+    private var imagePreviewLoader: RichTextEditor.ImagePreviewLoader? {
+        guard let inlineImageLoader else { return nil }
+        return { try await inlineImageLoader.imageData(for: $0, variant: .display) }
+    }
+
+    private var editorContent: some View {
+        let isReplacing = session.phase == .replacingDescription
+        let isReady = session.phase == .ready && !loading.isVisible
+
+        return ZStack {
+            if session.phase == .ready || session.phase == .loadingEditor || isReplacing {
+                RichTextEditor(
+                    document: session.document,
+                    placeholder: hasPresented ? String(localized: "Add description...", bundle: .module) : nil,
+                    focusesEmptyDocument: hasPresented && isReady && session.focusesEmptyDescription,
+                    animatesDocumentReplacement: isReplacing,
+                    loadImagePreview: imagePreviewLoader,
+                    onEvent: session.receive,
+                )
+                .id(session.editorInstanceID)
+                .opacity(isReplacing || isReady ? 1 : 0)
+                .disabled(isBusy)
+                .allowsHitTesting(isReady && !isBusy)
+                .accessibilityHidden(!isReady)
+            }
+
+            if loading.isVisible {
+                ProgressView {
+                    Text("Loading description editor…", bundle: .module)
+                }
+            } else {
+                statusContent
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var statusContent: some View {
+        switch session.phase {
+        case .draftUnavailable:
+            loadFailure(String(localized: "Couldn't load the description draft.", bundle: .module)) {
+                Task { await session.loadDraft() }
+            }
+        case .editorUnavailable:
+            loadFailure(
+                String(localized: "Couldn't load the description editor.", bundle: .module),
+                retry: session.retryEditor,
+            )
+        case .checkingDraft, .loadingEditor, .replacingDescription, .ready:
+            EmptyView()
+        }
+    }
+
+    private func loadFailure(_ title: String, retry: @escaping () -> Void) -> some View {
+        VStack(spacing: VikuSpacing.md) {
+            Text(verbatim: title)
+                .font(VikuFont.headline)
+                .multilineTextAlignment(.center)
+            Button(String(localized: "Retry", bundle: .module), action: retry)
+                .buttonStyle(.bordered)
+        }
+        .padding(VikuSpacing.md)
+    }
+
+    private func closeEditor() {
+        if session.draft != nil {
+            showsCloseOptions = true
+        } else if session.hasDraftToRemove {
+            discard(close: true)
+        } else {
+            dismiss()
+        }
+    }
+
+    private func keepDraftAndClose() {
+        guard !isBusy else { return }
+        isClosingOrDiscarding = true
+        errorMessage = nil
+        Task {
+            defer { isClosingOrDiscarding = false }
+            do {
+                try await session.flushDraft()
+                dismiss()
+            } catch {
+                errorMessage = draftErrorMessage(error)
+            }
+        }
+    }
+
+    private func discard(close: Bool) {
+        guard !isBusy else { return }
+        isClosingOrDiscarding = true
+        errorMessage = nil
+        if !close {
+            draftStatusDuringDiscard = session.draftStatus
+        }
+        Task {
+            defer {
+                isClosingOrDiscarding = false
+                if session.phase != .replacingDescription {
+                    draftStatusDuringDiscard = nil
+                }
+            }
+            do {
+                try await session.discardDraft()
+                if close {
+                    dismiss()
+                } else {
+                    session.openSavedDescription(currentDescription())
+                }
+            } catch TaskDescriptionDraftError.draftChanged {
+                if close {
+                    dismiss()
+                } else {
+                    errorMessage = draftErrorMessage(TaskDescriptionDraftError.draftChanged)
+                }
+            } catch {
+                errorMessage = String(localized: "Couldn't discard the description draft.", bundle: .module)
+            }
+        }
+    }
+
+    private func save(replacing expectedHTML: String?) {
+        guard canSave else { return }
+        errorMessage = nil
+        submission.submit { () async -> Result<Bool, any Error>? in
+            do {
+                return try await .success(session.save(replacing: expectedHTML, commit: onSave))
+            } catch {
+                return .failure(error)
+            }
+        } onSuccess: { result in
+            switch result {
+            case let .success(shouldClose):
+                if shouldClose {
+                    dismiss()
+                }
+            case let .failure(TaskDescriptionDraftError.descriptionChanged(currentHTML)):
+                conflict = DescriptionConflict(html: currentHTML)
+            case let .failure(error):
+                errorMessage = draftErrorMessage(error)
+            }
+        }
+    }
+
+    private func draftErrorMessage(_ error: any Error) -> String {
+        if case TaskDescriptionDraftError.draftChanged = error {
+            return String(localized: "The draft changed in another editor. Reopen it to continue.", bundle: .module)
+        }
+        if let error = error as? VikunjaError {
+            return error.displayMessage
+        }
+        return String(localized: "Couldn't save the description draft.", bundle: .module)
+    }
+}
+
+#if os(iOS)
+/// SwiftUI can load the editor while UIKit is still presenting the sheet.
+private struct DescriptionSheetAppearance: UIViewControllerRepresentable {
+    let onPresented: () -> Void
+
+    func makeUIViewController(context _: Context) -> AppearanceController {
+        let controller = AppearanceController()
+        controller.onPresented = onPresented
+        return controller
+    }
+
+    func updateUIViewController(_: AppearanceController, context _: Context) {}
+
+    final class AppearanceController: UIViewController {
+        var onPresented: (() -> Void)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            onPresented?()
+        }
+    }
+}
+#endif
+#endif
