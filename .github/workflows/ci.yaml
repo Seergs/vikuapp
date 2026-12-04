@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/new-description-editor
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
