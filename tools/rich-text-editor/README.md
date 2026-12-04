@@ -17,6 +17,4 @@ Commit the generated files with their source changes. Run
 root to exercise the bundle and native bridge in WebKit.
 
 The compatibility tests use representative Vikunja HTML and assert preserved
-content and metadata across edits. The original spike and compatibility
-inventory remain available on the local reference branch
-`spike/tiptap-poc-DO-NOT-REMOVE`.
+content and metadata across edits.
