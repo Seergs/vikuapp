@@ -256,6 +256,26 @@ struct StableContextMenuCardTests {
         #expect(try checkedPriority(menu.menu) == "low")
     }
 
+    @Test
+    func `native submenu keeps disabled actions visible and preserves their selection state`() throws {
+        let controller = ContextMenuCardController(snapshot: .init(
+            identity: "task", dragValue: "remote:42", cornerRadius: 12,
+            items: [
+                .submenu("move", title: "Move", systemImage: "arrow.right.square", items: [
+                    .action("current", title: "Current", isSelected: true, isEnabled: false) {},
+                    .action("full", title: "Review (Full)", isEnabled: false) {},
+                    .action("available", title: "Available") {},
+                ]),
+            ],
+            content: AnyView(Color.clear),
+        ))
+        let submenu = try #require(controller.menuForPresentation().menu.children.first as? UIMenu)
+        let actions = submenu.children.compactMap { $0 as? UIAction }
+        #expect(actions.map(\.title) == ["Current", "Review (Full)", "Available"])
+        #expect(actions.map { $0.attributes.contains(.disabled) } == [true, true, false])
+        #expect(actions.map(\.state) == [.on, .off, .off])
+    }
+
     private func snapshot(
         done: Bool, height: CGFloat, dragPresentation: CardDragPresentation? = nil,
         perform: @escaping @MainActor () -> Void,

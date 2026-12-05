@@ -150,7 +150,7 @@ struct KanbanBoardViewModelTests {
             KanbanBucket(id: 1, title: "To Do", tasks: [task]),
             KanbanBucket(id: 2, title: "Doing"),
         ]
-        repository.moveError = .network("offline")
+        repository.moveError = VikunjaError.network("offline")
         let toastPresenter = FakeToastPresenter()
         let viewModel = KanbanBoardViewModel(
             project: Project(id: 4, title: "Work"),
