@@ -7,7 +7,9 @@ public actor WidgetTimelineReloads {
     private var interactions: Set<UUID> = []
     private var sourceKinds: Set<String> = []
     private var needsReload = false
-    private let taskKinds: Set<String> = [VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind]
+    private let taskKinds: Set<String> = [
+        VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind, VikuWidgetConfig.projectWidgetKind,
+    ]
     private let reload: @Sendable (Set<String>) async -> Void
 
     public init(reload: @escaping @Sendable (Set<String>) async -> Void) {
@@ -43,10 +45,11 @@ public actor WidgetTimelineReloads {
         sourceKinds.removeAll()
         guard needsReload else { return }
         needsReload = false
-        // All families of one successful source kind reload automatically.
-        // Mixed/unknown origins reload both: an earlier source may have already
-        // regenerated before a later, overlapping interaction committed.
-        let kinds = sources.count == 1 ? taskKinds.subtracting(sources) : taskKinds
+        // The source Project instance reloads automatically, but a second
+        // instance may display the same project and still need an explicit request.
+        // Mixed origins can also leave an earlier source showing stale data.
+        let automaticKinds = sources.subtracting([VikuWidgetConfig.projectWidgetKind])
+        let kinds = sources.count == 1 ? taskKinds.subtracting(automaticKinds) : taskKinds
         await reload(kinds)
     }
 }

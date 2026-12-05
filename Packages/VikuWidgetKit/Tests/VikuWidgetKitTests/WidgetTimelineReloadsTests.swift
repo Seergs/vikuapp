@@ -5,6 +5,10 @@ import VikunjaPersistence
 @testable import VikuWidgetKit
 
 struct WidgetTimelineReloadsTests {
+    private static let allTaskKinds: Set<String> = [
+        VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind, VikuWidgetConfig.projectWidgetKind,
+    ]
+
     @Test(arguments: [VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind])
     func `successful interaction explicitly reloads only the other kind`(source: String) async throws {
         let requests = ReloadKindRequests()
@@ -13,13 +17,15 @@ struct WidgetTimelineReloadsTests {
             await reloads.request()
             await reloads.request()
         }
-        let otherKinds: Set<String> = [VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind]
-        #expect(await requests.values == [otherKinds.subtracting([source])])
+        let allTaskKinds = Self.allTaskKinds
+        #expect(await requests.values == [allTaskKinds.subtracting([source])])
         await reloads.request()
-        #expect(await requests.values == [otherKinds.subtracting([source]), otherKinds])
+        #expect(await requests.values == [allTaskKinds.subtracting([source]), allTaskKinds])
     }
 
-    @Test(arguments: [VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind])
+    @Test(arguments: [
+        VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind, VikuWidgetConfig.projectWidgetKind,
+    ])
     func `overlap with another kind cannot leave an earlier source stale`(secondSource: String) async throws {
         let requests = ReloadKindRequests()
         let reloads = WidgetTimelineReloads { await requests.append($0) }
@@ -30,9 +36,18 @@ struct WidgetTimelineReloadsTests {
             await reloads.request()
         }
         let expected: Set<String> = secondSource == VikuWidgetConfig.todayWidgetKind
-            ? [VikuWidgetConfig.calendarWidgetKind]
-            : [VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind]
+            ? Self.allTaskKinds.subtracting([VikuWidgetConfig.todayWidgetKind])
+            : Self.allTaskKinds
         #expect(await requests.values == [expected])
+    }
+
+    @Test func `project interaction requests a reload for other configured project instances`() async throws {
+        let requests = ReloadKindRequests()
+        let reloads = WidgetTimelineReloads { await requests.append($0) }
+        try await reloads.duringInteraction(sourceKind: VikuWidgetConfig.projectWidgetKind) {
+            await reloads.request()
+        }
+        #expect(await requests.values == [Self.allTaskKinds])
     }
 
     @Test func `failed intent refreshes accepted state without relying on an automatic source reload`() async {
@@ -44,7 +59,7 @@ struct WidgetTimelineReloadsTests {
                 throw CancellationError()
             }
         }
-        #expect(await requests.values == [[VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind]])
+        #expect(await requests.values == [Self.allTaskKinds])
     }
 
     @Test func `rejected interaction does not affect the next successful source`() async throws {
@@ -58,7 +73,7 @@ struct WidgetTimelineReloadsTests {
         try await reloads.duringInteraction(sourceKind: VikuWidgetConfig.calendarWidgetKind) {
             await reloads.request()
         }
-        #expect(await requests.values == [[VikuWidgetConfig.todayWidgetKind]])
+        #expect(await requests.values == [Self.allTaskKinds.subtracting([VikuWidgetConfig.calendarWidgetKind])])
     }
 
     @Test func `local acceptance and sync completion issue one cross-widget request`() async throws {
@@ -112,25 +127,33 @@ struct WidgetTimelineReloadsTests {
         #expect(await events.values == ["reload"])
     }
 
-    @Test func `both widget readers and the small counter reflect completing and reopening`() async throws {
+    @Test func `all task widgets reflect completing and reopening`() async throws {
         let now = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
         let account = TestSupport.account()
         let tasks = SharedWidgetTasks(now: now)
         let accounts = FakeAccountStore(account: account, token: nil)
         let today = TodaySnapshotLoader(accountStore: accounts, localSnapshotProvider: tasks, now: { now })
         let calendar = CalendarSnapshotLoader(accountStore: accounts, localSnapshotProvider: tasks, now: { now })
+        let project = ProjectSnapshotLoader(
+            accountStore: accounts, localSnapshotProvider: tasks,
+            fetchProjects: { _ in [Project(id: 1, title: "Project")] }, now: { now },
+        )
+        let selection = ProjectWidgetSelection(accountID: account.id, projectID: 1)
         let completion = WidgetTaskCompletion(repository: tasks, synchronize: {}, reload: {})
         for isDone in [true, false, true, false] {
             try await completion.setCompletion(taskID: 10, isDone: isDone)
             guard case let .content(todayContent) = await today.loadState(),
-                  case let .content(calendarContent) = await calendar.loadState() else {
-                Issue.record("Both widget readers must return local content")
+                  case let .content(calendarContent) = await calendar.loadState(),
+                  case let .content(projectContent) = await project.loadState(for: selection, allowSync: false) else {
+                Issue.record("Expected local content for all task widgets")
                 return
             }
             #expect(todayContent.todayCount == (isDone ? 0 : 1))
             #expect(todayContent.pendingCount == (isDone ? 0 : 1))
             #expect(todayContent.tasks.first?.isDone == isDone)
             #expect(calendarContent.todayTasks.first?.isDone == isDone)
+            #expect(projectContent.pendingCount == (isDone ? 0 : 1))
+            #expect(projectContent.tasks.map(\.id) == (isDone ? [] : [10]))
         }
     }
 }
