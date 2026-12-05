@@ -49,6 +49,9 @@ public enum VikuWidgetConfig {
     /// `kind` string for the large month-grid calendar widget (`CalendarWidget`).
     public static let calendarWidgetKind = "CalendarWidget"
 
+    /// `kind` string for the configurable project task list.
+    public static let projectWidgetKind = "ProjectWidget"
+
     /// `kind` string for the Control Center quick-add control (`QuickAddControl`).
     public static let quickAddControlKind = "QuickAddControl"
 

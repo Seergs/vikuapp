@@ -1,12 +1,12 @@
 import Foundation
 import UserNotifications
-#if canImport(WidgetKit)
-import WidgetKit
-#endif
 import VikuAuth
 import VikunjaCore
 import VikunjaNetworking
 import VikunjaPersistence
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 /// Builds the concrete `VikuAuth`/`VikunjaNetworking`/`VikunjaPersistence`
 /// types the widget runs against — the widget's equivalent of the app target's
@@ -105,6 +105,20 @@ public enum VikuWidgetEnvironment {
         CalendarSnapshotLoader(
             accountStore: makeAccountStore(),
             localSnapshotProvider: makeLocalSnapshotProvider(),
+            synchronize: { try await synchronize(accountID: $0) },
+        )
+    }
+
+    static func makeProjectSnapshotLoader() -> ProjectSnapshotLoader {
+        ProjectSnapshotLoader(
+            accountStore: makeAccountStore(),
+            localSnapshotProvider: makeLocalSnapshotProvider(),
+            fetchProjects: { accountID in
+                guard let sharedLocalStore else { throw LocalStoreError.containerUnavailable }
+                return try await OfflineProjectRepository(
+                    localStore: sharedLocalStore, accountID: accountID, syncRequester: WidgetSyncRequester(),
+                ).fetchProjects()
+            },
             synchronize: { try await synchronize(accountID: $0) },
         )
     }
