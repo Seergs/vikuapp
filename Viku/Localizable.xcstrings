@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Couldn't open the widget’s project." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir el proyecto del widget."
+          }
+        }
+      }
+    },
     "Close" : {
       "localizations" : {
         "es" : {

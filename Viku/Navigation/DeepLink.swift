@@ -12,10 +12,16 @@ extension DeepLink {
         // A custom-scheme URL puts its first segment in `host`
         // (`viku://quick-add` → host "quick-add", not a path component).
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let project = components?.queryItems?.first { $0.name == "project" }?.value
+        let projectID = project.flatMap(Int.init)
+        let accountItem = components?.queryItems?.first { $0.name == "account" }
         switch components?.host {
-        case "quick-add":
-            let project = components?.queryItems?.first { $0.name == "project" }?.value
-            self = .quickAdd(projectID: project.flatMap(Int.init))
+        case "quick-add" where accountItem == nil:
+            self = .quickAdd(projectID: projectID)
+        case "project", "quick-add":
+            guard let projectID, projectID > 0, let accountKey = accountItem?.value,
+                  let accountID = UUID(uuidString: accountKey) else { return nil }
+            self = .projectWidget(id: projectID, accountID: accountID, addTask: components?.host == "quick-add")
         default:
             return nil
         }

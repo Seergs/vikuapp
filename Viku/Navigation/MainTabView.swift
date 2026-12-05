@@ -34,6 +34,8 @@ struct MainTabView: View {
     /// Requests `RootView` present `OnboardingPreviewView` — wired from
     /// Settings' dev-only "Preview Onboarding" row.
     let onPreviewOnboarding: () -> Void
+    /// Preserves the main-actor isolation of the root's account switch callback.
+    let activateWidgetAccount: @MainActor (UUID) async throws -> Void
 
     @Environment(\.vikuPalette) private var palette
 
@@ -89,11 +91,13 @@ struct MainTabView: View {
         container: AppContainer,
         onAccountsChanged: @escaping () -> Void,
         onPreviewOnboarding: @escaping () -> Void,
+        activateWidgetAccount: @escaping @MainActor (UUID) async throws -> Void,
     ) {
         self.account = account
         self.container = container
         self.onAccountsChanged = onAccountsChanged
         self.onPreviewOnboarding = onPreviewOnboarding
+        self.activateWidgetAccount = activateWidgetAccount
         let presentation = TaskDetailPresentation()
         _taskDetailPresentation = State(initialValue: presentation)
         _homeRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
@@ -239,18 +243,14 @@ struct MainTabView: View {
             navigate(to: action)
             container.toastCenter.acknowledgeTappedAction()
         }
-        // A tapped push notification resolves here too, the same way the
-        // `viku://quick-add` deep link resolves in `QuickAddOverlay` below:
-        // `.onChange` covers a tap that arrives while this shell is up,
-        // `.task` covers one already parked on the router when it mounts
-        // (cold launch, or a launch that landed on a different account's
-        // shell first and switched - not built yet, see
-        // `handleTaskDeepLink`).
         .onChange(of: container.deepLinkRouter.pending) { _, link in
             Task { await handleTaskDeepLink(link) }
         }
         .task {
             await handleTaskDeepLink(container.deepLinkRouter.pending)
+        }
+        .task(id: container.deepLinkRouter.pending) {
+            await handleProjectWidgetLink(container.deepLinkRouter.pending)
         }
         // Keeps the row indicators live for as long as this shell is up:
         // a queued edit shows up on enqueue and disappears the moment its
@@ -330,6 +330,10 @@ struct MainTabView: View {
     private func openProjectAfterTaskDetail() {
         guard let project = taskDetailPresentation.projectAfterDismissal else { return }
         taskDetailPresentation.projectAfterDismissal = nil
+        openProject(project)
+    }
+
+    private func openProject(_ project: Project) {
         selection = .projects
 
         let route = AppRoute.projectOverview(project)
@@ -407,14 +411,43 @@ struct MainTabView: View {
         _ = taskDetailPresentation.handleTabRoute(.taskDetail(task, project))
     }
 
-    /// Resolves a tapped push notification's `.task` deep link and opens it,
-    /// or tells the user why it can't. A mismatched `accountKey` (the push
-    /// belongs to an account other than the one this shell is showing) stays
-    /// a toast for now - switching the active account and rebuilding this
-    /// shell to match isn't built yet.
+    private func handleProjectWidgetLink(_ link: DeepLink?) async {
+        guard case let .projectWidget(id, accountID, addTask) = link else { return }
+        let router = container.deepLinkRouter
+        do {
+            let project = try await container.resolveProjectWidgetLink(projectID: id, accountID: accountID)
+            guard !Task.isCancelled, router.pending == link else { return }
+            if account.id != accountID {
+                // The new account's shell consumes the same link when it mounts.
+                try await activateWidgetAccount(accountID)
+                return
+            }
+            if addTask {
+                router.open(.quickAdd(projectID: id, accountID: accountID))
+            } else {
+                if taskDetailPresentation.flow != nil {
+                    taskDetailPresentation.projectAfterDismissal = project
+                    taskDetailPresentation.flow = nil
+                } else {
+                    openProject(project)
+                }
+                router.clear()
+            }
+        } catch {
+            guard !Task.isCancelled, router.pending == link else { return }
+            router.clear()
+            container.toastCenter.show(String(localized: "Couldn't open the widget’s project."), style: .error)
+        }
+    }
+
+    /// Push notifications for a different connection prompt an account switch.
     private func handleTaskDeepLink(_ link: DeepLink?) async {
         guard case let .task(id, accountKey) = link else { return }
-        defer { container.deepLinkRouter.clear() }
+        defer {
+            if container.deepLinkRouter.pending == link {
+                container.deepLinkRouter.clear()
+            }
+        }
 
         guard accountKey == account.id.uuidString else {
             container.toastCenter.show(String(localized: "Switch accounts to open this task."), style: .info)
@@ -523,7 +556,8 @@ private struct QuickAddOverlay: View {
     }
 
     private func handleDeepLink(_ link: DeepLink?) {
-        guard handlesDeepLinks, case let .quickAdd(projectID) = link else { return }
+        guard handlesDeepLinks, case let .quickAdd(projectID, accountID) = link,
+              accountID == nil || accountID == account.id else { return }
         let project = isTaskDetailVisible ? nil : container.quickAddContext.preselectedProject
         presented = PresentedQuickAdd(
             viewModel: container.makeQuickAddTaskViewModel(

@@ -637,6 +637,15 @@ final class AppContainer {
         return loader
     }
 
+    func resolveProjectWidgetLink(projectID: Int, accountID: UUID) async throws -> Project {
+        guard let account = try await accountStore.fetchAccounts().first(where: { $0.id == accountID }) else {
+            throw VikunjaError.notFound
+        }
+        let project = try await offlineProjectRepository(for: account).fetchProject(id: .remote(projectID))
+        guard projectID > 0, !project.isArchived else { throw VikunjaError.notFound }
+        return project
+    }
+
     /// Resolves a tapped push notification's `task_id` into the task and its
     /// project, for `MainTabView.handleTaskDeepLink`. Only ever called for
     /// `account` already confirmed to be the push's target account — a
