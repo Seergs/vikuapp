@@ -5,12 +5,55 @@ import VikunjaCore
 
 @MainActor
 struct ProjectOverviewViewModelTests {
+    @Test func `bulk deletion removes accepted tasks retains failures and preserves hidden tasks`() async {
+        let repository = FakeTaskRepository()
+        repository.tasks = [
+            VikunjaTask(id: 1, title: "First", projectID: 1),
+            VikunjaTask(id: 2, title: "Rejected", projectID: 1),
+            VikunjaTask(id: 3, title: "Hidden", projectID: 1),
+        ]
+        repository.failingDeleteIDs = [2]
+        let projects = FakeProjectRepository()
+        projects.projects = [Project(id: 1, title: "Work")]
+        let toast = FakeToastPresenter()
+        let viewModel = ProjectOverviewViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            project: Project(id: 1, title: "Work"),
+            repository: repository, bulkUpdateRepository: repository,
+            projectRepository: projects,
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            filterRepository: FakeFilterRepository(),
+            toastPresenter: toast,
+            taskSortStore: FakeTaskSortStore(),
+        )
+        await viewModel.load()
+        viewModel.bulkSelection.begin()
+        viewModel.bulkSelection.selectAll(viewModel.tasks)
+        let visible = Array(viewModel.tasks.prefix(2))
+
+        await viewModel.deleteSelectedTasks(visibleTasks: visible)
+
+        #expect(viewModel.tasks.map(\.id) == [2, 3])
+        #expect(viewModel.bulkSelection.selectedIDs == [2])
+        #expect(toast.shownMessages.count == 1)
+        #expect(toast.shownMessages.last?.style == .error)
+
+        repository.failingDeleteIDs = []
+        await viewModel.deleteSelectedTasks(visibleTasks: viewModel.tasks)
+
+        #expect(viewModel.tasks.map(\.id) == [3])
+        #expect(repository.deletedTaskIDs == [1, 2])
+        #expect(!viewModel.bulkSelection.isSelecting)
+        #expect(toast.shownMessages.count == 2)
+    }
+
     @Test
     func `load leaves supports kanban false when the capability provider reports no api v2`() async {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -31,7 +74,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -59,7 +102,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: localProjectID, title: "Errands"),
-            repository: taskRepository,
+            repository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -85,7 +128,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: -1, title: "Favorites"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -108,7 +151,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: -2, title: "Overdue"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -132,6 +175,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: projectID, title: "Board"), repository: FakeTaskRepository(),
+            bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(), labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(), filterRepository: FakeFilterRepository(),
             capabilityProvider: capabilityProvider, toastPresenter: FakeToastPresenter(),
@@ -157,6 +201,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"), repository: FakeTaskRepository(),
+            bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(), labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(), filterRepository: FakeFilterRepository(),
             kanbanRepository: CachedKanbanRepository(), toastPresenter: FakeToastPresenter(),
@@ -171,6 +216,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: projectID, title: "New project"), repository: FakeTaskRepository(),
+            bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(), labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(), filterRepository: FakeFilterRepository(),
             kanbanRepository: CachedKanbanRepository(), toastPresenter: FakeToastPresenter(),
@@ -186,7 +232,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 7, title: "Work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -210,7 +256,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 7, title: "Work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -237,7 +283,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: .local(localProjectID), title: "New Project"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -260,7 +306,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 7, title: "Work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -288,7 +334,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -312,7 +358,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -335,7 +381,7 @@ struct ProjectOverviewViewModelTests {
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
             subprojects: subprojects,
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -358,7 +404,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work", hexColor: "ff0000"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -391,7 +437,7 @@ struct ProjectOverviewViewModelTests {
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
             subprojects: staleSubprojects,
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -410,7 +456,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -443,7 +489,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -475,7 +521,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -501,7 +547,7 @@ struct ProjectOverviewViewModelTests {
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
             subprojects: subprojects,
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -525,7 +571,7 @@ struct ProjectOverviewViewModelTests {
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
             subprojects: subprojects,
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -550,7 +596,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -572,7 +618,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -588,6 +634,35 @@ struct ProjectOverviewViewModelTests {
         #expect(viewModel.tasks[0].isDone == false)
     }
 
+    @Test(arguments: [true, false])
+    func `list completion rejected for capacity restores the row and shows one toast`(wasDone: Bool) async {
+        let repository = FakeTaskRepository()
+        repository.tasks = [VikunjaTask(id: 1, title: "Write report", isDone: wasDone, projectID: 1)]
+        let toast = FakeToastPresenter()
+        let viewModel = ProjectOverviewViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            project: Project(id: 1, title: "Work"),
+            repository: repository, bulkUpdateRepository: repository,
+            projectRepository: FakeProjectRepository(),
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            filterRepository: FakeFilterRepository(),
+            toastPresenter: toast,
+            taskSortStore: FakeTaskSortStore(),
+        )
+        await viewModel.load()
+        repository.updateError = .bucketCapacity(column: "Por hacer", project: "Trabajo")
+
+        await viewModel.toggleDone(viewModel.tasks[0])
+
+        #expect(viewModel.tasks[0].isDone == wasDone)
+        #expect(toast.shownMessages.count == 1)
+        let capacityError = VikunjaError.bucketCapacity(column: "Por hacer", project: "Trabajo")
+        #expect(toast.shownMessages.first?.message == capacityError
+            .completionFailureMessage(isDone: !wasDone))
+        #expect(toast.shownMessages.first?.style == .error)
+    }
+
     @Test
     func `set priority persists the new priority through the repository`() async {
         let repository = FakeTaskRepository()
@@ -595,7 +670,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -617,7 +692,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -640,7 +715,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -664,7 +739,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -688,7 +763,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: labelRepository,
             relationRepository: FakeTaskRelationRepository(),
@@ -714,7 +789,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: labelRepository,
             relationRepository: FakeTaskRelationRepository(),
@@ -739,7 +814,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: labelRepository,
             relationRepository: FakeTaskRelationRepository(),
@@ -763,7 +838,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: labelRepository,
             relationRepository: FakeTaskRelationRepository(),
@@ -773,7 +848,9 @@ struct ProjectOverviewViewModelTests {
         )
         await viewModel.load()
 
-        await viewModel.createAndAddLabel(viewModel.tasks[0], title: "Urgent", hexColor: "ff0000")
+        let created = await viewModel.createAndAddLabel(viewModel.tasks[0], title: "Urgent", hexColor: "ff0000")
+        #expect(created == viewModel.allLabels.last)
+        #expect(created != nil)
 
         #expect(viewModel.allLabels.map(\.title) == ["Urgent"])
         #expect(viewModel.tasks[0].labels.map(\.title) == ["Urgent"])
@@ -789,7 +866,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: relationRepository,
@@ -820,7 +897,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: relationRepository,
@@ -852,7 +929,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -878,7 +955,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -902,7 +979,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -931,7 +1008,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -957,7 +1034,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -984,7 +1061,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -1012,7 +1089,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: repository,
+            repository: repository, bulkUpdateRepository: repository,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -1039,7 +1116,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -1060,7 +1137,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -1086,7 +1163,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: -6, title: "Overdue work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -1111,7 +1188,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: -6, title: "Overdue work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -1141,7 +1218,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: -6, title: "Overdue work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -1160,7 +1237,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: 1, title: "Work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -1181,7 +1258,7 @@ struct ProjectOverviewViewModelTests {
         let viewModel = ProjectOverviewViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             project: Project(id: -6, title: "Overdue work"),
-            repository: FakeTaskRepository(),
+            repository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -1214,6 +1291,12 @@ private struct CachedKanbanRepository: KanbanBoardRepositoryProtocol {
     }
 
     func createTask(title: String, projectID: EntityID, viewID: Int, bucketID: Int) async throws -> VikunjaTask {
+        throw VikunjaError.notFound
+    }
+
+    func setCompletion(
+        taskID: EntityID, projectID: EntityID, viewID: Int, isDone: Bool,
+    ) async throws -> VikunjaTask {
         throw VikunjaError.notFound
     }
 

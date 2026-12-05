@@ -12,10 +12,7 @@ struct PendingSyncView: View {
     @State private var reloadID = 0
     @State private var confirmsServerReload = false
     @State private var requestsServerReload = false
-    @State private var showsReloadIndicator = false
-    @State private var reloadIndicatorShownAt: ContinuousClock.Instant?
-    @State private var showsLoadingIndicator = false
-    @State private var loadingIndicatorShownAt: ContinuousClock.Instant?
+    @State private var requestsSync = false
     @State private var pendingConflictRemoval: PendingSyncOperation?
     @State private var pendingTaskRemoval: PendingSyncOperation?
     @Environment(\.vikuPalette) private var palette
@@ -28,7 +25,7 @@ struct PendingSyncView: View {
 
     var body: some View {
         content
-            .disabled(viewModel.isReloading || showsReloadIndicator)
+            .disabled(viewModel.isReloading || viewModel.reloadIndicator.isVisible)
             .confirmationDialog(
                 Text("Discard local changes and reload?", bundle: .module),
                 isPresented: $confirmsServerReload,
@@ -50,8 +47,10 @@ struct PendingSyncView: View {
                 await viewModel.reloadFromServer()
                 requestsServerReload = false
             }
-            .task(id: viewModel.isReloading) {
-                await updateReloadIndicator()
+            .task(id: requestsSync) {
+                guard requestsSync else { return }
+                await viewModel.syncNow()
+                requestsSync = false
             }
             .confirmationDialog(
                 Text("Choose a column", bundle: .module),
@@ -93,8 +92,9 @@ struct PendingSyncView: View {
             .animation(rowAnimation, value: viewModel.presentation.operations)
             .animation(rowAnimation, value: viewModel.isReloading)
             .animation(rowAnimation, value: showsOfflineBanner)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: showsReloadIndicator)
-            .animation(.easeInOut(duration: 0.3), value: showsLoadingIndicator)
+            .animation(rowAnimation, value: showsSyncAction)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: viewModel.reloadIndicator.isVisible)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: viewModel.loadingIndicator.isVisible)
             .scrollContentBackground(.hidden)
             .background(palette.pageBackground)
             .navigationTitle(Text("Pending Sync", bundle: .module))
@@ -108,8 +108,10 @@ struct PendingSyncView: View {
                 guard nextPresentationUpdate != nil else { return }
                 await viewModel.advancePresentation()
             }
-            .task(id: viewModel.loadState.isLoading) {
-                await updateLoadingIndicator()
+            .onDisappear {
+                viewModel.loadingIndicator.reset()
+                viewModel.reloadIndicator.reset()
+                viewModel.syncIndicator.reset()
             }
             .confirmationDialog(
                 Text("Remove this conflict?", bundle: .module),
@@ -139,10 +141,10 @@ struct PendingSyncView: View {
 
     @ViewBuilder
     private var content: some View {
-        if showsLoadingIndicator || viewModel.loadState.isLoading || viewModel.loadState == .idle {
+        if viewModel.loadingIndicator.isVisible || viewModel.loadState.isLoading || viewModel.loadState == .idle {
             ZStack {
                 palette.pageBackground
-                if showsLoadingIndicator {
+                if viewModel.loadingIndicator.isVisible {
                     ProgressView()
                         .transition(.opacity)
                 }
@@ -164,11 +166,23 @@ struct PendingSyncView: View {
 
     private var queueList: some View {
         List {
-            if showsOfflineBanner {
+            if showsOfflineBanner || viewModel.presentation.hasFailedOperationsAwaitingRetry || showsSyncAction {
                 Section {
-                    PendingSyncOfflineBanner(count: viewModel.presentation.operations.count)
-                        .listRowBackground(palette.cardBackground)
-                        .transition(rowTransition)
+                    if showsOfflineBanner {
+                        PendingSyncOfflineBanner(count: viewModel.presentation.operations.count)
+                            .listRowBackground(palette.cardBackground)
+                            .transition(rowTransition)
+                    }
+                    if viewModel.presentation.hasFailedOperationsAwaitingRetry {
+                        retryNote
+                            .listRowBackground(palette.cardBackground)
+                            .transition(rowTransition)
+                    }
+                    if showsSyncAction {
+                        syncButton
+                            .listRowBackground(palette.cardBackground)
+                            .transition(rowTransition)
+                    }
                 }
             }
             if !viewModel.presentation.operations.isEmpty {
@@ -234,11 +248,11 @@ struct PendingSyncView: View {
                     }
                 }
             }
-            if viewModel.canReloadFromServer || viewModel.isReloading || showsReloadIndicator {
+            if viewModel.canReloadFromServer || viewModel.isReloading || viewModel.reloadIndicator.isVisible {
                 Section {
-                    if viewModel.isReloading || showsReloadIndicator {
+                    if viewModel.isReloading || viewModel.reloadIndicator.isVisible {
                         HStack(spacing: VikuSpacing.sm) {
-                            if showsReloadIndicator {
+                            if viewModel.reloadIndicator.isVisible {
                                 ProgressView()
                             }
                             Text("Reloading from server…", bundle: .module)
@@ -250,7 +264,7 @@ struct PendingSyncView: View {
                         } label: {
                             Text("Discard local changes and reload", bundle: .module)
                         }
-                        .disabled(!isOnline || !viewModel.busyOperationIDs.isEmpty)
+                        .disabled(!isOnline || viewModel.isSynchronizing || !viewModel.busyOperationIDs.isEmpty)
                     }
                 } footer: {
                     Text(
@@ -263,7 +277,8 @@ struct PendingSyncView: View {
         }
         .settingsListStyle()
         .overlay {
-            if viewModel.presentation.operations.isEmpty, !viewModel.isReloading, !showsReloadIndicator {
+            if viewModel.presentation.operations.isEmpty, !showsSyncAction,
+               !viewModel.isReloading, !viewModel.reloadIndicator.isVisible {
                 PendingSyncEmptyState()
                     .padding(.top, VikuSpacing.xxl)
                     .transition(.opacity)
@@ -271,8 +286,44 @@ struct PendingSyncView: View {
         }
     }
 
+    private var showsSyncAction: Bool {
+        viewModel.hasChangesToRetry || viewModel.isSynchronizing || viewModel.syncIndicator.isVisible
+    }
+
+    private var syncButton: some View {
+        Button {
+            requestsSync = true
+        } label: {
+            Label {
+                if viewModel.isSynchronizing || viewModel.syncIndicator.isVisible {
+                    Text("Syncing…", bundle: .module)
+                } else {
+                    Text("Sync now", bundle: .module)
+                }
+            } icon: {
+                if viewModel.syncIndicator.isVisible {
+                    ProgressView()
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+        }
+        .disabled(!isOnline || requestsSync || !viewModel.canSyncNow)
+    }
+
     private var showsOfflineBanner: Bool {
         !isOnline && !viewModel.presentation.operations.isEmpty
+    }
+
+    private var retryNote: some View {
+        Text(
+            "Changes marked ‘Retry pending’ are saved on this iPhone. We’ll retry them on the next sync.",
+            bundle: .module,
+        )
+        .foregroundStyle(palette.textSecondary)
+        .font(VikuFont.subheadline)
+        .padding(.vertical, VikuSpacing.xs)
     }
 
     private var rowAnimation: Animation? {
@@ -280,7 +331,7 @@ struct PendingSyncView: View {
     }
 
     private var nextPresentationUpdate: ContinuousClock.Instant? {
-        guard viewModel.loadState == .loaded, !showsLoadingIndicator else { return nil }
+        guard viewModel.loadState == .loaded, !viewModel.loadingIndicator.isVisible else { return nil }
         return viewModel.presentation.nextUpdate
     }
 
@@ -289,45 +340,6 @@ struct PendingSyncView: View {
             insertion: .move(edge: .top).combined(with: .opacity),
             removal: .opacity.combined(with: .scale(scale: 0.96)),
         )
-    }
-
-    @MainActor
-    private func updateReloadIndicator() async {
-        do {
-            if viewModel.isReloading {
-                try await Task.sleep(for: .seconds(1))
-                try Task.checkCancellation()
-                reloadIndicatorShownAt = .now
-                showsReloadIndicator = true
-            } else if let shownAt = reloadIndicatorShownAt {
-                try await ContinuousClock().sleep(until: shownAt.advanced(by: .seconds(1)))
-                try Task.checkCancellation()
-                showsReloadIndicator = false
-                reloadIndicatorShownAt = nil
-            }
-        } catch {
-            // A fast reload or navigation cancels the pending presentation update.
-        }
-    }
-
-    /// Loading presentation has its own lifetime; the provider never waits for it.
-    @MainActor
-    private func updateLoadingIndicator() async {
-        do {
-            if viewModel.loadState.isLoading {
-                try await Task.sleep(for: .seconds(1))
-                try Task.checkCancellation()
-                loadingIndicatorShownAt = .now
-                showsLoadingIndicator = true
-            } else if let shownAt = loadingIndicatorShownAt {
-                try await ContinuousClock().sleep(until: shownAt.advanced(by: .seconds(1)))
-                try Task.checkCancellation()
-                showsLoadingIndicator = false
-                loadingIndicatorShownAt = nil
-            }
-        } catch {
-            // A fast load or navigation cancels the pending presentation update.
-        }
     }
 }
 
@@ -484,6 +496,8 @@ private struct PendingSyncOperationRow: View {
             "Needs action"
         } else if operation.canDiscardConflict {
             "Conflict"
+        } else if operation.isAwaitingRetry {
+            "Retry pending"
         } else if operation.status == .failed {
             "Failed"
         } else {
@@ -495,6 +509,7 @@ private struct PendingSyncOperationRow: View {
 private extension PendingSyncEntity {
     var displayName: LocalizedStringKey {
         switch self {
+        case .quickAddSettings: "Quick Add Magic"
         case .project: "Project"
         case .filter: "Saved Filter"
         case .label: "Label"

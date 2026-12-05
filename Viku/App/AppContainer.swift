@@ -23,7 +23,13 @@ import WidgetKit
 /// receives through constructor injection.
 @MainActor
 final class AppContainer {
+    /// Shared by scene-based entry points and app-only intents on a cold launch.
+    static let launchContainer = forLaunch()
+
     let accountStore: AccountStoreProtocol
+    /// Session-only identity for rebuilding the active shell after credential
+    /// replacement, including when the account's public metadata is unchanged.
+    private(set) var credentialRevisions: [InstanceAccount.ID: UUID] = [:]
     let clientFactory: InstanceClientFactoryProtocol
     /// Every saved account's offline cache (projects, saved-filter queries,
     /// their mutation queue and sync bookkeeping) in one shared SQLite
@@ -32,11 +38,14 @@ final class AppContainer {
     /// App Group container isn't available (an unprovisioned Simulator
     /// build), the same way every other on-device cache in this app
     /// degrades rather than crashing.
-    let localStore: LocalStore = AppContainer.makeLocalStore()
+    let localStore: LocalStore
+    let executionLifecycle = DatabaseExecutionLifecycle()
+    lazy var executionController = AppExecutionController(lifecycle: executionLifecycle)
     /// Shared by `syncCoordinator` and every local-first repository this
     /// container builds, so they agree on whether the network is up right
     /// now.
-    let reachabilityMonitor: ReachabilityMonitoring = NWPathReachabilityMonitor()
+    let reachabilityMonitor: ReachabilityMonitoring
+    let isUITesting: Bool
     /// Keeps every saved account's offline queue draining and local cache
     /// refreshed whenever the network is reachable, independent of which
     /// account is currently active — see `SyncCoordinator`. Started once in
@@ -66,6 +75,8 @@ final class AppContainer {
     /// A purely view-driven tap should use `View.vikuHaptic(_:trigger:)`
     /// instead and needs nothing from here.
     let hapticCenter = HapticFeedbackCenter()
+    /// See `inlineImageLoader(for:attachmentRepository:)`.
+    private var inlineImageLoaders: [String: InlineImageLoader] = [:]
     /// Tracks which project (if any) the visible screen represents, so the
     /// tab-bar quick-add sheet defaults to it — see `QuickAddContext`.
     let quickAddContext = QuickAddContext()
@@ -76,39 +87,40 @@ final class AppContainer {
     /// The app's single theme preference (light/dark/automatic), read
     /// directly by `RootView` to drive `.preferredColorScheme(_:)` and passed
     /// to `Settings` as `AppThemeStoring` so it can offer the picker.
-    let themeCenter = ThemeCenter()
+    let themeCenter: ThemeCenter
     /// Carries a `viku://` deep link (or an `OpenQuickAddIntent`) from
     /// `RootView`'s `.onOpenURL` to the screen that acts on it. The shared
     /// instance, so the App Intent's `perform()` reaches the same router.
     let deepLinkRouter = DeepLinkRouter.shared
     /// On-device cache of each account's Vikunja default project, refreshed
     /// once per launch by `refreshDefaultProject(account:)` and read
-    /// synchronously by `makeQuickAddTaskViewModel`.
-    let defaultProjectStore = DefaultProjectStore()
+    /// by quick add and Siri.
+    let defaultProjectStore: DefaultProjectStore
     /// On-device cache of each account's Vikunja time zone, backing
     /// `DefaultProjectSettingsViewModel`'s "Time Zone" row the same way
     /// `defaultProjectStore` backs its "Default Project" row.
-    let accountTimezoneStore = AccountTimezoneStore()
+    let accountTimezoneStore: AccountTimezoneStore
     /// On-device cache of each account's display name, backing the avatar
     /// initials shown on the Settings landing screen the same way
     /// `accountTimezoneStore` backs its "Time Zone" row.
-    let accountDisplayNameStore = AccountDisplayNameStore()
+    let accountDisplayNameStore: AccountDisplayNameStore
     /// On-device cache of each account's signed-in user, so an offline-created
     /// comment can show its real author without a network round trip.
-    let currentUserStore = CurrentUserStore()
+    let currentUserStore: CurrentUserStore
     /// On-device cache of each account's last known per-project
     /// task-completion tallies, shown instantly on the Projects list before
     /// each project's own count request resolves.
-    let projectTaskSummaryStore = ProjectTaskSummaryStore()
+    let projectTaskSummaryStore: ProjectTaskSummaryStore
     /// On-device cache of each account's last known Vikunja server version,
     /// shown instantly on the Connections screen before each account's own
     /// probe resolves. See `ServerVersionStore`.
-    let serverVersionStore: ServerVersionCaching = ServerVersionStore()
+    let serverVersionStore: ServerVersionCaching
     /// On-device storage of the project or saved filter pinned as the Home
     /// tab's content, backing Settings' "Home Screen" row. Unlike
     /// `defaultProjectStore`, this one has no server-side value to
     /// reconcile against — it's the pin's only source of truth.
-    let homeSelectionStore = HomeSelectionStore()
+    let homeSelectionStore: HomeSelectionStore
+    private let defaults: UserDefaults
     /// The app's single OIDC browser-authentication coordinator — see
     /// `OIDCAuthCoordinator`. Pass this as `OIDCAuthenticating` to any
     /// ViewModel that offers OIDC sign-in.
@@ -126,21 +138,30 @@ final class AppContainer {
 
     /// The app's single task sort preference store, read/written by project
     /// overview view models.
-    let taskSortStore: TaskSortStore = TaskSortCenter()
+    let taskSortStore: TaskSortStore
 
     /// The shortcut dialect quick-add parses with, chosen in Settings.
-    let quickAddSyntaxStore: QuickAddSyntaxStore = QuickAddSyntaxCenter()
+    private var quickAddSyntaxStores: [UUID: QuickAddSyntaxCenter] = [:]
 
-    /// Session-only dev-tools state (currently just whether the "DEV" badge
-    /// overlay is shown) — see `DevToolsCenter`. Passed to `Settings` as
-    /// `DevBadgeVisibilityStoring`, the same way `themeCenter` is passed as
-    /// `AppThemeStoring`.
+    func quickAddSyntaxStore(account: InstanceAccount) -> QuickAddSyntaxStore {
+        if let existing = quickAddSyntaxStores[account.id] {
+            return existing
+        }
+        let store = QuickAddSyntaxCenter(repository: OfflineQuickAddSettingsRepository(
+            localStore: localStore, accountID: account.id, syncRequester: accountSync(for: account),
+        ))
+        quickAddSyntaxStores[account.id] = store
+        return store
+    }
+
+    /// Session-only dev-tools state, shared with Settings and Quick Add
+    /// through the corresponding VikunjaCore protocols. See `DevToolsCenter`.
     let devToolsCenter = DevToolsCenter()
     /// On-device record of which "What's New" release this device has
     /// already shown — see `WhatsNewSeenVersionStore`. Passed to `Settings`
     /// as `WhatsNewSeenVersionStoring` so its Developer section can offer a
     /// reset, for re-triggering the sheet during manual testing.
-    let whatsNewSeenVersionStore: WhatsNewSeenVersionStoring = WhatsNewSeenVersionStore()
+    let whatsNewSeenVersionStore: WhatsNewSeenVersionStoring
     /// Decides whether there's a "What's New" release to present right now
     /// — see `WhatsNewPresentationResolver`. Built in `init` (not a default
     /// value) so it can share `whatsNewSeenVersionStore` above rather than
@@ -158,33 +179,17 @@ final class AppContainer {
     /// The user's notification preferences (master switch, user-level
     /// toggle, enabled projects/events) — see `NotificationSettingsCenter`.
     /// Pass this as `NotificationSettingsStore` to `makeNotificationsViewModel`.
-    let notificationSettingsStore: NotificationSettingsStore = NotificationSettingsCenter()
-    /// Device-wide preference for whether overdue-task pushes arrive as one
-    /// combined push instead of one per task — see
-    /// `GroupOverdueNotificationsStoring`'s doc comment for why this is a
-    /// single store, not one more dictionary on `notificationSettingsStore`.
-    /// Pass this as `GroupOverdueNotificationsStoring` to
-    /// `makeGroupOverdueNotificationsViewModel` and `makeNotificationsViewModel`
-    /// (which only reads it, to apply it to the one account it was built
-    /// for); also read directly below so a newly (or already) enabled
-    /// account's relay registration is kept in sync with it, not just a
-    /// freshly toggled one.
-    let groupOverdueNotificationsStore: GroupOverdueNotificationsStoring = GroupOverdueNotificationsStore()
-    /// The user's app-icon-badge preference, and the only thing that calls
-    /// `setBadgeCount` — see `AppIconBadgeCenter`. Kept as the concrete type
+    let notificationSettingsStore: NotificationSettingsStore
+    /// The app process's badge preference and updater. Widgets share the
+    /// preference and update their local counts independently. Kept as the concrete type
     /// (not just `AppIconBadgeStoring`) since `refreshWidgetSnapshots()`
     /// below calls its `updateBadge(from:)`, which isn't part of that
     /// protocol.
-    let appIconBadgeCenter = AppIconBadgeCenter()
+    let appIconBadgeCenter: AppIconBadgeCenter
     /// Requests the OS authorization the app icon badge needs — shared with
     /// push notifications, since iOS exposes one combined permission. Pass
     /// this as `AppIconBadgePermissionRequesting` to `makeAppIconBadgeViewModel`.
     let appIconBadgePermissionRequester: AppIconBadgePermissionRequesting = APNsPermissionCenter.shared
-    /// Tracks the OS run-time extension requested by
-    /// `refreshWidgetSnapshotsBeforeSuspension()` so it can be ended exactly
-    /// once, from whichever of (refresh finished, OS revoked the extension)
-    /// happens first.
-    private var widgetRefreshBackgroundTaskID = UIBackgroundTaskIdentifier.invalid
 
     init(
         accountStore: AccountStoreProtocol = KeychainAccountStore(
@@ -192,7 +197,36 @@ final class AppContainer {
             accessGroup: VikuWidgetConfig.keychainAccessGroup,
         ),
         clientFactory: InstanceClientFactoryProtocol = VikunjaInstanceClientFactory(),
+        localStoreDirectory: URL? = nil,
+        defaults: UserDefaults = .standard,
+        reachabilityMonitor: ReachabilityMonitoring = NWPathReachabilityMonitor(),
+        isUITesting: Bool = false,
+        appIconBadgePreference: AppIconBadgePreference = AppIconBadgePreference(),
     ) {
+        self.isUITesting = isUITesting
+        self.defaults = defaults
+        self.reachabilityMonitor = reachabilityMonitor
+        if let localStoreDirectory {
+            do {
+                self.localStore = try LocalStore(directory: localStoreDirectory, executionLifecycle: executionLifecycle)
+            } catch {
+                fatalError("Failed to open isolated local store: \(error)")
+            }
+        } else {
+            self.localStore = Self.makeLocalStore(executionLifecycle: executionLifecycle)
+        }
+        self.themeCenter = ThemeCenter(defaults: defaults)
+        self.defaultProjectStore = DefaultProjectStore(defaults: defaults)
+        self.accountTimezoneStore = AccountTimezoneStore(defaults: defaults)
+        self.accountDisplayNameStore = AccountDisplayNameStore(defaults: defaults)
+        self.currentUserStore = CurrentUserStore(defaults: defaults)
+        self.projectTaskSummaryStore = ProjectTaskSummaryStore(defaults: defaults)
+        self.homeSelectionStore = HomeSelectionStore(defaults: defaults)
+        self.appIconBadgeCenter = AppIconBadgeCenter(defaults: defaults, sharedPreference: appIconBadgePreference)
+        self.serverVersionStore = ServerVersionStore(defaults: defaults)
+        self.taskSortStore = TaskSortCenter(defaults: defaults)
+        self.whatsNewSeenVersionStore = WhatsNewSeenVersionStore(defaults: defaults)
+        self.notificationSettingsStore = NotificationSettingsCenter(defaults: defaults)
         self.accountStore = accountStore
         self.clientFactory = clientFactory
         let sessionRefresher = PasswordSessionRefresher(
@@ -212,6 +246,16 @@ final class AppContainer {
                     String(localized: "Couldn't create the task because the column is full."), style: .error,
                 )
             },
+            onAccountDataChanged: { [localStore, accountStore, appIconBadgeCenter] in
+                WidgetCenter.shared.reloadAllTimelines()
+                let state = await TodaySnapshotLoader(
+                    accountStore: accountStore,
+                    localSnapshotProvider: LocalStoreWidgetSnapshotProvider(localStore: localStore),
+                ).loadLocalState()
+                if let state {
+                    await appIconBadgeCenter.updateBadge(from: state)
+                }
+            },
         )
         self.whatsNewPresentationResolver = WhatsNewPresentationResolver(
             contentProvider: BundledWhatsNewContentProvider(),
@@ -223,14 +267,16 @@ final class AppContainer {
     /// container (so the widget extensions read the same data as their
     /// fallback) and falling back to this app's own Application Support
     /// directory when that container isn't available.
-    private static func makeLocalStore() -> LocalStore {
-        if let store = try? LocalStore(appGroupIdentifier: VikuWidgetConfig.appGroupIdentifier) {
+    private static func makeLocalStore(executionLifecycle: DatabaseExecutionLifecycle) -> LocalStore {
+        if let store = try? LocalStore(
+            appGroupIdentifier: VikuWidgetConfig.appGroupIdentifier, executionLifecycle: executionLifecycle,
+        ) {
             return store
         }
         let fallbackDirectory = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("VikunjaPersistence", isDirectory: true)
-        guard let store = try? LocalStore(directory: fallbackDirectory) else {
+        guard let store = try? LocalStore(directory: fallbackDirectory, executionLifecycle: executionLifecycle) else {
             fatalError("LocalStore: failed to open the local database in the App Group container or the fallback")
         }
         return store
@@ -254,6 +300,7 @@ final class AppContainer {
     /// that's what keeps a fresh install from ever seeing content that
     /// predates its own first launch.
     func whatsNewContentToPresent(hasCompletedOnboarding: Bool) -> WhatsNewContent? {
+        guard !isUITesting else { return nil }
         #if DEBUG
         let bypassMinimumVersion = true
         #else
@@ -268,70 +315,34 @@ final class AppContainer {
         )
     }
 
-    /// Fetches the Today and Calendar data with the app's own (always-working)
-    /// account store, then reloads every widget. The widgets read the same
-    /// shared offline database as their fallback, so this only keeps the icon
-    /// badge and timeline reload prompt when the app backgrounds. Call on
-    /// launch and whenever the app backgrounds.
+    /// Reads the shared local state for the badge and requests widget reloads.
+    /// Synchronization owns remote downloads; this path never fetches separately.
     func refreshWidgetSnapshots() async {
-        let sessionRefresher = sessionRefresher
-        let resolver: @Sendable (InstanceAccount) async throws -> String? = {
-            try await sessionRefresher.validToken(for: $0)
-        }
+        guard !isUITesting else { return }
         let localSnapshotProvider = LocalStoreWidgetSnapshotProvider(localStore: localStore)
         let todayLoader = TodaySnapshotLoader(
             accountStore: accountStore,
-            clientFactory: clientFactory,
             localSnapshotProvider: localSnapshotProvider,
-            tokenResolver: resolver,
         )
-        let calendarLoader = CalendarSnapshotLoader(
-            accountStore: accountStore,
-            clientFactory: clientFactory,
-            localSnapshotProvider: localSnapshotProvider,
-            tokenResolver: resolver,
-        )
-        // Apply the last synced count right away: the local database read has
-        // no network, so the icon reflects *something* current even if the
-        // live fetch below never gets to finish (e.g. the app gets suspended
-        // mid-fetch right after entering the background).
-        if let localState = await todayLoader.loadLocalState() {
-            await appIconBadgeCenter.updateBadge(from: localState)
+        if let state = await todayLoader.loadLocalState() {
+            await appIconBadgeCenter.updateBadge(from: state)
         }
-        let todayState = await todayLoader.loadState()
-        _ = await calendarLoader.loadState()
         WidgetCenter.shared.reloadAllTimelines()
-        // Reuses the fetch above instead of hitting the network again just
-        // for the badge. Overwrites the optimistic value set above once
-        // fresh data has actually landed.
-        await appIconBadgeCenter.updateBadge(from: todayState)
     }
 
-    /// Same refresh as `refreshWidgetSnapshots()`, but requests extra run
-    /// time from the OS first. Call this instead of a plain
-    /// `Task { await refreshWidgetSnapshots() }` from a `scenePhase ==
-    /// .background` transition: without it, iOS can suspend the app before
-    /// the network fetch inside `refreshWidgetSnapshots()` finishes, so the
-    /// live badge/widget update silently never runs.
+    /// Refresh widgets from the committed cache while the writer drains.
     func refreshWidgetSnapshotsBeforeSuspension() {
-        endWidgetRefreshBackgroundTask()
-        widgetRefreshBackgroundTaskID = UIApplication.shared.beginBackgroundTask(
-            withName: "RefreshWidgetSnapshots",
-        ) { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.endWidgetRefreshBackgroundTask()
-            }
-        }
-        Task {
+        executionController.enterBackground { [self] in
             await refreshWidgetSnapshots()
-            endWidgetRefreshBackgroundTask()
         }
     }
 
-    private func endWidgetRefreshBackgroundTask() {
-        guard widgetRefreshBackgroundTaskID != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(widgetRefreshBackgroundTaskID)
-        widgetRefreshBackgroundTaskID = .invalid
+    private func finishBackgroundDatabaseWork() async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.refreshWidgetSnapshots() }
+            group.addTask { await self.syncCoordinator.waitForCurrentWork() }
+            await group.waitForAll()
+        }
     }
 
     /// Refreshes the cached Vikunja default project for `account` from
@@ -341,13 +352,19 @@ final class AppContainer {
     /// network every time its sheet opens. A failed fetch leaves the previous
     /// cached value untouched.
     func refreshDefaultProject(account: InstanceAccount) async {
-        let userRepository = clientFactory.makeUserRepository(
-            baseURL: account.baseURL,
-            tokenProvider: tokenProvider(for: account),
-        )
-        guard let user = try? await userRepository.fetchCurrentUser() else { return }
+        guard let user = try? await currentUser(account: account) else { return }
         currentUserStore.setUser(user, for: account.id)
         defaultProjectStore.setProjectID(user.defaultProjectID, forAccountID: account.id)
+        accountTimezoneStore.setCachedTimezone(user.timezone, forAccountID: account.id)
+    }
+
+    /// Networking renews first and pins the user read to the same credential it binds.
+    private func currentUser(account: InstanceAccount) async throws -> User {
+        let factory = clientFactory
+        return try await sessionRefresher.currentUser(for: account) { bearer in
+            let repository = factory.makeUserRepository(baseURL: account.baseURL, tokenProvider: { bearer })
+            return try await repository.fetchCurrentUser()
+        }
     }
 
     /// Reconciles every saved account's webhooks with its own stored
@@ -356,7 +373,7 @@ final class AppContainer {
     /// account's failure never blocks another's. Call once on launch, not
     /// on every foreground (see `syncNotificationWebhooks`).
     func syncNotificationWebhooksForAllAccounts() async {
-        guard let accounts = try? await accountStore.fetchAccounts() else { return }
+        guard !isUITesting, let accounts = try? await accountStore.fetchAccounts() else { return }
         for account in accounts {
             await syncNotificationWebhooks(account: account)
         }
@@ -376,23 +393,17 @@ final class AppContainer {
         guard notificationSettingsStore.settings(for: account.id).isEnabled else { return }
 
         let tokenProvider = tokenProvider(for: account)
-        let userRepository = clientFactory.makeUserRepository(baseURL: account.baseURL, tokenProvider: tokenProvider)
-        guard let user = try? await userRepository.fetchCurrentUser() else { return }
+        guard let user = try? await currentUser(account: account) else { return }
         currentUserStore.setUser(user, for: account.id)
         guard let registration = try? await pushNotificationRegistering.enable(
             vikunjaUserID: user.id,
             accountID: account.id,
         ) else { return }
 
-        // Re-applies the device's current group-overdue preference on every
-        // launch, not just the first time this account enables push: this is
-        // what makes a newly connected account inherit the setting instead
-        // of defaulting to one-push-per-task until the user happens to
-        // retoggle it, and self-heals a PATCH that silently failed earlier
-        // (see `NotificationsViewModel.setGroupOverdueNotificationsEnabled`,
-        // which fails the same way, silently).
+        // Reapply this connection's saved choice on launch, including retrying
+        // a preference PATCH that failed on an earlier attempt.
         try? await pushNotificationRegistering.updatePreferences(
-            groupOverdueNotifications: groupOverdueNotificationsStore.isEnabled,
+            groupOverdueNotifications: notificationSettingsStore.settings(for: account.id).groupOverdueNotifications,
             accountID: account.id,
         )
 
@@ -431,10 +442,12 @@ final class AppContainer {
     }
 
     func makeTodayViewModel(account: InstanceAccount) -> TodayViewModel {
-        TodayViewModel(
+        let repository = offlineTaskRepository(for: account)
+        return TodayViewModel(
             syncTrigger: accountSync(for: account),
             localData: accountSync(for: account),
-            taskRepository: offlineTaskRepository(for: account),
+            taskRepository: repository,
+            bulkUpdateRepository: repository,
             projectRepository: offlineProjectRepository(for: account),
             labelRepository: offlineLabelRepository(for: account),
             relationRepository: offlineTaskRelationRepository(for: account),
@@ -505,6 +518,7 @@ final class AppContainer {
             project: node.project,
             subprojects: node.children,
             repository: repository,
+            bulkUpdateRepository: repository,
             projectRepository: projectRepository,
             labelRepository: labelRepository,
             relationRepository: relationRepository,
@@ -514,6 +528,7 @@ final class AppContainer {
                 localStore: localStore, accountID: account.id, syncRequester: accountSync(for: account),
                 reachability: reachabilityMonitor,
             ),
+            viewPreferences: ProjectViewPreferenceStore(defaults: defaults, accountID: account.id),
             toastPresenter: toastCenter,
             hapticPresenter: hapticCenter,
             taskSortStore: taskSortStore,
@@ -542,9 +557,13 @@ final class AppContainer {
                 transport: clientFactory.makeBucketRepository(
                     baseURL: account.baseURL, tokenProvider: tokenProvider(for: account),
                 ),
+                taskRepository: clientFactory.makeTaskRepository(
+                    baseURL: account.baseURL, tokenProvider: tokenProvider(for: account),
+                ),
             )
             return KanbanBoardViewModel(
-                project: project, repository: repository, syncTrigger: repository, localData: sync,
+                project: project, repository: repository, orderingRepository: repository,
+                syncTrigger: repository, localData: sync,
                 toastPresenter: toastCenter, hapticPresenter: hapticCenter,
             )
         }
@@ -554,6 +573,7 @@ final class AppContainer {
         return KanbanBoardViewModel(
             project: project,
             repository: repository,
+            orderingRepository: repository,
             syncTrigger: sync,
             localData: sync,
             toastPresenter: toastCenter,
@@ -567,9 +587,10 @@ final class AppContainer {
         let labelRepository = offlineLabelRepository(for: account)
         let relationRepository = offlineTaskRelationRepository(for: account)
         let commentRepository = offlineTaskCommentRepository(for: account)
-        let attachmentRepository = clientFactory.makeTaskAttachmentRepository(
-            baseURL: account.baseURL,
-            tokenProvider: tokenProvider,
+        let attachmentRepository = CachedTaskAttachmentRepository(
+            localStore: localStore, accountID: account.id,
+            remote: clientFactory.makeTaskAttachmentRepository(baseURL: account.baseURL, tokenProvider: tokenProvider),
+            reachability: reachabilityMonitor,
         )
         let projectRepository = offlineProjectRepository(for: account)
         return TaskDetailViewModel(
@@ -585,10 +606,35 @@ final class AppContainer {
             projectRepository: projectRepository,
             toastPresenter: toastCenter,
             hapticPresenter: hapticCenter,
-            quickAddContext: quickAddContext,
             notificationSettingsStore: notificationSettingsStore,
             accountID: account.id,
+            inlineImageLoader: inlineImageLoader(for: account, attachmentRepository: attachmentRepository),
+            syntaxStore: quickAddSyntaxStore(account: account),
+            taskChangeBroadcaster: taskChangeCenter,
         )
+    }
+
+    /// One loader per account and instance URL, so its in-memory image cache
+    /// outlives a single task screen: reopening a task, or showing the same
+    /// picture in a comment, doesn't download it again. Keyed by URL too, so
+    /// editing the connection never serves images from the old instance.
+    private func inlineImageLoader(
+        for account: InstanceAccount,
+        attachmentRepository: TaskAttachmentRepositoryProtocol,
+    ) -> InlineImageLoader {
+        let key = "\(account.id.uuidString)|\(account.baseURL.absoluteString)"
+        if let existing = inlineImageLoaders[key] {
+            return existing
+        }
+        let fetcher = PublicImageFetcher()
+        let loader = InlineImageLoader(
+            instanceURL: account.baseURL,
+            attachmentRepository: attachmentRepository,
+        ) { url in
+            try await fetcher.fetch(url)
+        }
+        inlineImageLoaders[key] = loader
+        return loader
     }
 
     /// Resolves a tapped push notification's `task_id` into the task and its
@@ -693,10 +739,48 @@ final class AppContainer {
             projectRepository: offlineProjectRepository(for: account),
             toastPresenter: toastCenter,
             taskChangeBroadcaster: taskChangeCenter,
-            syntaxStore: quickAddSyntaxStore,
+            syntaxStore: quickAddSyntaxStore(account: account),
             labelRepository: offlineLabelRepository(for: account),
             defaultProjectCache: AccountDefaultProjectCache(store: defaultProjectStore, accountID: account.id),
+            datePreviewStore: BuildConfig.isDevBuild ? devToolsCenter : nil,
+            dateParsingContext: .init(
+                referenceDate: Date(),
+                // Match the app's date pickers and task presentation; freeze the device zone for this sheet.
+                timeZone: .current,
+                languages: [.spanish, .english],
+            ),
         )
+    }
+
+    struct SiriTaskCreation {
+        let taskTitle: String
+        let projectTitle: String
+        let isAwaitingConnectivity: Bool
+    }
+
+    func createTaskFromSiri(title: String, account: InstanceAccount) async throws -> SiriTaskCreation {
+        try await executionController.withAppIntentExecution {
+            let creator = DefaultProjectTaskCreator(
+                projectRepository: offlineProjectRepository(for: account),
+                taskRepository: offlineTaskRepository(for: account),
+            )
+            let (task, project) = try await creator.create(
+                title: title, defaultProjectID: defaultProjectStore.projectID(forAccountID: account.id),
+            )
+            taskChangeCenter.taskCreated(projectID: project.id)
+            await syncCoordinator.start()
+            // Carry the queued sync and widget refresh beyond the intent's response.
+            if UIApplication.shared.applicationState == .background {
+                executionController.startBackgroundOperation { [self] in
+                    await finishBackgroundDatabaseWork()
+                }
+            }
+            let isKnownOffline = await reachabilityMonitor.isKnownOffline
+            return SiriTaskCreation(
+                taskTitle: task.title, projectTitle: project.title,
+                isAwaitingConnectivity: task.id.remoteValue == nil && isKnownOffline,
+            )
+        }
     }
 
     func makeManageLabelsViewModel(account: InstanceAccount) -> ManageLabelsViewModel {
@@ -710,6 +794,7 @@ final class AppContainer {
                 localStore: localStore, accountID: account.id, syncRequester: accountSync(for: account),
             ),
             accountReloader: accountSync(for: account),
+            syncTrigger: accountSync(for: account),
         )
     }
 
@@ -725,7 +810,6 @@ final class AppContainer {
             userRepository: clientFactory.makeUserRepository(baseURL: account.baseURL, tokenProvider: tokenProvider),
             pushNotificationRegistering: pushNotificationRegistering,
             notificationSettingsStore: notificationSettingsStore,
-            groupOverdueNotificationsStore: groupOverdueNotificationsStore,
             toastPresenter: toastCenter,
         )
     }
@@ -734,22 +818,11 @@ final class AppContainer {
         AppIconBadgeViewModel(store: appIconBadgeCenter, permissionRequester: appIconBadgePermissionRequester)
     }
 
-    /// The device-wide "Group Overdue Notifications" toggle on the Settings
-    /// landing screen's "General" section — see
-    /// `GroupOverdueNotificationsViewModel`'s doc comment for why this is a
-    /// separate view model from `makeNotificationsViewModel`'s, not one more
-    /// property on it.
-    func makeGroupOverdueNotificationsViewModel() -> GroupOverdueNotificationsViewModel {
-        GroupOverdueNotificationsViewModel(
-            store: groupOverdueNotificationsStore,
-            accountStore: accountStore,
-            notificationSettingsStore: notificationSettingsStore,
-            pushNotificationRegistering: pushNotificationRegistering,
-        )
-    }
-
     func makeDefaultProjectSettingsViewModel(account: InstanceAccount) -> DefaultProjectSettingsViewModel {
         let tokenProvider = tokenProvider(for: account)
+        let avatarRepository = account.authMethod == .apiToken ? nil : clientFactory.makeUserAvatarRepository(
+            baseURL: account.baseURL, tokenProvider: tokenProvider,
+        )
         return DefaultProjectSettingsViewModel(
             userRepository: clientFactory.makeUserRepository(baseURL: account.baseURL, tokenProvider: tokenProvider),
             projectRepository: offlineProjectRepository(for: account),
@@ -757,6 +830,8 @@ final class AppContainer {
             timezoneCache: AccountTimezoneCache(store: accountTimezoneStore, accountID: account.id),
             displayNameCache: AccountDisplayNameCache(store: accountDisplayNameStore, accountID: account.id),
             toastPresenter: toastCenter,
+            avatarRepository: avatarRepository,
+            avatarCache: avatarRepository.map { _ in AccountAvatarCache(accountID: account.id) },
         )
     }
 
@@ -791,6 +866,11 @@ final class AppContainer {
             oidcAuthenticator: oidcAuthCoordinator,
             oidcRedirectURI: oidcRedirectURI,
             onActiveAccountChanged: onActiveAccountChanged,
+            onCredentialsStored: { [weak self] account in
+                guard let self else { return }
+                await syncCoordinator.credentialsDidChange(accountID: account.id)
+                credentialRevisions[account.id] = UUID()
+            },
         )
     }
 
@@ -843,11 +923,14 @@ final class AppContainer {
     }
 
     func makeSearchViewModel(account: InstanceAccount) -> SearchViewModel {
-        SearchViewModel(
-            taskRepository: offlineTaskRepository(for: account),
+        let repository = offlineTaskRepository(for: account)
+        return SearchViewModel(
+            taskRepository: repository,
+            searchRepository: repository,
             projectRepository: offlineProjectRepository(for: account),
             toastPresenter: toastCenter,
             hapticPresenter: hapticCenter,
+            syntaxStore: quickAddSyntaxStore(account: account),
         )
     }
 
@@ -907,6 +990,7 @@ final class AppContainer {
             localStore: localStore,
             accountID: account.id,
             syncRequester: accountSync(for: account),
+            reachability: reachabilityMonitor,
         )
     }
 
@@ -914,7 +998,9 @@ final class AppContainer {
         OfflineLabelRepository(localStore: localStore, accountID: account.id, syncRequester: accountSync(for: account))
     }
 
-    private func offlineTaskRepository(for account: InstanceAccount) -> TaskRepositoryProtocol {
+    private func offlineTaskRepository(
+        for account: InstanceAccount,
+    ) -> any TaskRepositoryProtocol & TaskBulkUpdateRepositoryProtocol & TaskSearchRepositoryProtocol {
         OfflineTaskRepository(localStore: localStore, accountID: account.id, syncRequester: accountSync(for: account))
     }
 

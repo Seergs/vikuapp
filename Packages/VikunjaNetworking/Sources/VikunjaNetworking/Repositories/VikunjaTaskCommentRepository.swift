@@ -11,7 +11,9 @@ public final class VikunjaTaskCommentRepository: TaskCommentRepositoryProtocol {
         guard let resolvedTaskID = taskID.remoteValue else {
             preconditionFailure("VikunjaTaskCommentRepository.fetchComments: the task must be synced first")
         }
-        let dtos: [CommentDTO] = try await client.send(VikunjaEndpoints.comments(taskID: resolvedTaskID))
+        let dtos: [CommentDTO] = try await client.sendAllPagesV1 {
+            VikunjaEndpoints.comments(taskID: resolvedTaskID, page: $0)
+        }
         return dtos.map(CommentMapper.toDomain)
     }
 

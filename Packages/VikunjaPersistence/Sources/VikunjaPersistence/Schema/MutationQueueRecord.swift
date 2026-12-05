@@ -5,6 +5,7 @@ import GRDB
 /// entity as later slices add their own offline support (Label, VikunjaTask,
 /// ...) - the `mutationQueueItem` table itself needs no schema change.
 enum MutationEntityType: String, Codable, Sendable {
+    case quickAddSettings
     case project
     case filter
     case label
@@ -24,6 +25,11 @@ enum MutationEntityType: String, Codable, Sendable {
 /// item.
 enum MutationOperation: String, Codable, Sendable {
     case moveBucket
+    case setTaskPosition
+    /// One task in a bulk completion request, grouped by TaskCompletionPayload.batchID.
+    case setCompletion
+    /// One task in a bulk due-date request, grouped by TaskDueDatePayload.batchID.
+    case setDueDate
     case create
     case update
     case delete

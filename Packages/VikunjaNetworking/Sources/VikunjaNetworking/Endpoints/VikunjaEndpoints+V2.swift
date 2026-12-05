@@ -13,8 +13,11 @@ extension VikunjaEndpoints {
         Endpoint(path: "/api/v2/info")
     }
 
-    static func projectsV2() -> Endpoint {
-        Endpoint(path: "/api/v2/projects")
+    static func projectsV2(page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v2/projects",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func projectV2(id: Int) -> Endpoint {
@@ -33,8 +36,11 @@ extension VikunjaEndpoints {
         Endpoint(path: "/api/v2/projects/\(id)", method: .delete)
     }
 
-    static func commentsV2(taskID: Int) -> Endpoint {
-        Endpoint(path: "/api/v2/tasks/\(taskID)/comments")
+    static func commentsV2(taskID: Int, page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v2/tasks/\(taskID)/comments",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func commentV2(taskID: Int, commentID: Int) -> Endpoint {
@@ -61,8 +67,11 @@ extension VikunjaEndpoints {
         Endpoint(path: "/api/v2/tasks/\(taskID)/comments/\(commentID)", method: .delete)
     }
 
-    static func labelsV2() -> Endpoint {
-        Endpoint(path: "/api/v2/labels")
+    static func labelsV2(page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v2/labels",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func createLabelV2(dto: LabelDTO) throws -> Endpoint {
@@ -137,12 +146,23 @@ extension VikunjaEndpoints {
         Endpoint(path: "/api/v2/tasks/\(id)", method: .delete)
     }
 
-    static func searchTasksV2(query: String) -> Endpoint {
-        Endpoint(path: "/api/v2/tasks", queryItems: [URLQueryItem(name: "q", value: query)])
+    static func updateTasksInBulkV2(dto: TaskBulkUpdateRequestDTO) throws -> Endpoint {
+        try .encoding(path: "/api/v2/tasks/bulk", method: .put, body: dto)
     }
 
-    static func taskAttachmentsV2(taskID: Int) -> Endpoint {
-        Endpoint(path: "/api/v2/tasks/\(taskID)/attachments")
+    static func searchTasksV2(query: String, page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v2/tasks",
+            queryItems: [URLQueryItem(name: "q", value: query)]
+                + (page.map { [URLQueryItem(name: "page", value: String($0))] } ?? []),
+        )
+    }
+
+    static func taskAttachmentsV2(taskID: Int, page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v2/tasks/\(taskID)/attachments",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func uploadTaskAttachmentV2(taskID: Int, form: MultipartFormData) -> Endpoint {
@@ -213,8 +233,11 @@ extension VikunjaEndpoints {
     /// under the `/api/v2` prefix, with list responses wrapped in
     /// `PaginatedWebhook` and create/update swapping methods the same way
     /// every other v2 resource does (POST to create, PUT to update).
-    static func webhooksV2(projectID: Int) -> Endpoint {
-        Endpoint(path: "/api/v2/projects/\(projectID)/webhooks")
+    static func webhooksV2(projectID: Int, page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v2/projects/\(projectID)/webhooks",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func createWebhookV2(projectID: Int, dto: WebhookDTO) throws -> Endpoint {
@@ -233,8 +256,11 @@ extension VikunjaEndpoints {
         Endpoint(path: "/api/v2/webhooks/events")
     }
 
-    static func userWebhooksV2() -> Endpoint {
-        Endpoint(path: "/api/v2/user/settings/webhooks")
+    static func userWebhooksV2(page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v2/user/settings/webhooks",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func createUserWebhookV2(dto: WebhookDTO) throws -> Endpoint {

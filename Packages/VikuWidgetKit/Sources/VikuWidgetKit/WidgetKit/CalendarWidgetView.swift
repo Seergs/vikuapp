@@ -16,6 +16,7 @@ struct CalendarWidgetView: View {
         content
             .padding(contentInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .widgetDevBadge()
             .containerBackground(VikuColor.Surface.page, for: .widget)
             .widgetURL(URL(string: "\(VikuWidgetConfig.urlScheme)://calendar"))
     }
@@ -72,7 +73,12 @@ private struct CalendarWidgetBody: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(Color.primary)
             Spacer(minLength: 0)
-            if content.isStale {
+            if content.hasPendingChanges {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(VikuFont.caption2)
+                    .foregroundStyle(VikuColor.textTertiary)
+                    .accessibilityLabel(Text("Changes pending sync", bundle: .module))
+            } else if content.isStale {
                 Image(systemName: "clock.arrow.circlepath")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(VikuColor.textTertiary)
@@ -112,7 +118,7 @@ private struct CalendarWidgetBody: View {
         } else {
             VStack(spacing: VikuSpacing.xs) {
                 ForEach(content.todayTasks) { task in
-                    CalendarWidgetTaskRow(task: task)
+                    CalendarWidgetTaskRow(task: task, accountID: content.accountID)
                 }
             }
             let hidden = content.todayTaskCount - content.todayTasks.count
@@ -189,6 +195,7 @@ private struct DayCell: View {
 
 private struct CalendarWidgetTaskRow: View {
     let task: CalendarWidgetTask
+    let accountID: String
 
     private var projectColor: Color {
         Color(vikuHex: task.projectColorHex) ?? VikuColor.brandPrimary
@@ -221,26 +228,11 @@ private struct CalendarWidgetTaskRow: View {
         }
     }
 
-    @ViewBuilder
     private var toggle: some View {
-        let circle = Circle()
-            .strokeBorder(task.isDone ? Color.clear : projectColor, lineWidth: 1.5)
-            .background(Circle().fill(task.isDone ? projectColor : Color.clear))
-            .frame(width: 14, height: 14)
-            .overlay {
-                if task.isDone {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-            }
-
-        #if os(iOS)
-        Button(intent: ToggleTaskDoneIntent(taskID: task.id)) { circle }
-            .buttonStyle(.plain)
-        #else
-        circle
-        #endif
+        WidgetTaskToggle(
+            taskID: task.id, accountID: accountID, sourceKind: VikuWidgetConfig.calendarWidgetKind, title: task.title,
+            isDone: task.isDone, color: projectColor,
+        )
     }
 }
 

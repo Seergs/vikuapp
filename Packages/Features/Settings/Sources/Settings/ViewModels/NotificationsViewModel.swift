@@ -3,13 +3,10 @@ import Observation
 import VikunjaCore
 import VikuUI
 
-/// Drives the "Notifications" screen: the opt-in toggle (behind the consent
-/// modal — see `NotificationsConsentSheet`), the user-level event
-/// checkboxes, and each project's own event checkboxes — there's no
-/// separate per-project on/off switch, selecting at least one event is what
-/// turns a project's webhook on. Every change re-syncs Vikunja's webhooks to
-/// match (`WebhookSyncing`) and persists the result, so the server and
-/// `notificationSettingsStore` never drift from what's shown here.
+/// Drives push-notification opt-in, personal events, and project presets and
+/// customization. A project's nonempty event selection enables its webhook.
+/// Event changes reconcile the server through `WebhookSyncing` before persisting
+/// the saved selection. Overdue grouping saves locally and updates only the relay.
 @MainActor
 @Observable
 public final class NotificationsViewModel {
@@ -21,26 +18,27 @@ public final class NotificationsViewModel {
     /// letting the toggle take effect.
     public private(set) var isPermissionDenied = false
 
-    /// Which single row a change is currently in flight for — the OS
-    /// permission prompt and relay round trip on first enable (which can
-    /// take a few seconds on a real device), or the webhook sync that
-    /// follows any other change. Scoped per-row rather than one shared
-    /// flag: disabling (and `isSyncing`-driven styling) only ever applies
-    /// to the row actually being changed, so flipping one toggle doesn't
-    /// dim every other toggle on the screen at the same time.
+    /// Identifies the operation in flight, including registration and webhook
+    /// synchronization. Screens use it to present progress and prevent
+    /// conflicting edits until that operation finishes.
     public enum PendingChange: Equatable, Sendable {
         case enabling
         case disabling
         case userLevel
+        case grouping
         case project(Int)
     }
 
     public private(set) var pendingChange: PendingChange?
+    public private(set) var pendingEvent: WebhookEvent?
+    public private(set) var isVerifyingRegistration = false
+    private var otherWebhookLoadStates: [Int: ScreenLoadState<[Webhook]>] = [:]
+    private var cachedOtherWebhooks: [Int: [Webhook]] = [:]
 
     /// The time of day (`HH:mm`, 24-hour) Vikunja checks this user's
     /// overdue tasks at — the "Overdue Tasks" row's own settings control.
     /// Drives both the server's daily overdue-tasks email and the
-    /// `task.overdue` webhook this app subscribes to via `userLevelEvents`.
+    /// `tasks.overdue` webhook this app subscribes to via `userLevelEvents`.
     /// Defaults to Vikunja's own default until `load()` fetches the real
     /// value, so the picker never flashes an empty state.
     public private(set) var overdueTasksRemindersTime = "09:00"
@@ -63,12 +61,11 @@ public final class NotificationsViewModel {
         loadState == .loading
     }
 
-    /// This device's current relay registration, obtained the first time
-    /// `enable(vikunjaUserID:)` succeeds — `nil` until then, or after
-    /// `disable()`. Re-fetched (cheaply: see `RelayPushRegistrationService`)
-    /// on every `load()` while `settings.isEnabled`, so a permission revoked
-    /// from the system Settings app since the last launch is caught here.
+    /// Saved configuration is displayable before any remote work finishes.
+    /// Verification is tracked separately from the persisted configuration.
+    private var savedRegistration: PushRegistration?
     private var currentRegistration: PushRegistration?
+    public private(set) var isRegistrationVerified = false
     private var currentUserID: Int?
     /// The in-flight `load()` call, if any. `NotificationsView`'s `onAppear`
     /// can refire `load()` on this same cached view model (e.g. navigating
@@ -94,12 +91,6 @@ public final class NotificationsViewModel {
     private let userRepository: UserRepositoryProtocol
     private let pushNotificationRegistering: PushNotificationRegistering
     private let notificationSettingsStore: NotificationSettingsStore
-    /// Read-only here: only used to inherit the device-wide preference onto
-    /// this account the moment it enables push (`confirmEnable()`). Changing
-    /// the preference itself, and fanning that change out to every other
-    /// enabled account, is `GroupOverdueNotificationsViewModel`'s job, not
-    /// this (per-account) view model's — see that type's doc comment.
-    private let groupOverdueNotificationsStore: GroupOverdueNotificationsStoring
     private let toastPresenter: ToastPresenting
     private let syncCoordinator: WebhookSyncCoordinator
 
@@ -110,7 +101,6 @@ public final class NotificationsViewModel {
         userRepository: UserRepositoryProtocol,
         pushNotificationRegistering: PushNotificationRegistering,
         notificationSettingsStore: NotificationSettingsStore,
-        groupOverdueNotificationsStore: GroupOverdueNotificationsStoring,
         toastPresenter: ToastPresenting,
         syncPlanner: WebhookSyncing = WebhookSyncPlanner(),
     ) {
@@ -120,17 +110,16 @@ public final class NotificationsViewModel {
         self.userRepository = userRepository
         self.pushNotificationRegistering = pushNotificationRegistering
         self.notificationSettingsStore = notificationSettingsStore
-        self.groupOverdueNotificationsStore = groupOverdueNotificationsStore
         self.toastPresenter = toastPresenter
         self.syncCoordinator = WebhookSyncCoordinator(webhookRepository: webhookRepository, syncPlanner: syncPlanner)
         self.settings = notificationSettingsStore.settings(for: accountID)
     }
 
-    /// This device's relay URL, once registered — what a screen shows as
-    /// "this is where your instance's webhooks point." `nil` until
-    /// `confirmEnable()`/`load()` has successfully registered.
+    /// Configured destination, including a saved registration while remote
+    /// verification is pending or unavailable. Revoked permission hides it.
     public var relayTargetURL: URL? {
-        currentRegistration?.targetURL
+        guard !isPermissionDenied else { return nil }
+        return (currentRegistration ?? savedRegistration)?.targetURL
     }
 
     public func load() async {
@@ -148,10 +137,16 @@ public final class NotificationsViewModel {
         if loadState != .loaded {
             loadState = .loading
         }
+        if settings.isEnabled, savedRegistration == nil, currentRegistration == nil {
+            // A local read must not hold the visible status behind project/user
+            // downloads or the APNs/relay handshake. Read failures are best effort;
+            // the normal refresh can still restore a registration.
+            savedRegistration = try? await pushNotificationRegistering.savedRegistration(accountID: accountID)
+        }
         do {
             async let fetchedProjects = projectRepository.fetchProjects()
             async let currentUser = userRepository.fetchCurrentUser()
-            projects = try await fetchedProjects
+            projects = try await fetchedProjects.realProjectsOnly()
             let user = try await currentUser
             currentUserID = user.id
             overdueTasksRemindersTime = user.overdueTasksRemindersTime ?? overdueTasksRemindersTime
@@ -163,9 +158,9 @@ public final class NotificationsViewModel {
             loadState = .failure(error.localizedDescription)
         }
 
-        if settings.isEnabled, isRegistrationRefreshDue {
-            pendingChange = .enabling
-            defer { pendingChange = nil }
+        if settings.isEnabled, pendingChange == nil, isRegistrationRefreshDue {
+            isVerifyingRegistration = true
+            defer { isVerifyingRegistration = false }
             await refreshRegistration()
         }
     }
@@ -182,19 +177,15 @@ public final class NotificationsViewModel {
     /// real device, and the view should show that something's happening
     /// rather than look stuck.
     public func confirmEnable() async {
+        guard pendingChange == nil, !isVerifyingRegistration else { return }
         pendingChange = .enabling
         defer { pendingChange = nil }
 
         guard await refreshRegistration() else { return }
-        // So this account inherits the device's current group-overdue
-        // preference right away, instead of defaulting to one push per task
-        // until the next time the device-wide toggle happens to change (see
-        // `GroupOverdueNotificationsViewModel.setEnabled(_:)`). Best-effort,
-        // like every other relay call here: a failure leaves this account
-        // ungrouped until the next launch's sync retries it
-        // (`AppContainer.syncNotificationWebhooks`).
+        // Registration may be new: apply this connection's saved relay preference.
+        // Best effort; launch synchronization retries a failed preference update.
         try? await pushNotificationRegistering.updatePreferences(
-            groupOverdueNotifications: groupOverdueNotificationsStore.isEnabled,
+            groupOverdueNotifications: settings.groupOverdueNotifications,
             accountID: accountID,
         )
         var updated = settings
@@ -208,6 +199,7 @@ public final class NotificationsViewModel {
     /// recreating whatever was on before, which would look like it came
     /// back from nowhere.
     public func disable() async {
+        guard pendingChange == nil, !isVerifyingRegistration else { return }
         pendingChange = .disabling
         defer { pendingChange = nil }
 
@@ -218,11 +210,35 @@ public final class NotificationsViewModel {
         await apply(updated)
         try? await pushNotificationRegistering.disable(accountID: accountID)
         currentRegistration = nil
+        savedRegistration = nil
+        isRegistrationVerified = false
+    }
+
+    /// Save the connection's choice even if the relay is unavailable. This only
+    /// changes delivery formatting, so it does not reconcile Vikunja webhooks.
+    /// Launch synchronization and re-enabling push reapply the saved value.
+    public func setGroupOverdueNotificationsEnabled(_ enabled: Bool) async {
+        guard pendingChange == nil, !isVerifyingRegistration else { return }
+        pendingChange = .grouping
+        defer { pendingChange = nil }
+
+        settings.groupOverdueNotifications = enabled
+        notificationSettingsStore.save(settings, for: accountID)
+        guard settings.isEnabled else { return }
+        try? await pushNotificationRegistering.updatePreferences(
+            groupOverdueNotifications: enabled,
+            accountID: accountID,
+        )
     }
 
     public func setUserLevelEvent(_ event: WebhookEvent, isEnabled: Bool) async {
+        guard pendingChange == nil, !isVerifyingRegistration || relayTargetURL != nil else { return }
         pendingChange = .userLevel
-        defer { pendingChange = nil }
+        pendingEvent = event
+        defer {
+            pendingChange = nil
+            pendingEvent = nil
+        }
 
         var updated = settings
         if isEnabled {
@@ -230,7 +246,7 @@ public final class NotificationsViewModel {
         } else {
             updated.userLevelEvents.remove(event)
         }
-        await apply(updated)
+        await apply(updated, optimistic: true)
     }
 
     /// Commits a new overdue-reminders time to Vikunja. Optimistic, with
@@ -254,12 +270,17 @@ public final class NotificationsViewModel {
     }
 
     public func setProjectEvent(_ event: WebhookEvent, isEnabled: Bool, for project: Project) async {
+        guard pendingChange == nil, !isVerifyingRegistration || relayTargetURL != nil else { return }
         // Not reachable until Projects' own offline-create path exists — a
         // project without a synced id yet can't have webhook settings.
         guard let projectID = project.id.remoteValue else { return }
         pendingChange = .project(projectID)
-        defer { pendingChange = nil }
+        defer {
+            pendingChange = nil
+            pendingEvent = nil
+        }
 
+        pendingEvent = event
         var updated = settings
         var events = updated.events(for: projectID)
         if isEnabled {
@@ -268,21 +289,144 @@ public final class NotificationsViewModel {
             events.remove(event)
         }
         updated.projectEvents[projectID] = events
-        await apply(updated)
+        await apply(updated, optimistic: true)
     }
 
-    /// Replaces a project's whole event selection in one sync round trip —
-    /// backs the event-group presets (Recommended/All/None) on the
-    /// per-project screen, where applying each event individually would mean
-    /// one sync call per toggle instead of one for the whole preset.
-    public func setProjectEvents(_ events: Set<WebhookEvent>, for project: Project) async {
+    func assignmentSelection(for project: Project) -> ProjectAssignmentSelection {
+        guard let projectID = project.id.remoteValue,
+              settings.events(for: projectID).contains(.taskAssigneeCreated) else { return .disabled }
+        return settings.assignmentMode(for: projectID) == .onlyMe ? .onlyMe : .all
+    }
+
+    func selectAssignments(_ selection: ProjectAssignmentSelection, for project: Project) async {
+        guard pendingChange == nil, !isLoading,
+              !isVerifyingRegistration || relayTargetURL != nil,
+              let projectID = project.id.remoteValue, projectID > 0,
+              assignmentSelection(for: project) != selection else { return }
+        pendingChange = .project(projectID)
+        pendingEvent = .taskAssigneeCreated
+        defer {
+            pendingChange = nil
+            pendingEvent = nil
+        }
+        var updated = settings
+        var events = updated.events(for: projectID)
+        if let mode = selection.relayMode {
+            events.insert(.taskAssigneeCreated)
+            updated.projectAssignmentModes[projectID] = mode
+        } else {
+            events.remove(.taskAssigneeCreated)
+        }
+        updated.projectEvents[projectID] = events
+        await apply(updated, optimistic: true)
+    }
+
+    func projectNotificationPreset(for project: Project) -> ProjectNotificationPreset {
+        guard let projectID = project.id.remoteValue else { return .disabled }
+        return ProjectNotificationPreset(
+            events: settings.events(for: projectID), assignmentMode: settings.assignmentMode(for: projectID),
+        )
+    }
+
+    /// Webhooks have no offline mutation queue. Failed saves retain the previous
+    /// selection; the user can retry once the server is reachable again.
+    func selectProjectNotificationPreset(_ preset: ProjectNotificationPreset, for project: Project) async {
+        guard pendingChange == nil, !isLoading, preset != .custom,
+              !isVerifyingRegistration || relayTargetURL != nil else { return }
+        if settings.isEnabled, currentRegistration == nil, savedRegistration == nil {
+            toastPresenter.show(
+                String(
+                    localized: "Notification setup is unavailable. Reopen Notifications and try again.",
+                    bundle: .module,
+                ),
+                style: .error,
+            )
+            return
+        }
+        switch preset {
+        case .disabled:
+            await disableProjectWebhook(project)
+        case .recommended:
+            await setProjectEvents(ProjectNotificationPreset.recommendedEvents, for: project, assignmentMode: .onlyMe)
+        case .custom:
+            break // Opening customization does not change the saved selection.
+        }
+    }
+
+    var hasWebhookSigningSecret: Bool {
+        guard relayTargetURL != nil else { return false }
+        return (currentRegistration ?? savedRegistration).map { !$0.secret.isEmpty } ?? false
+    }
+
+    func otherWebhookLoadState(for project: Project) -> ScreenLoadState<[Webhook]> {
+        guard let projectID = project.id.remoteValue else { return .idle }
+        return otherWebhookLoadStates[projectID] ?? .idle
+    }
+
+    func cachedOtherWebhooks(for project: Project) -> [Webhook] {
+        project.id.remoteValue.flatMap { cachedOtherWebhooks[$0] } ?? []
+    }
+
+    /// Read-only server data is cached for this screen session. A failed refresh
+    /// keeps the last result available beside an explicit error and retry action.
+    func loadOtherWebhooks(for project: Project) async {
+        guard let projectID = project.id.remoteValue,
+              otherWebhookLoadStates[projectID]?.isLoading != true else { return }
+        otherWebhookLoadStates[projectID] = .loading
+        do {
+            let webhooks = try await webhookRepository.fetchWebhooks(projectID: projectID)
+            try Task.checkCancellation()
+            let others = webhooks.filter { $0.targetURL != relayTargetURL }
+            cachedOtherWebhooks[projectID] = others
+            otherWebhookLoadStates[projectID] = .loaded(others)
+        } catch is CancellationError {
+            otherWebhookLoadStates[projectID] = cachedOtherWebhooks[projectID].map { .loaded($0) } ?? .idle
+        } catch let error as VikunjaError {
+            otherWebhookLoadStates[projectID] = .failure(error.displayMessage)
+        } catch {
+            otherWebhookLoadStates[projectID] = .failure(error.localizedDescription)
+        }
+    }
+
+    /// A single sharing toggle represents both ways a project can be shared.
+    /// Existing selections containing just one event still appear enabled.
+    public func isProjectSharingEnabled(for project: Project) -> Bool {
+        guard let projectID = project.id.remoteValue else { return false }
+        return !settings.events(for: projectID).isDisjoint(with: [.projectSharedUser, .projectSharedTeam])
+    }
+
+    public func setProjectSharingEnabled(_ isEnabled: Bool, for project: Project) async {
+        guard let projectID = project.id.remoteValue else { return }
+        let sharingEvents: Set<WebhookEvent> = [.projectSharedUser, .projectSharedTeam]
+        guard pendingChange == nil, !isVerifyingRegistration || relayTargetURL != nil else { return }
+        pendingEvent = .projectSharedUser
+        let events = settings.events(for: projectID)
+        await setProjectEvents(
+            isEnabled ? events.union(sharingEvents) : events.subtracting(sharingEvents),
+            for: project,
+        )
+    }
+
+    /// Replaces a project's whole event selection in one sync round trip.
+    public func setProjectEvents(
+        _ events: Set<WebhookEvent>,
+        for project: Project,
+        assignmentMode: AssignmentNotificationMode? = nil,
+    ) async {
+        guard pendingChange == nil, !isVerifyingRegistration || relayTargetURL != nil else { return }
         guard let projectID = project.id.remoteValue else { return }
         pendingChange = .project(projectID)
-        defer { pendingChange = nil }
+        defer {
+            pendingChange = nil
+            pendingEvent = nil
+        }
 
         var updated = settings
         updated.projectEvents[projectID] = events
-        await apply(updated)
+        if let assignmentMode {
+            updated.projectAssignmentModes[projectID] = assignmentMode
+        }
+        await apply(updated, optimistic: true)
     }
 
     /// Clears a project's event selection, which is what tears down its
@@ -291,12 +435,9 @@ public final class NotificationsViewModel {
         await setProjectEvents([], for: project)
     }
 
-    /// The webhooks already configured on this project that this device
-    /// didn't create (a teammate's own Viku install, or one set up by hand —
-    /// e.g. a Slack integration). Read-only: shown so a project's webhook
-    /// screen doesn't look like it's the only thing pointed at that project
-    /// when it isn't. Matches `WebhookSyncPlanner`'s own notion of "ours" —
-    /// an exact `targetURL` match against this device's relay registration.
+    /// Best-effort lookup for the project list's third-party webhook count.
+    /// The details screen uses `loadOtherWebhooks(for:)` for explicit loading,
+    /// failure, and retry states. Both exclude only this device's relay target.
     public func otherWebhooks(for projectID: Int) async -> [Webhook] {
         guard let webhooks = try? await webhookRepository.fetchWebhooks(projectID: projectID) else { return [] }
         guard let relayTargetURL else { return webhooks }
@@ -320,6 +461,7 @@ public final class NotificationsViewModel {
     private func refreshRegistration() async -> Bool {
         guard let userID = await resolveUserID() else { return false }
         lastRegistrationRefreshAttempt = Date()
+        isRegistrationVerified = false
         do {
             guard let registration = try await pushNotificationRegistering.enable(
                 vikunjaUserID: userID,
@@ -331,6 +473,8 @@ public final class NotificationsViewModel {
             }
             isPermissionDenied = false
             currentRegistration = registration
+            savedRegistration = registration
+            isRegistrationVerified = true
             return true
         } catch let error as VikunjaError {
             toastPresenter.show(error.displayMessage, style: .error)
@@ -350,24 +494,81 @@ public final class NotificationsViewModel {
         return user.id
     }
 
+    /// Confirm the filter before enabling deliveries. Keep confirmed filters
+    /// even if webhook reconciliation fails: retry must use the relay's actual
+    /// mode while the failed event selection rolls back.
+    private func updateAssignmentFilters(
+        for newSettings: NotificationSettings,
+        confirmedSettings: inout NotificationSettings,
+    ) async throws {
+        guard newSettings.isEnabled else { return }
+        for projectID in newSettings.projectEvents.keys.sorted() {
+            guard newSettings.events(for: projectID).contains(.taskAssigneeCreated),
+                  !confirmedSettings.events(for: projectID).contains(.taskAssigneeCreated)
+                  || newSettings.assignmentMode(for: projectID) != confirmedSettings.assignmentMode(for: projectID)
+            else { continue }
+            try Task.checkCancellation()
+            let mode = newSettings.assignmentMode(for: projectID)
+            try await pushNotificationRegistering.updateProjectPreferences(
+                assignmentNotifications: mode, projectID: projectID, accountID: accountID,
+            )
+            if confirmedSettings.assignmentMode(for: projectID) != mode {
+                confirmedSettings.projectAssignmentModes[projectID] = mode
+                notificationSettingsStore.save(confirmedSettings, for: accountID)
+            }
+        }
+    }
+
     /// Reconciles the server's webhooks to `newSettings` via
     /// `syncCoordinator`, then persists it — only once the sync succeeds,
     /// so a failed request never leaves `notificationSettingsStore`
-    /// claiming a state the server doesn't actually have.
-    private func apply(_ newSettings: NotificationSettings) async {
-        guard let registration = currentRegistration else {
+    /// claiming a state the server doesn't actually have. Event selections can
+    /// render optimistically in memory and roll back on error or cancellation.
+    private func apply(_ newSettings: NotificationSettings, optimistic: Bool = false) async {
+        var previous = settings
+        var succeeded = false
+        if optimistic {
+            settings = newSettings
+        }
+        defer {
+            if optimistic, !succeeded {
+                settings = previous
+            }
+        }
+        guard let registration = currentRegistration ?? savedRegistration else {
+            if optimistic, newSettings.isEnabled {
+                toastPresenter.show(
+                    String(
+                        localized: "Notification setup is unavailable. Reopen Notifications and try again.",
+                        bundle: .module,
+                    ),
+                    style: .error,
+                )
+                return
+            }
             // Nothing to reconcile against (never enabled, or already
             // disabled) — e.g. toggling a project off while the feature
             // itself is off. Persist and exit.
             settings = newSettings
             notificationSettingsStore.save(newSettings, for: accountID)
+            succeeded = true
             return
         }
 
         do {
-            try await syncCoordinator.sync(settings: newSettings, registration: registration, projects: projects)
+            let filterOnlyChange = newSettings.projectAssignmentModes != previous.projectAssignmentModes
+                && newSettings.isEnabled == previous.isEnabled
+                && newSettings.projectEvents == previous.projectEvents
+                && newSettings.userLevelEvents == previous.userLevelEvents
+            try await updateAssignmentFilters(for: newSettings, confirmedSettings: &previous)
+            if !filterOnlyChange {
+                try await syncCoordinator.sync(settings: newSettings, registration: registration, projects: projects)
+            }
             settings = newSettings
             notificationSettingsStore.save(newSettings, for: accountID)
+            succeeded = true
+        } catch is CancellationError {
+            return
         } catch let error as VikunjaError {
             toastPresenter.show(error.displayMessage, style: .error)
         } catch {

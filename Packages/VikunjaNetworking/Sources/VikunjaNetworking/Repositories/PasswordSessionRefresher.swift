@@ -25,6 +25,7 @@ public actor PasswordSessionRefresher {
 
     private let accountStore: AccountStoreProtocol
     private let session: URLSession
+    private let cancelRefreshOnCancellation: Bool
     /// Notified the moment a refresh is found to be unrecoverable — `nil` in
     /// contexts with no UI to react to it (the widget extension).
     private let sessionExpiryReporter: SessionExpiryReporting?
@@ -34,11 +35,15 @@ public actor PasswordSessionRefresher {
         accountStore: AccountStoreProtocol,
         session: URLSession = .vikunjaDefault,
         sessionExpiryReporter: SessionExpiryReporting? = nil,
+        cancelRefreshOnCancellation: Bool = false,
     ) {
         self.accountStore = accountStore
         self.session = session
         self.sessionExpiryReporter = sessionExpiryReporter
+        self.cancelRefreshOnCancellation = cancelRefreshOnCancellation
     }
+
+    private struct SessionReplaced: Error {}
 
     /// - Throws: `VikunjaError.sessionExpired` when this account's session
     ///   was already flagged unrecoverable (short-circuits without a network
@@ -48,36 +53,92 @@ public actor PasswordSessionRefresher {
     ///   falls back to the stale stored token instead of throwing, so a
     ///   momentary connectivity blip doesn't force a re-login.
     public func validToken(for account: InstanceAccount) async throws -> String? {
-        guard account.authMethod != .apiToken else {
-            return try? await accountStore.token(forAccountID: account.id)
+        while true {
+            guard let current = try await accountStore.fetchAccounts().first(where: { $0.id == account.id }),
+                  let stored = try await accountStore.token(forAccountID: account.id) else { return nil }
+            try account.validateIdentity(of: current)
+            guard current.authMethod != .apiToken else { return stored }
+            guard !current.needsReauthentication else { throw VikunjaError.sessionExpired }
+            guard let credential = try? JSONDecoder().decode(
+                PasswordSessionCredential.self, from: Data(stored.utf8),
+            ) else { return nil }
+            if let expiry = JWTExpiryReader.expiry(of: credential.accessToken),
+               expiry.timeIntervalSinceNow > Self.refreshMargin {
+                return credential.accessToken
+            }
+            do {
+                return try await coordinatedRefresh(account: current, credential: credential, stored: stored)
+            } catch is SessionReplaced {
+                // A login replaced this attempt while its response was in flight.
+                // Resolve the current session after leaving the old single flight.
+                try Task.checkCancellation()
+            }
         }
-        guard let stored = try? await accountStore.token(forAccountID: account.id),
-              let credential = try? JSONDecoder().decode(PasswordSessionCredential.self, from: Data(stored.utf8))
-        else {
-            return nil
-        }
-        guard !account.needsReauthentication else {
-            throw VikunjaError.sessionExpired
-        }
+    }
 
-        if let expiry = JWTExpiryReader.expiry(of: credential.accessToken),
-           expiry.timeIntervalSinceNow > Self.refreshMargin {
-            return credential.accessToken
+    /// Resolve renewal before taking the snapshot used to bind legacy identity.
+    /// The lookup uses that exact bearer, and a concurrent login still invalidates its result.
+    public func currentUser(
+        for account: InstanceAccount,
+        fetching fetchUser: @Sendable (String) async throws -> User,
+    ) async throws -> User {
+        guard let bearer = try await validToken(for: account),
+              let current = try await accountStore.fetchAccounts().first(where: { $0.id == account.id }),
+              let stored = try await accountStore.token(forAccountID: account.id) else {
+            throw VikunjaError.unauthorized
         }
-        return try await coordinatedRefresh(account: account, credential: credential)
+        try account.validateIdentity(of: current)
+        let storedBearer = current.authMethod == .apiToken ? stored : (try? JSONDecoder().decode(
+            PasswordSessionCredential.self, from: Data(stored.utf8),
+        ))?.accessToken
+        guard storedBearer == bearer else { throw ConnectionIdentityError.sessionChanged }
+        let user = try await fetchUser(bearer)
+        try Task.checkCancellation()
+        guard user.id > 0 else { throw ConnectionIdentityError.unverifiedUser }
+        if let userID = current.userID, userID != user.id {
+            throw ConnectionIdentityError.userChanged
+        }
+        var bound = current
+        bound.userID = user.id
+        bound.username = user.username
+        if bound != current {
+            try await accountStore.replaceSession(bound, token: stored, expected: current, matchingToken: stored)
+        } else {
+            guard try await accountStore.fetchAccounts().contains(current),
+                  try await accountStore.token(forAccountID: current.id) == stored else {
+                throw ConnectionIdentityError.sessionChanged
+            }
+        }
+        return user
     }
 
     private func coordinatedRefresh(
         account: InstanceAccount,
         credential: PasswordSessionCredential,
+        stored: String,
     ) async throws -> String? {
         if let existing = inFlight[account.id] {
-            return try await existing.value.get()
+            return try await awaitRefresh(existing)
         }
-        let task = Task { await self.performRefresh(account: account, credential: credential) }
+        let task = Task { await self.performRefresh(account: account, credential: credential, stored: stored) }
         inFlight[account.id] = task
         defer { inFlight[account.id] = nil }
-        return try await task.value.get()
+        return try await awaitRefresh(task)
+    }
+
+    /// The app preserves shared renewals when a screen disappears. A widget's
+    /// single coordinator opts in so its execution deadline also stops renewal.
+    private func awaitRefresh(_ task: Task<Result<String?, Error>, Never>) async throws -> String? {
+        let cancelRefresh = cancelRefreshOnCancellation
+        return try await withTaskCancellationHandler {
+            let result = await task.value
+            try Task.checkCancellation()
+            return try result.get()
+        } onCancel: {
+            if cancelRefresh {
+                task.cancel()
+            }
+        }
     }
 
     /// Falls back to the stale stored token on a transient failure (network
@@ -91,6 +152,7 @@ public actor PasswordSessionRefresher {
     private func performRefresh(
         account: InstanceAccount,
         credential: PasswordSessionCredential,
+        stored: String,
     ) async -> Result<String?, Error> {
         let client = URLSessionAPIClient(baseURL: account.baseURL, session: session)
         do {
@@ -99,23 +161,36 @@ public actor PasswordSessionRefresher {
             } else {
                 try await renewViaBearer(credential.accessToken, baseURL: account.baseURL)
             }
+            // A confirmed rotation must be saved even if the caller just
+            // cancelled; dropping it would strand the previous refresh token.
             let encodedData = try JSONEncoder().encode(updated)
             let encoded = String(data: encodedData, encoding: .utf8) ?? ""
-            try? await accountStore.updateAccount(account, token: encoded)
+            guard try await accountStore.updateSession(
+                for: account, matchingToken: stored, token: encoded, needsReauthentication: false,
+            ) else { return .failure(SessionReplaced()) }
             return .success(updated.accessToken)
         } catch VikunjaError.unauthorized {
-            await flagNeedsReauthentication(account)
-            return .failure(VikunjaError.sessionExpired)
+            if Task.isCancelled {
+                return .failure(CancellationError())
+            }
+            do {
+                guard try await accountStore.updateSession(
+                    for: account, matchingToken: stored, token: nil, needsReauthentication: true,
+                ) else { return .failure(SessionReplaced()) }
+                await sessionExpiryReporter?.reportSessionExpired(accountID: account.id)
+                return .failure(VikunjaError.sessionExpired)
+            } catch {
+                return .failure(error)
+            }
         } catch {
+            if Task.isCancelled {
+                return .failure(CancellationError())
+            }
+            guard await (try? accountStore.token(forAccountID: account.id)) == stored else {
+                return .failure(SessionReplaced())
+            }
             return .success(credential.accessToken)
         }
-    }
-
-    private func flagNeedsReauthentication(_ account: InstanceAccount) async {
-        var flagged = account
-        flagged.needsReauthentication = true
-        try? await accountStore.updateAccount(flagged, token: nil)
-        await sessionExpiryReporter?.reportSessionExpired(accountID: account.id)
     }
 
     /// `/user/token/refresh` keeps its v1 meaning in v2 (see

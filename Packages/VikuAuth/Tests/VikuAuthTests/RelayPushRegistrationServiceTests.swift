@@ -23,6 +23,39 @@ struct RelayPushRegistrationServiceTests {
     {"id": "reg-1", "webhook_url": "https://relay.example.com/h/reg-1", "management_token": "mgmt-token-1"}
     """
 
+    @Test
+    func `saved registration survives a new service and reads without HTTP`() async throws {
+        let session = MockURLProtocol.makeSession(responses: [(200, Self.registerResponse)])
+        let namespace = "dev.sergiosuarez.viku.tests.push.\(UUID().uuidString)"
+        let service = RelayPushRegistrationService(session: session, keychainService: namespace)
+        let registered = try await service.register(
+            deviceToken: Data([0x01]), vikunjaUserID: 1, accountID: Self.accountA,
+        )
+        let reopened = RelayPushRegistrationService(session: session, keychainService: namespace)
+
+        #expect(try await reopened.savedRegistration(accountID: Self.accountA) == registered)
+        #expect(try await reopened.savedRegistration(accountID: Self.accountB) == nil)
+        #expect(MockURLProtocol.capturedRequests.count == 1)
+    }
+
+    @Test
+    func `unregister removes only that account's saved configuration`() async throws {
+        let session = MockURLProtocol.makeSession(
+            responses: [(200, Self.registerResponse), (200, Self.registerResponse), (204, "")],
+        )
+        let service = makeService(session: session)
+        _ = try await service.register(deviceToken: Data([0x01]), vikunjaUserID: 1, accountID: Self.accountA)
+        let registeredB = try await service.register(
+            deviceToken: Data([0x01]), vikunjaUserID: 2, accountID: Self.accountB,
+        )
+
+        try await service.unregister(accountID: Self.accountA)
+
+        #expect(try await service.savedRegistration(accountID: Self.accountA) == nil)
+        #expect(try await service.savedRegistration(accountID: Self.accountB) == registeredB)
+        #expect(MockURLProtocol.capturedRequests.count == 3)
+    }
+
     // MARK: register
 
     @Test
@@ -232,6 +265,62 @@ struct RelayPushRegistrationServiceTests {
         // Only A's PATCH went out — B's own registration is a separate call
         // this test never makes.
         #expect(MockURLProtocol.capturedRequests.count == 3)
+    }
+
+    @Test(arguments: AssignmentNotificationMode.allCases)
+    func `project preference PATCH uses the saved account token and sends only the assignment mode`(
+        _ mode: AssignmentNotificationMode,
+    ) async throws {
+        let session = MockURLProtocol.makeSession(responses: [(200, Self.registerResponse), (204, "")])
+        let service = makeService(session: session)
+        _ = try await service.register(deviceToken: Data([1]), vikunjaUserID: 42, accountID: Self.accountA)
+        try await service.updateProjectPreferences(
+            assignmentNotifications: mode, projectID: 7, accountID: Self.accountA,
+        )
+        let request = try #require(MockURLProtocol.capturedRequests.last)
+        #expect(request.url?.path == "/v1/registrations/reg-1/projects/7/preferences")
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer mgmt-token-1")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        let body = try JSONDecoder().decode([String: String].self, from: #require(request.httpBody))
+        #expect(body == ["assignment_notifications": mode.rawValue])
+    }
+
+    @Test(arguments: [400, 401, 429, 500])
+    func `rejected project preference updates throw instead of claiming success`(_ status: Int) async throws {
+        let session = MockURLProtocol.makeSession(responses: [(200, Self.registerResponse), (status, "")])
+        let service = makeService(session: session)
+        _ = try await service.register(deviceToken: Data([1]), vikunjaUserID: 42, accountID: Self.accountA)
+        await #expect(throws: PushRegistrationError.self) {
+            try await service.updateProjectPreferences(
+                assignmentNotifications: .onlyMe, projectID: 7, accountID: Self.accountA,
+            )
+        }
+    }
+
+    @Test
+    func `project preference updates cannot use another account's registration`() async throws {
+        let session = MockURLProtocol.makeSession(responses: [(200, Self.registerResponse)])
+        let service = makeService(session: session)
+        _ = try await service.register(deviceToken: Data([1]), vikunjaUserID: 42, accountID: Self.accountA)
+        await #expect(throws: PushRegistrationError.self) {
+            try await service.updateProjectPreferences(
+                assignmentNotifications: .onlyMe, projectID: 7, accountID: Self.accountB,
+            )
+        }
+        #expect(MockURLProtocol.capturedRequests.count == 1)
+    }
+
+    @Test(arguments: [0, -1])
+    func `nonpositive project IDs are rejected before HTTP`(_ projectID: Int) async throws {
+        let session = MockURLProtocol.makeSession(responses: [])
+        let service = makeService(session: session)
+        await #expect(throws: PushRegistrationError.invalidRequest) {
+            try await service.updateProjectPreferences(
+                assignmentNotifications: .all, projectID: projectID, accountID: Self.accountA,
+            )
+        }
+        #expect(MockURLProtocol.capturedRequests.isEmpty)
     }
 }
 

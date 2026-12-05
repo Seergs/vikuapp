@@ -1,0 +1,61 @@
+@import './tokens.css';
+@import './markdown.css';
+@import './pagination.css';
+
+/* Docs consume the same semantic roles as the landing page. */
+:root, :root[data-theme='light'], :root[data-theme='dark'] {
+  --sl-font: var(--viku-font-sans);
+  --sl-font-mono: var(--viku-font-mono);
+  --sl-color-white: var(--viku-color-text);
+  --sl-color-text: var(--viku-color-text-secondary);
+  --sl-color-text-accent: var(--viku-color-link);
+  --sl-color-bg: var(--viku-color-bg);
+  --sl-color-bg-nav: var(--viku-color-bg);
+  --sl-color-bg-sidebar: var(--viku-color-bg);
+  --sl-color-bg-inline-code: var(--viku-color-subtle);
+  --sl-color-hairline: var(--viku-color-border);
+  --sl-color-hairline-light: var(--viku-color-border);
+  --sl-color-accent: var(--viku-color-link);
+  --sl-color-accent-high: var(--viku-color-link);
+  --sl-color-accent-low: var(--viku-color-accent-soft);
+  --sl-color-bg-accent: var(--viku-color-action);
+  --sl-color-text-invert: var(--viku-color-on-action);
+}
+
+.page > .header {
+  border-bottom-color: color-mix(in oklch, var(--viku-color-border) 85%, var(--viku-color-bg));
+}
+
+/* Keep Starlight's solid background as the fallback when blur is unavailable. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .page > .header {
+    background-color: color-mix(in oklch, var(--viku-color-bg) 65%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    backdrop-filter: blur(20px) saturate(150%);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .page > .header {
+    background-color: var(--viku-color-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.site-title {
+  color: var(--viku-color-text);
+}
+
+/* Separate the docs layout with spacing, keeping borders inside components. */
+.content-panel + .content-panel {
+  border-top: 0;
+}
+
+.sidebar-pane {
+  border-inline-end: 0;
+}
+
+.right-sidebar {
+  border-inline-start: 0;
+}

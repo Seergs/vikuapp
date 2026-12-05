@@ -9,14 +9,15 @@ import SwiftUI
 /// paragraph/list size and headings scale up from there.
 ///
 /// The covered subset (paragraphs, headings, bold/italic/strikethrough/code,
-/// links, lists, task lists, blockquotes, code blocks, rules) matches what the
-/// editor emits. Images and tables collapse to their text.
+/// links, lists, task lists, blockquotes, code blocks, rules, images) matches
+/// what the editor emits. Tables collapse to their text. Images load through
+/// the loader set with `.richTextImageLoader(_:)`.
 public struct RichTextView: View {
     private let blocks: [RichTextBlock]
     private let baseFont: Font
-    private var onTaskToggle: ((Int) -> Void)?
-    private var onTextTap: (() -> Void)?
-    private var taskTogglingEnabled = true
+    private let onTaskToggle: ((Int) -> Void)?
+    private let onTextTap: (() -> Void)?
+    private let taskTogglingEnabled: Bool
 
     public init(
         html: String, baseFont: Font = VikuFont.callout,
@@ -24,15 +25,29 @@ public struct RichTextView: View {
         onTaskToggle: ((Int) -> Void)? = nil,
         onTextTap: (() -> Void)? = nil,
     ) {
-        self.init(blocks: RichText.parse(html), baseFont: baseFont)
+        self.init(
+            blocks: RichText.parse(html), baseFont: baseFont,
+            taskTogglingEnabled: taskTogglingEnabled,
+            onTaskToggle: onTaskToggle, onTextTap: onTextTap,
+        )
+    }
+
+    public init(
+        blocks: [RichTextBlock], baseFont: Font = VikuFont.callout,
+        taskTogglingEnabled: Bool = true,
+        onTaskToggle: ((Int) -> Void)? = nil,
+        onTextTap: (() -> Void)? = nil,
+    ) {
+        self.blocks = blocks
+        self.baseFont = baseFont
         self.onTaskToggle = onTaskToggle
         self.onTextTap = onTextTap
         self.taskTogglingEnabled = taskTogglingEnabled
     }
 
-    public init(blocks: [RichTextBlock], baseFont: Font = VikuFont.callout) {
-        self.blocks = blocks
-        self.baseFont = baseFont
+    /// Whether this content includes a block that can receive the text tap gesture.
+    public var hasTextTapTarget: Bool {
+        blocks.contains(where: \.hasTextTapTarget)
     }
 
     public var body: some View {
@@ -40,6 +55,23 @@ public struct RichTextView: View {
             .environment(\.richTextTaskToggle, onTaskToggle)
             .environment(\.richTextTextTap, onTextTap)
             .environment(\.richTextTaskTogglingEnabled, taskTogglingEnabled)
+    }
+}
+
+private extension RichTextBlock {
+    var hasTextTapTarget: Bool {
+        switch self {
+        case .paragraph, .heading, .codeBlock:
+            true
+        case let .bulletList(items), let .orderedList(_, items):
+            items.contains { $0.content.contains(where: \.hasTextTapTarget) }
+        case let .taskList(items):
+            items.contains { $0.content.contains(where: \.hasTextTapTarget) }
+        case let .blockquote(blocks):
+            blocks.contains(where: \.hasTextTapTarget)
+        case .thematicBreak, .image:
+            false
+        }
     }
 }
 
@@ -133,6 +165,9 @@ private struct RichTextBlockView: View {
 
         case .thematicBreak:
             Divider().padding(.vertical, VikuSpacing.xs)
+
+        case let .image(image):
+            RichTextImageView(image: image)
         }
     }
 

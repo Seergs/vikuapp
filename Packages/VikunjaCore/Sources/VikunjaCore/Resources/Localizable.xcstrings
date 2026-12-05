@@ -1,6 +1,246 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "The file is too large.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file is too large."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El archivo es demasiado grande."
+          }
+        }
+      }
+    },
+    "Couldn't add the attachment.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't add the attachment."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo agregar el adjunto."
+          }
+        }
+      }
+    },
+    "To use another server, add a new connection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To use another server, add a new connection."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para usar otro servidor, añade una nueva conexión."
+          }
+        }
+      }
+    },
+    "This connection belongs to another user. Use the original account or add a new connection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This connection belongs to another user. Use the original account or add a new connection."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conexión pertenece a otro usuario. Inicia sesión con la cuenta original o añade una nueva conexión."
+          }
+        }
+      }
+    },
+    "This connection changed while you were signing in. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This connection changed while you were signing in. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conexión cambió mientras iniciabas sesión. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Couldn't verify your user. Try signing in again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't verify your user. Try signing in again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo verificar tu usuario. Intenta iniciar sesión de nuevo."
+          }
+        }
+      }
+    },
+    "This token needs permission to read your user. Update its permissions and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This token needs permission to read your user. Update its permissions and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este token necesita permiso para consultar tu usuario. Actualiza sus permisos e inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "A Kanban column has reached its task limit. Free up space in the board and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Kanban column has reached its task limit. Free up space in the board and try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una columna Kanban alcanzó su límite de tareas. Libera espacio en el tablero y vuelve a intentarlo."
+          }
+        }
+      }
+    },
+    "Column “%@” in the “%@” Kanban board has reached its task limit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Column “%@” in the “%@” Kanban board has reached its task limit."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La columna «%1$@» del tablero de «%2$@» alcanzó su límite de tareas."
+          }
+        }
+      }
+    },
+    "No tasks were changed. Column “%@” in the “%@” Kanban board cannot fit the selection.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tasks were changed. Column “%@” in the “%@” Kanban board cannot fit the selection."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se modificó ninguna tarea. La columna «%1$@» del tablero de «%2$@» no tiene espacio para todas las tareas seleccionadas."
+          }
+        }
+      }
+    },
+    "Couldn’t complete. Column “%@” in the “%@” Kanban board is full.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t complete. Column “%@” in the “%@” Kanban board is full."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo completar la tarea. La columna «%1$@» del tablero de «%2$@» alcanzó su límite de tareas."
+          }
+        }
+      }
+    },
+    "Couldn’t mark as pending. Column “%@” in the “%@” Kanban board is full.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t mark as pending. Column “%@” in the “%@” Kanban board is full."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo marcar como pendiente. La columna «%1$@» del tablero de «%2$@» alcanzó su límite de tareas."
+          }
+        }
+      }
+    },
+    "No tasks were changed. A destination column in the Kanban board cannot fit the selection.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tasks were changed. A destination column in the Kanban board cannot fit the selection."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se modificó ninguna tarea. Una columna de destino del tablero Kanban no tiene espacio para todas las tareas seleccionadas."
+          }
+        }
+      }
+    },
+    "Couldn’t complete. A destination column in this task’s Kanban board is full.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t complete. A destination column in this task’s Kanban board is full."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo completar la tarea. Una columna de destino de su tablero Kanban alcanzó su límite de tareas."
+          }
+        }
+      }
+    },
+    "Couldn’t mark as pending. A destination column in this task’s Kanban board is full.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t mark as pending. A destination column in this task’s Kanban board is full."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo marcar como pendiente. Una columna de destino de su tablero Kanban alcanzó su límite de tareas."
+          }
+        }
+      }
+    },
     "This column is full. Choose another column or try again when space is available.": {
       "localizations": {
         "en": {
@@ -113,6 +353,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta app necesita Vikunja %@ o una versión más reciente."
+          }
+        }
+      }
+    },
+    "Vikunja is temporarily unavailable (HTTP %lld)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vikunja no está disponible temporalmente (HTTP %lld)."
           }
         }
       }

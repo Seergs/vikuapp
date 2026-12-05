@@ -30,6 +30,16 @@ private actor CreationScheduler: SyncRequesting {
 }
 
 private actor CreationRemote: BucketRepositoryProtocol {
+    private var tasks: [EntityID: VikunjaTask] = [:]
+
+    func fetchTask(_ id: EntityID) throws -> VikunjaTask {
+        try #require(tasks[id])
+    }
+
+    func saveTask(_ task: VikunjaTask) {
+        tasks[task.id] = task
+    }
+
     private(set) var requests: [(VikunjaTask, Int)] = []
     var responseHook: (@Sendable () async throws -> Void)?
     var failure: VikunjaError?
@@ -62,7 +72,12 @@ private actor CreationRemote: BucketRepositoryProtocol {
             reminders: task.reminders,
             updated: Date(),
         )
+        tasks[result.id] = result
         return result
+    }
+
+    func setTaskPosition(taskID: Int, viewID: Int, position: Double) async throws -> TaskViewPosition {
+        throw VikunjaError.notFound
     }
 
     func downloadBoard(projectID: Int, viewID: Int?) async throws -> KanbanDownload {
@@ -71,6 +86,10 @@ private actor CreationRemote: BucketRepositoryProtocol {
             return download
         }
         throw VikunjaError.notFound
+    }
+
+    func fetchKanbanViews(projectID: Int) async throws -> [KanbanViewSummary] {
+        [KanbanViewSummary(id: 10, title: "Board")]
     }
 
     func fetchBuckets(projectID: Int) async throws -> [KanbanBucket] {
@@ -104,11 +123,18 @@ struct KanbanCreationTests {
         let notifications = CreationNotifications()
         let scheduler = CreationScheduler()
         let tasks = OfflineTaskRepository(localStore: store, accountID: accountID, syncRequester: scheduler)
+        let taskRemote = FakeTaskRepository()
+        taskRemote.fetchTaskResponse = { try await remote.fetchTask($0) }
+        taskRemote.beforeUpdateResponse = {
+            if let task = taskRemote.updatedTasks.last {
+                await remote.saveTask(task)
+            }
+        }
         let engine = SyncEngine(
             localStore: store,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
-            taskRepository: FakeTaskRepository(),
+            taskRepository: taskRemote,
             relationRepository: FakeTaskRelationRepository(),
             accountID: accountID,
             bucketRepository: remote,
@@ -398,7 +424,7 @@ struct KanbanCreationTests {
         )
         let results = await [first, second].compactMap(\.self)
         #expect(results.count == 1)
-        await #expect(throws: VikunjaError.bucketFull) {
+        await #expect(throws: VikunjaError.bucketCapacity(column: "Column", project: "Work")) {
             try await fixture.board.createTask(title: "Third", projectID: .remote(1), viewID: 10, bucketID: 20)
         }
         #expect(try await fixture.store.read { try TaskRecord.fetchCount($0) } == 1)
@@ -483,7 +509,7 @@ struct KanbanCreationTests {
         let recovery = recovery(fixture)
         let buckets = try await recovery.recoveryBuckets(operationID: pending.id)
         #expect(buckets.map(\.isFull) == [false, true])
-        await #expect(throws: VikunjaError.bucketFull) {
+        await #expect(throws: VikunjaError.bucketCapacity(column: "Column", project: "Work")) {
             try await recovery.retryCreation(operationID: pending.id, bucketID: 21)
         }
         #expect(try await fixture.tasks.fetchTask(id: task.id).isDone == false)
@@ -572,7 +598,7 @@ struct KanbanCreationTests {
         else { Issue.record("Missing refreshed board"); return }
         #expect(board.buckets[0].isFull)
         #expect(board.buckets[0].tasks.map(\.id) == [.remote(123)])
-        await #expect(throws: VikunjaError.bucketFull) {
+        await #expect(throws: VikunjaError.bucketCapacity(column: "Full", project: "Work")) {
             try await fixture.board.createTask(title: "Blocked", projectID: .remote(1), viewID: 10, bucketID: 20)
         }
         #expect(try await fixture.store.read { try MutationQueueRecord.fetchCount($0) } == 0)

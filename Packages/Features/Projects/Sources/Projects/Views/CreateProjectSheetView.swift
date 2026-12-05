@@ -53,10 +53,6 @@ public struct CreateProjectSheetView: View {
             .padding(.horizontal, VikuSpacing.md)
             .padding(.top, VikuSpacing.md)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // See `QuickAddSheetView`'s identical line: without this the
-            // sheet falls back to the system's own material background
-            // instead of the active theme's canvas.
-            .background(palette.pageBackground)
             .animation(.spring(response: 0.35, dampingFraction: 0.86), value: viewModel.saveErrorMessage)
             .navigationTitle(Text("New Project", bundle: .module))
             #if os(iOS)
@@ -73,6 +69,7 @@ public struct CreateProjectSheetView: View {
                         Button(String(localized: "Save", bundle: .module), action: save)
                             .fontWeight(.bold)
                             .disabled(!viewModel.canSave)
+                            .accessibilityIdentifier("project.create.save")
                     }
                 }
             }
@@ -88,6 +85,7 @@ public struct CreateProjectSheetView: View {
             ) { project in
                 viewModel.parentProjectID = project?.id
             }
+            .vikuNativeSheetAppearance()
         }
         .task {
             if viewModel.hexColor.isEmpty {
@@ -113,6 +111,7 @@ public struct CreateProjectSheetView: View {
                 .focused($isTitleFocused)
                 .submitLabel(.done)
                 .onSubmit(save)
+                .accessibilityIdentifier("project.create.name")
         }
         .padding(.horizontal, VikuSpacing.md - VikuSpacing.xxs)
         .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)
@@ -214,10 +213,7 @@ private struct FieldLabel: View {
     }
 }
 
-/// The collapsed "Parent Project" row: shows the current selection, or
-/// "None" (a root-level project, the default) — unlike `QuickAddSheetView`'s
-/// `ProjectField`, `nil` here is a real, already-made choice rather than a
-/// placeholder for one still pending.
+/// Shows the selected parent. "None" creates a root-level project.
 private struct ParentProjectField: View {
     let project: Project?
     let action: () -> Void
@@ -249,5 +245,8 @@ private struct ParentProjectField: View {
             .background(palette.fieldBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("project.create.parent")
+        .accessibilityLabel(Text("Parent Project", bundle: .module))
+        .accessibilityValue(Text(verbatim: project?.title ?? String(localized: "None", bundle: .module)))
     }
 }

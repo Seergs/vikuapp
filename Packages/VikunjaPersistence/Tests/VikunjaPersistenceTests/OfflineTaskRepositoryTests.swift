@@ -19,12 +19,20 @@ private actor FakeReachabilityMonitor: ReachabilityMonitoring {
     }
 }
 
+private struct CancellingSyncRequester: SyncRequesting {
+    func requestSync() async {
+        withUnsafeCurrentTask { $0?.cancel() }
+    }
+}
+
 struct OfflineTaskRepositoryTests {
     private struct Fixture {
         let repository: OfflineTaskRepository
         let store: LocalStore
         let network: FakeTaskRepository
         let accountID: UUID
+        let syncRequester: TestSyncRequester
+        let reachability: FakeReachabilityMonitor
         /// A project already present locally (as if `pullProjects()` had
         /// already synced it), so `create`/`update`/`fetchTasks` have a real
         /// project to resolve `projectLocalID` against.
@@ -63,12 +71,14 @@ struct OfflineTaskRepositoryTests {
             relationRepository: FakeTaskRelationRepository(), accountID: accountID,
         )
         let reachability = FakeReachabilityMonitor(isReachable: online)
+        let syncRequester = TestSyncRequester(engine: engine, reachability: reachability)
         let repository = OfflineTaskRepository(
             localStore: store, accountID: accountID,
-            syncRequester: TestSyncRequester(engine: engine, reachability: reachability),
+            syncRequester: syncRequester,
         )
         return Fixture(
             repository: repository, store: store, network: network, accountID: accountID,
+            syncRequester: syncRequester, reachability: reachability,
             project: project.remoteID.map(EntityID.remote) ?? .local(project.localID),
         )
     }
@@ -160,6 +170,22 @@ struct OfflineTaskRepositoryTests {
     }
 
     @Test
+    func `create reports the durable task when interrupted after commit`() async throws {
+        let fixture = try await makeRepository(online: false)
+        let repository = OfflineTaskRepository(
+            localStore: fixture.store, accountID: fixture.accountID, syncRequester: CancellingSyncRequester(),
+        )
+
+        let created = try await Task {
+            try await repository.create(VikunjaTask(id: 0, title: "Buy milk", projectID: fixture.project))
+        }.value
+
+        #expect(try await fixture.repository.fetchTasks(projectID: fixture.project) == [created])
+        let queued = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(queued.map(\.operation) == [.create])
+    }
+
+    @Test
     func `create while offline returns a local id and leaves the mutation queued`() async throws {
         let fixture = try await makeRepository(online: false)
 
@@ -177,6 +203,48 @@ struct OfflineTaskRepositoryTests {
         #expect(queued.count == 1)
         #expect(queued[0].operation == .create)
         #expect(queued[0].status == .pending)
+    }
+
+    @Test func `quick add due instant survives offline creation failed sync and reconnection`() async throws {
+        let fixture = try await makeRepository(online: false)
+        let formatter = ISO8601DateFormatter()
+        let reference = try #require(formatter.date(from: "2026-11-05T12:00:00Z"))
+        let expected = try #require(formatter.date(from: "2026-11-06T23:59:59Z"))
+        let zone = try #require(TimeZone(identifier: "UTC"))
+        let parsed = QuickAddParser.parse(
+            "Buy milk mañana", projects: [], syntax: .todoist,
+            dateContext: .init(referenceDate: reference, timeZone: zone, languages: [.spanish, .english]),
+        )
+        #expect(parsed.dueDate == expected)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: parsed.title, dueDate: parsed.dueDate, projectID: fixture.project),
+        )
+        #expect(created.title == "Buy milk")
+        #expect(created.dueDate == expected)
+        #expect(try await fixture.repository.fetchTask(id: created.id).dueDate == expected)
+        let pending = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(pending.count == 1)
+        await fixture.syncRequester.requestSync()
+        #expect(fixture.network.createdTasks.isEmpty)
+
+        fixture.network.createError = VikunjaError.network("unavailable")
+        await fixture.reachability.setReachable(true)
+        await fixture.syncRequester.requestSync()
+        let failed = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(failed.first?.status == .failed)
+        #expect(failed.first?.retryCount == 1)
+        #expect(failed.first?.payload == pending.first?.payload)
+        #expect(try await fixture.repository.fetchTask(id: created.id).dueDate == expected)
+
+        fixture.network.createError = nil
+        await fixture.syncRequester.requestSync()
+        let sent = try #require(fixture.network.createdTasks.first)
+        #expect(sent.title == "Buy milk")
+        #expect(sent.dueDate == expected)
+        #expect(fixture.network.createdTasks.count == 1)
+        let remaining = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(remaining.isEmpty)
+        #expect(try await fixture.repository.fetchTask(id: created.id).dueDate == expected)
     }
 
     @Test
@@ -403,6 +471,42 @@ struct OfflineTaskRepositoryTests {
         #expect(queued[0].operation == .delete)
     }
 
+    @Test func `multiple offline deletions survive sync rejection and retry after reconnection`() async throws {
+        let fixture = try await makeRepository(online: true)
+        let first = try await fixture.repository.create(
+            VikunjaTask(id: .local(UUID()), title: "First", projectID: fixture.project),
+        )
+        let second = try await fixture.repository.create(
+            VikunjaTask(id: .local(UUID()), title: "Second", projectID: fixture.project),
+        )
+        await fixture.reachability.setReachable(false)
+        let local = try await fixture.repository.create(
+            VikunjaTask(id: .local(UUID()), title: "Never synced", projectID: fixture.project),
+        )
+        for task in [first, second, local] {
+            try await fixture.repository.delete(id: task.id)
+        }
+        #expect(try await fixture.repository.fetchTasks(projectID: fixture.project).isEmpty)
+        let pending = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(pending.count == 2)
+        #expect(pending.allSatisfy { $0.operation == .delete && $0.status == .pending })
+        #expect(fixture.network.deletedIDs.isEmpty)
+
+        fixture.network.deleteError = VikunjaError.network("Server unavailable")
+        await fixture.reachability.setReachable(true)
+        await fixture.syncRequester.requestSync()
+        let failed = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(failed.count == 2)
+        #expect(failed.allSatisfy { $0.operation == .delete && $0.lastError != nil })
+        #expect(try await fixture.repository.fetchTasks(projectID: fixture.project).isEmpty)
+
+        fixture.network.deleteError = nil
+        await fixture.syncRequester.requestSync()
+        #expect(try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }.isEmpty)
+        #expect(Set(fixture.network.deletedIDs) == Set([first.id, second.id].compactMap(\.remoteValue)))
+        #expect(try await fixture.repository.fetchTasks(projectID: fixture.project).isEmpty)
+    }
+
     @Test
     func `deleting a synced task while online drains and truly removes the row`() async throws {
         let fixture = try await makeRepository(online: true)
@@ -431,6 +535,122 @@ struct OfflineTaskRepositoryTests {
         let results = try await fixture.repository.searchTasks(query: "milk")
 
         #expect(results.map(\.title) == ["Buy milk"])
+    }
+
+    @Test func `structured search uses pending label additions removals and OR without network reads`() async throws {
+        let fixture = try await makeRepository(online: false)
+        let labels = OfflineLabelRepository(
+            localStore: fixture.store, accountID: fixture.accountID, syncRequester: fixture.syncRequester,
+        )
+        let bug = try await labels.create(Label(id: .local(UUID()), title: "Bug", hexColor: ""))
+        let urgent = try await labels.create(Label(id: .local(UUID()), title: "Urgent", hexColor: ""))
+        let first = try await fixture.repository.create(
+            VikunjaTask(id: .local(UUID()), title: "Login bug", priority: .high, projectID: fixture.project),
+        )
+        let second = try await fixture.repository.create(
+            VikunjaTask(id: .local(UUID()), title: "Login urgent", priority: .high, projectID: fixture.project),
+        )
+        try await labels.addLabel(bug.id, toTask: first.id)
+        try await labels.addLabel(urgent.id, toTask: first.id)
+        try await labels.addLabel(urgent.id, toTask: second.id)
+        let query = QuickAddParser.searchQuery("*Bug *Urgent +groceries !3 login", syntax: .vikunja)
+        #expect(try await Set(fixture.repository.searchTasks(matching: query).map(\.id)) == [first.id, second.id])
+        try await labels.removeLabel(bug.id, fromTask: first.id)
+        let bugQuery = QuickAddParser.searchQuery("*Bug login", syntax: .vikunja)
+        #expect(try await fixture.repository.searchTasks(matching: bugQuery).isEmpty)
+        #expect(try await fixture.repository.searchTasks(matching: query).count == 2)
+        try await fixture.repository.delete(id: second.id)
+        #expect(try await fixture.repository.searchTasks(matching: query).map(\.id) == [first.id])
+        #expect(fixture.network.fetchTasksCallCount == 0)
+        #expect(fixture.network.createdTasks.isEmpty)
+    }
+
+    @Test func `structured search preserves matches through failed sync and identity changes`() async throws {
+        let fixture = try await makeRepository(online: false)
+        let labelNetwork = FakeLabelRepository()
+        let labels = OfflineLabelRepository(
+            localStore: fixture.store, accountID: fixture.accountID, syncRequester: fixture.syncRequester,
+        )
+        let label = try await labels.create(Label(id: .local(UUID()), title: "Bug", hexColor: ""))
+        let task = try await fixture.repository.create(
+            VikunjaTask(id: .local(UUID()), title: "Login", projectID: fixture.project),
+        )
+        try await labels.addLabel(label.id, toTask: task.id)
+        let query = QuickAddParser.searchQuery("*Bug login", syntax: .vikunja)
+        #expect(try await fixture.repository.searchTasks(matching: query).map(\.id) == [task.id])
+        let engine = SyncEngine(
+            localStore: fixture.store, projectRepository: FakeProjectRepository(),
+            labelRepository: labelNetwork, taskRepository: fixture.network,
+            relationRepository: FakeTaskRelationRepository(), accountID: fixture.accountID,
+        )
+        labelNetwork.addLabelError = VikunjaError.network("unavailable")
+        try await engine.drainLabelMutations()
+        try await engine.drainTaskMutations()
+        let failed = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(failed.contains { $0.operation == .addLabel && $0.status == .failed })
+        let afterFailure = try await fixture.repository.searchTasks(matching: query)
+        #expect(afterFailure.count == 1)
+        #expect(afterFailure.first?.id.remoteValue != nil)
+        #expect(afterFailure.first?.labels.first?.id.remoteValue != nil)
+        labelNetwork.addLabelError = nil
+        try await engine.drainTaskMutations()
+        #expect(try await fixture.repository.searchTasks(matching: query).map(\.id) == afterFailure.map(\.id))
+        let remaining = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(remaining.isEmpty)
+    }
+
+    @Test func `unknown structured names stay read only and never expose another account`() async throws {
+        let fixture = try await makeRepository(online: false)
+        let own = try await fixture.repository.create(
+            VikunjaTask(id: .local(UUID()), title: "Login", projectID: fixture.project),
+        )
+        let otherAccount = UUID()
+        let otherProject = try await seedProject(in: fixture.store, accountID: otherAccount, remoteID: 2)
+        let other = OfflineTaskRepository(
+            localStore: fixture.store, accountID: otherAccount, syncRequester: NoopKanbanSyncRequester(),
+        )
+        _ = try await other.create(
+            VikunjaTask(id: .local(UUID()), title: "Login", projectID: .local(otherProject.localID)),
+        )
+        let otherLabel = LabelRecord(
+            localID: UUID(), accountID: otherAccount, remoteID: 99, title: "Bug", hexColor: "",
+        )
+        try await fixture.store.write { db in try otherLabel.insert(db) }
+        let before = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        for input in ["*Bug", "*Bgu +Missing login"] {
+            let query = QuickAddParser.searchQuery(input, syntax: .vikunja)
+            #expect(try await fixture.repository.searchTasks(matching: query).map(\.id) == [own.id])
+        }
+        let after = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(after == before)
+    }
+
+    @Test func `structured search follows cached conflict state without changing pending resolution`() async throws {
+        let fixture = try await makeRepository(online: true)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: .local(UUID()), title: "Original", projectID: fixture.project),
+        )
+        await fixture.reachability.setReachable(false)
+        var local = try await fixture.repository.fetchTask(id: created.id)
+        local.title = "Login local"
+        local.priority = .high
+        _ = try await fixture.repository.update(local)
+        let localQuery = QuickAddParser.searchQuery("!3 login", syntax: .vikunja)
+        #expect(try await fixture.repository.searchTasks(matching: localQuery).map(\.title) == ["Login local"])
+        fixture.network.tasks[0].title = "External edit"
+        fixture.network.tasks[0].updated = Date().addingTimeInterval(60)
+        await fixture.reachability.setReachable(true)
+        await fixture.syncRequester.requestSync()
+        let queue = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(queue.contains { $0.needsConflictResolution })
+        // The existing conflict flow pulls the server version into the cache,
+        // retaining the local desired fields in the queued edit for recovery.
+        #expect(try await fixture.repository.searchTasks(matching: localQuery).isEmpty)
+        let query = QuickAddParser.searchQuery("external", syntax: .vikunja)
+        let found = try await fixture.repository.searchTasks(matching: query)
+        #expect(found.map(\.title) == ["External edit"])
+        let afterSearch = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(afterSearch == queue)
     }
 
     @Test

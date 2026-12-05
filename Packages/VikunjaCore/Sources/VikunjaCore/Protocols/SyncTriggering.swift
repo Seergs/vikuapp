@@ -11,22 +11,24 @@ public protocol SyncTriggering: Sendable {
 
 public enum SyncScope: Hashable, Sendable {
     /// Upload queued changes before downloading the board.
-    case kanban(projectID: EntityID)
+    case kanban(projectID: EntityID, viewID: Int? = nil)
     case account
-    /// Also refresh the task's comment thread; attachments remain online-only.
+    /// Also refresh the task's comment thread; attachment metadata refreshes separately on demand.
     case task(EntityID)
     /// Demand-load a comment thread without refreshing the entire account.
     case comments(EntityID)
+    /// Upload this task's queued changes without downloading the account.
+    case taskUpload(EntityID)
 
     public var includesAccount: Bool {
         switch self {
         case .account, .task, .kanban: true
-        case .comments: false
+        case .comments, .taskUpload: false
         }
     }
 
-    public var kanbanProjectID: EntityID? {
-        if case let .kanban(id) = self {
+    public var uploadTaskID: EntityID? {
+        if case let .taskUpload(id) = self {
             return id
         }
         return nil
@@ -34,7 +36,7 @@ public enum SyncScope: Hashable, Sendable {
 
     public var commentTaskID: EntityID? {
         switch self {
-        case .account, .kanban: nil
+        case .account, .kanban, .taskUpload: nil
         case let .task(id), let .comments(id): id
         }
     }

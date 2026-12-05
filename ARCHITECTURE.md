@@ -46,7 +46,7 @@ is fully built as multi-account management — list, add, edit, delete, and
 switch the active connection, all through `AccountStoreProtocol`. Task and
 project mutation (create/update/delete), label CRUD + association, relation
 add/remove, and task comment fetch/add are all wired through `VikunjaNetworking`
-end to end. `Features/Search` is still a placeholder screen.
+end to end. `Features/Search` searches the local task cache with optional Quick Add shortcut filters.
 
 ---
 
@@ -118,9 +118,9 @@ vikunja-ios/
         ├── Onboarding/            # "connect to your instance" — built end to end
         ├── Home/                  # "Today" tab — built end to end (every project's tasks, by due date)
         ├── Projects/              # projects tab — built end to end (list, tree, overview, create, delete)
-        ├── Search/                # search tab (iOS 26 `.search` role) — placeholder
+        ├── Search/                # search tab (iOS 26 `.search` role) — local task search
         ├── Settings/              # settings tab — built end to end (multi-account: list/add/edit/delete/switch)
-        ├── Tasks/                 # task detail (pushed by Home/Projects as a leaf) + quick-add sheet
+        ├── Tasks/                 # task detail (presented above the tabs) + quick-add sheet
         └── ...
 ```
 
@@ -220,27 +220,32 @@ Features/Tasks/Sources/Tasks/
     binds the tab's `NavigationStack(path:)` to it, and puts it in that stack's
     environment; any screen — however deep, across module boundaries — reads
     `@Environment(AppRouter.self)` and calls `push`. A single
-    `.appDestinations(...)` modifier in the app target (`Viku/Navigation/
-    AppDestinations.swift`) is the only place an `AppRoute` resolves to a
-    concrete screen. Because `.navigationDestination(for:)` keys off the stable
-    value in the path, the pushed screen and its view model survive re-renders
+    resolver in the app target (`Viku/Navigation/AppDestinations.swift`) maps
+    each `AppRoute` to a concrete screen. Tab routers let the app shell present
+    an initial task detail above the tabs with its own `NavigationStack` and
+    `AppRouter`, so the task's bottom toolbar never competes with the tab bar.
+    `TaskDetailPresenter` presents it from UIKit with a push-style slide and
+    an interactive back swipe from anywhere on the screen to close, which `fullScreenCover` can't offer.
+    The tab's path stays in place beneath it. A project route from a task dismisses the cover and opens the
+    project in the Projects tab. Because `.navigationDestination(for:)` keys off
+    the stable value in the path, the pushed screen and its view model survive re-renders
     — this replaced the `(T) -> AnyView` destination closures and the
     `...DestinationBox` identity workarounds.
-  - **Intra-feature**: `VikuNavigation.Router<Route>` — the same generic
-    `@Observable`/`@MainActor` `NavigationPath` wrapper — typed to a `Route`
-    enum for destinations whose payload is feature-private (e.g. `Projects`'
-    `ProjectsRoute.projectOverview(ProjectNode)` carries the loaded subtree) or
-    whose whole stack is self-contained (`Settings`). A feature-local route is
-    still pushed onto the tab's `AppRouter` path (`push(_ route: some Hashable)`)
-    and resolved by that feature's own `.navigationDestination(for: Route.self)`
-    on the same stack; `Settings` keeps its own `NavigationStack` + `Router`.
+  - **Intra-feature**: a feature-local `Route` enum carries private payloads
+    (e.g. `ProjectsRoute.projectOverview(ProjectNode)` carries the loaded subtree).
+    These values are pushed onto the tab's `AppRouter` path via its generic
+    `push(_ route: some Hashable)` and resolved by the feature's own
+    `.navigationDestination(for: Route.self)` on that stack. Settings follows
+    this pattern too: its local `SettingsRoute` values share a path with the
+    app-owned documentation article's `AppRoute`. `Router<Route>` remains
+    available for entirely self-contained flows.
 
 This keeps "V" and "VM" cleanly separated from "M", and the Model never knows HTTP
 exists — only `VikunjaNetworking` does.
 
-**A feature with no top-level screen of its own**: `Features/Tasks` as actually
-built is a task-detail screen (always pushed as a leaf onto whichever feature's
-stack opened it) plus a quick-add sheet (presented as a `.sheet` by
+**A feature with no top-level screen of its own**: `Features/Tasks` owns the
+task-detail screen (presented by the app shell above the tabs) and the
+quick-add sheet (presented as a `.sheet` by
 `MainTabView`'s FAB). It owns no `NavigationStack`/`Router`; `TaskDetailView`
 navigates to a related task, its project pill, or a just-created duplicate by
 pushing an `AppRoute` onto the hosting stack's `AppRouter` — it never imports
@@ -274,9 +279,88 @@ Glass bottom tab bar — the default rendering for `TabView` built with the mode
 never resets where you were in another one — the same pattern Apple's own
 Music/App Store apps use — and rebuilt on account switch via
 `.id(connectedAccount)`), each hosting a Feature's stack-less `<Name>RootView`
-and the shared `.appDestinations(...)` resolver. `Settings` is the exception:
-`SettingsRootView` still owns its own `NavigationStack` + `Router<SettingsRoute>`
-(a fully self-contained stack).
+and the shared `.appDestinations(...)` resolver. Settings uses the same
+arrangement to open app-owned documentation; `SettingsRootView` resolves only
+its feature-local `SettingsRoute` values. Session-expiry navigation still uses
+that tab's router to open the reconnect form.
+
+Settings' Help section opens `AppRoute.documentationIndex`. The index and article
+screens live in `Viku/Documentation`, alongside an ordered article catalog and
+localized Markdown under `Content/en.lproj` and `Content/es.lproj`. The app bundles
+all guide text for offline reads; `VikuUI.BundledMarkdownLoader` selects a supported
+language with English fallback. Bundled help focuses on practical steps, examples,
+and essential limitations. Extended guides live in `docs/guides/en/` and
+`docs/guides/es/`; README links point to the extended English guides. Keep both
+layers accurate when behavior changes: app help explains how to use a feature,
+while extended guides cover detailed behavior, troubleshooting, and compatibility
+policy.
+
+Project notification screens share one cached `NotificationsViewModel` in Settings.
+Preset selection is derived from saved events and assignment filters: no events
+means Disabled, only assignment creation with the `only_me` filter means
+Recommended, and other combinations mean
+Customize. Preset writes reuse `WebhookSyncCoordinator`; they require the server
+and have no durable offline queue. Event toggles and presets render optimistically
+in memory; only successful reconciliation persists the selection. Errors and
+cancellation restore the previous selection, with errors offering toast feedback
+for retry, including server conflicts. The ViewModel rejects overlapping writes
+because each reconciliation covers the complete configuration. Controls visibly
+disable during saves, and the changed event shows delayed saving feedback.
+The first notification settings load shows a spinner immediately and keeps it
+visible for at least one second. Returning with an already loaded ViewModel shows
+cached content immediately without restarting the spinner. Loaded content replaces
+that area without animating the screen height. These presentation waits never
+delay networking or persistence. Third-party webhook counts fade in when their
+lookup completes; control animations respect Reduce Motion.
+Project customization groups task notifications (assignments, comments,
+attachments, creation and deletion) separately from project access notifications.
+Assignments use one compact menu row with three exclusive choices per project:
+Do Not Notify removes `task.assignee.created`; Only Me and Anyone enable that event
+and PATCH the relay's project preference to `only_me` or `all`. Filters are
+stored alongside notification settings per connection/project, with `all` as
+the backward-compatible default. The relay filter is confirmed before enabling
+the webhook; a filter-only change does not reconcile webhooks. If webhook setup
+fails after the relay accepted its filter, the event selection rolls back and
+the confirmed filter remains saved for retry. Writes require connectivity and
+have no durable offline queue. Cached selections remain readable offline.
+There is no relay preference read endpoint: local state cannot recover filters
+set outside this installation.
+
+Overdue notification grouping is saved per connection in `NotificationSettings`.
+Its toggle lives below Overdue Tasks in Notifications, hidden together with the time picker
+when push or the overdue event is off. Disabling either retains the grouping
+choice. Changes save locally and PATCH only that connection's relay registration,
+without webhook reconciliation or fanout. Relay failures remain best effort:
+launch synchronization and enabling push reapply the connection's saved choice.
+There is no pending-state UI or durable request queue for this preference.
+
+Background registration verification is separate from explicit mutations;
+a saved destination allows event editing while verification runs. Technical
+details read the saved registration offline; other project webhooks require a server fetch and
+retain their last successful list in memory across failed refreshes. Their details
+screen exposes loading, empty, failure, and retry states without changing any
+third-party webhook.
+
+Documentation supports basic GitHub-style alerts through
+`VikuUI.MarkdownAlertParser`: `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, and `CAUTION`.
+Write the exact uppercase marker on its own line, at column zero, with a blank
+line before the block (or at the start of the article):
+
+```markdown
+> [!TIP]
+> Long press a task and drag it onto another to create a dependency.
+>
+> **Markdown**, links, and lists work inside the alert.
+```
+
+Prefix every body line with `> ` and blank paragraphs with `>`. End the alert
+with an unquoted blank line. Custom titles, nested alerts, and alerts inside
+lists are unsupported; unknown markers and empty alerts remain ordinary quotes.
+Fenced code examples are preserved. `MarkdownContentView` renders the resulting
+sections using Textual, with app-localized alert labels and palette tokens.
+Selection is available within each Textual section; a single selection cannot
+span an alert boundary. Keep reference-style link definitions in the section
+that uses them, since sections are parsed independently.
 
 ```swift
 TabView(selection: $selection) {
@@ -317,16 +401,25 @@ the tab bar — neither suppressible nor corner-anchorable — so it can't match
 the mockup's bare floating button. It presents `Features/Tasks`'
 `QuickAddSheetView`.
 
-The FAB stays global (one instance on the tab shell) but the sheet defaults
-its project from context. `AppContainer` owns a `QuickAddContext` (an
+Quick Add has one production layout in every build configuration: a title input,
+project/priority/date/label/reminder chips, and an arrow button to create the task.
+Picker choices edit the draft until creation is accepted by the local repository.
+The draft supports one reminder; removing its linked due date requires confirmation
+to remove both, while removing the reminder alone keeps the due date. Absolute
+reminders remain independent. Quick Add Magic controls text interpretation and
+the localized dialect examples shown only while the input is empty.
+Magic is an account-scoped Vikunja setting with durable offline writes, shared
+by Settings, Search, and related-task creation.
+
+The tab shell owns one FAB and hides it on task details, in Settings, and
+during bulk selection. The sheet defaults its project from context.
+`AppContainer` owns a `QuickAddContext` (an
 `@Observable` conforming to `VikunjaCore`'s `QuickAddContextTracking`, injected
-the same way `ToastCenter`/`ToastPresenting` is): a visible project-scoped
-screen — a `ProjectOverview` or a `TaskDetail` — pushes its own project id
-there via `markVisible()`/`markHidden()` (`onAppear`/`onDisappear`), and every
-other screen leaves it untouched. It's a stack, not one value, so a task
-detail pushed onto its project's overview (two active scopes for the same
-project, enter/exit events in either order) stays correct;
-`preselectedProjectID` is the innermost still-active scope. `MainTabView`'s
+the same way `ToastCenter`/`ToastPresenting` is). A visible `ProjectOverview`
+registers its project via `markVisible()`/`markHidden()`
+(`onAppear`/`onDisappear`). The stack lets a departing overview release its
+scope even if another overview has already appeared. `preselectedProjectID`
+reads the most recently registered active scope. `MainTabView`'s
 `QuickAddOverlay` — a child view split out so the FAB/sheet `@State` never
 re-evaluates `MainTabView`'s body (which would rebuild every tab's
 `NavigationStack` and view models and blank the screen behind the sheet) —
@@ -358,10 +451,9 @@ navigation state; `RootView` only reacts to the *result* via
 
 ## 2c. External entry points: deep links and App Intents
 
-Several things outside the app need to open it straight to the quick-add task
-sheet: the Today widget's "add" button, a Lock Screen accessory widget, a Siri
-phrase / the Shortcuts app, and a Control Center control. Rather than each one
-knowing how to drive navigation, they all converge on one small primitive.
+The Today widget, Lock Screen accessory widget, Control Center control, and
+Open Quick Add shortcut use the same router to open the quick-add sheet.
+Siri's Add Task shortcut saves a task in the background.
 
 **`DeepLink` + `DeepLinkRouter` (`VikuNavigation`).** `DeepLink` is a
 dependency-free enum of external destinations (`.quickAdd(projectID:)` today).
@@ -401,19 +493,26 @@ than `MainTabView` for the same reason the FAB state does: reading the router in
   intent's `perform()` when `openAppWhenRun` cold-launches the app, and failed
   in practice. `AppContainer` holds `DeepLinkRouter.shared`, so the intent
   (whose `perform()` runs in the app's process) and the UI observe one instance.
-- **The Siri-facing `OpenQuickAddIntent` lives in the app target; the Control
-  Center control uses a separate `QuickAddControlIntent` in `VikuWidgetKit`.**
+- **The app's intents live in the app target.** The Control Center control
+  uses a separate `QuickAddControlIntent` in `VikuWidgetKit`.
   An App Intent type registered in *both* the app and the widget extension (via
   a shared framework) breaks Siri's App Shortcut dispatch — Siri matches the
   phrase, then can't launch the app. So the intent behind the
   `AppShortcutsProvider` (`VikuShortcuts`, which has to be in the app target
   anyway) stays app-only, and the control gets its own hidden
-  (`isDiscoverable = false`) intent. Both do the same one line against
-  `DeepLinkRouter.shared`.
+  (`isDiscoverable = false`) intent. The control and `OpenQuickAddIntent`
+  both route through `DeepLinkRouter.shared`.
 
 Siri phrases are localized in `AppShortcuts.xcstrings` — Siri matches phrases in
 its own language, not by the words the user speaks, so an English-only phrase
 list is invisible to a non-English Siri.
+
+`VikuShortcuts` runs `CreateTaskIntent` in the background. Siri requests its
+required title parameter, then the intent uses the shared app container and
+holds a database execution window for the save. `DefaultProjectTaskCreator`
+validates the active account's cached default project and passes the literal
+title to the same offline task repository used by Quick Add. The repository
+commits the task and queued mutation before the intent confirms the save.
 
 ---
 
@@ -463,6 +562,19 @@ again: their own endpoint (`/tasks/{id}/comments`) behind
 comment's body as its rich-text editor's HTML output — `CommentDTO.comment` is
 carried through as-is; rendering it as plain text is a `Features/Tasks`
 concern (`CommentTextFormatter`), not something this layer strips.
+
+Images embedded in a description or comment follow the web editor's storage
+format: an uploaded image is an attachment of the task, stored as
+`<img data-src="{instance}/api/v1/tasks/{id}/attachments/{id}" src="#">`.
+`RichText.parse` turns it into a `.image` block, and `RichTextView` loads it
+through an `InlineImageLoading` set with `.richTextImageLoader(_:)`.
+`InlineImageSource.resolve` (in `VikunjaCore`) decides how: an attachment of
+the account's own instance goes through the authenticated attachment download
+(the `xl` preview inline, the original in QuickLook), any other `https` image
+through `PublicImageFetcher` with no credentials, and everything else
+(`http`, another instance's attachment) is not loaded, so the token never
+leaves its instance. `InlineImageLoader` keeps results in memory only, one
+loader per account in `AppContainer`; images are not available offline.
 
 **c) `Repository` — implements `VikunjaCore`'s protocols**
 
@@ -625,6 +737,34 @@ the same `VikunjaCore` protocols), and reinforces the central idea: anything
   private test route enum), independent of any Feature that uses it.
 - `Features/*` test their ViewModels against fake implementations of `Core`'s
   protocols (no need to spin up networking or mock HTTP).
+- `VikuUITests` runs local XCUITest smoke coverage through Page Objects. A
+  Debug-only `-UITesting` launch builds an isolated `AppContainer` with an
+  in-memory account and fake server factory, a temporary SQLite database and
+  separate preferences. Features retain the real offline repositories and sync
+  pipeline.
+
+### Updating visual baselines
+
+Use Xcode 26.2 with the iOS 26.2 iPhone 17 simulator. This command updates
+the Task Detail snapshot.
+
+```sh
+scripts/update_visual_baselines.sh TaskSnapshotTests/testTaskDetail
+```
+
+Pass a suite name to record all of its tests, or omit selectors to regenerate
+the entire baseline. The script verifies the published baseline, lists the
+changed images, and prepares a SHA-256-named ZIP and a candidate manifest under
+`DerivedData/VisualBaselineUpdates/`. Review the recorded PNGs in the candidate
+folder, upload the ZIP to the root of the R2 bucket using its generated name,
+and run the printed `--activate` command. Activation checks the public download
+against the expected hash before updating `.github/visual-baselines.json`. Include
+that manifest in the UI change's PR.
+
+For automatic publishing, add `--upload` before the test selectors. Configure
+AWS CLI credentials for R2 and set `VIKU_R2_BUCKET` and `VIKU_R2_ENDPOINT` to the
+bucket name and its S3 endpoint. The script uploads and activates the candidate
+in the same invocation.
 
 ---
 
@@ -695,15 +835,13 @@ the networking layer.
 
 Open threads:
 
-- **`Search`** is still a placeholder. The natural next slice is a real query
-  against `ProjectRepositoryProtocol` / `TaskRepositoryProtocol.searchTasks`
-  (both already exist).
 - **Subtasks** render read-only on the detail screen (a `TaskRelation` is too
   thin to round-trip through an update without an extra fetch per row) — making
   them togglable/creatable like the other relation kinds is unfinished.
-- **Comment rich text**: comment bodies round-trip as plain text
-  (`CommentTextFormatter` strips the server's stored HTML on the way in, edits
-  send plain text back) — there's no rich-text renderer or editor yet.
+- **Comment rich text**: descriptions and comments render through the
+  read-only `RichTextView` (including embedded images), but editing a comment
+  still sends plain text back, which drops its formatting and images. There's
+  no rich-text editor yet.
 - **`SessionManager`** (a single source of truth for the active account's live
   `APIClient` + `CapabilityProvider`) and **OIDC** are still unbuilt — today
   each `AppContainer` factory builds its own repository per screen from the
@@ -711,6 +849,157 @@ Open threads:
 - **Offline / local persistence** remains a later phase — everything is still
   re-fetched from the server.
 
+
+## Utility sheet appearance
+
+Editing, creation, selection, and consent sheets use native presentation materials
+and neutral system surfaces/text, with the selected theme expressed through its
+accent. Apply `vikuNativeSheetAppearance()` to the content returned by `.sheet`,
+outside the presented view itself. This placement scopes `vikuPalette` for the
+sheet root's own environment reads as well as its descendants. Apply it outside
+any additional content modifiers, such as a caller-provided `safeAreaInset`.
+
+The design-system modifier injects `VikuPalette.nativeSheet` and sets the accent
+tint. The derived palette preserves `brand` and `brandForeground`, uses native
+surface/label providers, and uses neutral-surface status and date-highlight
+colors. It is idempotent for nested sheets and does not change the inherited
+light/dark scheme, the global theme, or sibling views. Project, label, and priority
+colors still belong to the content. Custom accent-filled controls must use
+`brandForeground` rather than assuming white text.
+
+Keep the native presentation background uncovered: do not add a full-page palette
+background, replace `presentationBackground`, or simulate glass with extra effects
+in utility sheets. Native `List`/`Form` surfaces and localized field/card fills
+remain appropriate. The What's New sheet, including its guide/history pages, is
+an intentional content-oriented exception and retains the full theme palette.
+System-owned file import and QuickLook presentations retain system styling.
+
+The utility sheet inventory is: Quick Add; create/edit project; rename filter;
+create/edit label; duplicate task; edit comment; due date; reminder; label picker;
+project picker (including move, parent, and default project); home selection;
+relation kind; relation task; notification consent; and app-icon badge consent.
+Reusable sheet views are styled at every presentation boundary, including nested
+pickers. Test palette derivation and environment scoping in VikuDesignSystem;
+validate materials on device with the keyboard, all detents, and accessibility
+appearance settings because package tests do not verify Liquid Glass compositing.
+
+## Project Kanban views
+
+Project and saved-filter screens remember List or a Kanban view ID in on-device
+preferences keyed by account and entity. A first visit defaults to List. The
+first available board is the fallback for a removed view. A saved filter opened
+offline stays in List for that visit and retains its Kanban preference.
+
+Project Kanban keeps a local catalog in server display order, separate from each
+board's downloaded columns, assignments, and positions. Opening Kanban refreshes
+the catalog and downloads the selected view on demand. A view without a
+downloaded snapshot remains selectable offline. Account reload refreshes the
+catalog and rebuilds snapshots only for previously downloaded views that still
+exist. An authoritative catalog can remove a board snapshot while preserving
+queued task intent. Rejected creations can be redirected to a cached manual board.
+
+Kanban refreshes are keyed by project and view within the account worker.
+Assignments are per view and completion belongs to the shared task. A drag that
+completes a task projects the change onto other cached manual boards where the
+task already appears. The sync engine then reads their authoritative placements
+after the move is resolved. A move in a different view from a pending creation
+keeps its own queue entry and waits for the server task ID.
+
+## Kanban task ordering
+
+Project board downloads carry task positions scoped to the downloaded view in
+`KanbanDownload.taskPositions`; canonical tasks do not carry board order. Cached
+assignments retain those positions across bucket movements, completion changes,
+and generic task acknowledgements. New local tasks receive provisional positions
+above the view's existing tasks. After sync, a complete board download adopts
+server positions and may visibly reorder those tasks. Existing caches remain
+readable with provisional ordering until refresh; missing positions preserve
+cached values, with response order as the fallback for previously uncached tasks.
+The existing pending-action and atomic-download safeguards still apply.
+
+## Kanban edge ordering commands
+
+`KanbanTaskOrderingProtocol` exposes `reorderTask` with `.top` / `.bottom`, plus
+`moveTaskToTop` and `moveTaskToBottom` conveniences. The expected bucket and view
+are explicit. Commands never change bucket membership, completion, or task fields.
+This contract is separate from `KanbanBoardRepositoryProtocol`; `AppContainer`
+injects both protocols for the same concrete repository into `KanbanBoardViewModel`.
+Only Kanban menus offer the edge actions, hiding an action when the task is already
+at that edge of the complete bucket. Search does not redefine the bucket's edges.
+Each menu captures its task, view, and bucket so an intervening movement cannot
+redirect a stale action. Concurrent ordering commands are suppressed until local
+acceptance or online confirmation; failures retain the visible order and report
+through the existing toast presenter. Accepted changes reload the repository
+snapshot and animate by task identity unless Reduce Motion is enabled. The native
+menu adapter stays unchanged and List menus do not gain ordering actions.
+
+`OfflineKanbanBoardRepository` changes the cached assignment and inserts a
+`setTaskPosition` queue row in one transaction. Relative intent is durable; a new
+command supersedes older non-in-flight intent for the same task/view at the end of
+the FIFO queue, preserving chronology across tasks. Pending orders are reapplied
+after downloads change the numeric position scale. Archived, automatic, filtered,
+deleted, and foreign-account targets are rejected. Reordering within a full bucket
+is allowed because it does not consume capacity. Local task creation drains first
+so position requests always use a resolved server identity.
+
+The drain reads the complete current board, computes the bucket's edge, and uses
+`PUT /api/v2/tasks/{task}/position` with `project_view_id` and `position`. The
+transport disables automatic retries and validates the response's task/view IDs.
+Position writes are serialized per view. A successful write is confirmed durably
+before downloading the authoritative ordering; download retries never repeat the
+write. After an interrupted request, synchronization first reconciles its submitted
+position or the already-satisfied edge. An ambiguous competing order or changed
+bucket becomes a visible, discardable conflict rather than an automatic overwrite.
+A new explicit command can replace a conflict. Conflicts retain known server
+placement for discard recovery. Successful acknowledgements adopt the complete
+server position scale and reapply newer pending relative intent.
+
+For concurrent remote reorderings within the same bucket, unsubmitted commands
+use the freshest server order and apply the user's explicit edge intent. The
+server remains responsible for concurrent-write ordering and renormalization;
+there is no compare-and-swap API. New tasks arriving remotely after a successful
+command can subsequently occupy an edge.
+
+Saved-filter boards implement the same ordering protocol online only. They refresh
+before resolving an edge, reject tasks with queued canonical changes, write the
+position, and refresh again. Failures retain the last snapshot; offline commands
+are not queued. The existing Pending Sync reader presents durable order commands
+as task updates, with its existing retry/conflict recovery behavior.
+
+## Task actions in List and Kanban
+
+List and Kanban share the project overview's task menu and sheet presentations.
+`KanbanBoardView` accepts resolved `ContextMenuItem` values from its host; it does not own a
+second set of task-editing repositories. Board write capabilities gate the menu,
+and completion uses the board's explicit completion command. Other actions use
+the overview's existing protocol-backed repositories and offline queue. Task edits
+resolve canonical records even when the board contains a task absent from the
+local List query, without inserting it into that list. The label sheet reads live
+board labels while local changes are observed. Upload failures and conflicts use
+the existing Pending Sync recovery flow.
+
+On iOS, `VikuUI.StableContextMenuCard` owns the painted card's native context-menu
+and drag interactions together. Each presentation builds an immutable `UIMenu`
+from the latest actions; local observations continue and update the source card
+without replacing the visible menu. UIKit manages its lifted preview. A request
+for drag items does not start a presentation hold: only `sessionWillBegin` marks
+an actual drag as active. Menu dismissal and actual drag completion jointly
+release the action snapshot, so dragging out of a menu retains the same task identity.
+After lift completes, the controller hides its source card with outer-view alpha,
+preserving layout and live content updates until drop or cancellation animations
+finish. Accepted drops also retain that hold through item-provider decoding and
+the destination's awaited move and snapshot reload. `CardDragPresentation` shares
+this presentation-only handoff. Invalid payloads, failed writes and drops into
+the source column restore the source. A snapshot that removes the source retires
+that controller's painted content permanently, so a late native drag-end callback
+cannot reveal it during SwiftUI's outgoing removal transition. A new controller
+for the same task starts visible. Source identity
+includes its column, so the destination card is visible immediately. Menu dismissal
+cannot reveal the source during an active drag.
+The next presentation uses the newest values. Completion menu commands carry an
+explicit target state to avoid reversing a change already applied by sync. List
+uses the SwiftUI renderer for the same action descriptions. No storage or sync
+work is paused for a menu.
 
 ## Online saved-filter Kanban
 
@@ -721,11 +1010,12 @@ writes, creation, and connection requirements instead of choosing a transport.
 Snapshot queries do not perform networking. The online adapter implements
 `SyncTriggering` for explicit downloads and awaits the server for movements.
 
-Saved-filter bucket membership is kept in memory, while task fields are merged
-into the same account-scoped canonical records used by List and detail. Pending
-local changes and deletions remain protected. Creation from a filter column is
-disabled because it requires selecting a real owning project. Automatic bucket
-rules remain read-only. Saved filters hide the switcher and show List while offline.
+The saved-filter catalog and selected board's bucket membership are kept in
+memory. Task fields are merged into the same account-scoped canonical records
+used by List and detail. Pending local changes and deletions remain protected.
+Creation from a filter column is disabled because it requires selecting a real
+owning project. Automatic bucket rules remain read-only. Saved filters hide the
+switcher and show List while offline.
 A failed online refresh retains the last visible snapshot;
 reopening the app requires downloading the board again.
 
@@ -750,6 +1040,20 @@ in one transaction. Download failure, cancellation before commit, or a failed
 replacement preserves the live cache and queue. Online-only resources remain
 on demand. This recovery does not issue any server mutations.
 
+## Label picker identity
+
+Label pickers read `LabelCatalog` through `LabelRepositoryProtocol`. The local
+adapter returns labels and their local-to-current ID aliases from one database
+snapshot. Features retain that catalog alongside live task selection, and the
+shared picker uses its aliases for deduplication, selection, ordering, and stable
+row identity when sync assigns a server ID. Server-only repositories use the
+default catalog implementation without aliases. A label's title is never its identity.
+The picker fixes section membership at opening; live selection only changes the
+checkbox. Successful creation inserts the new label into the first section.
+Search filters those fixed sections without reassigning membership. Creation
+keeps its search draft visible while pending, then dismisses search and inserts
+the new row into the first section without animation on success; failure preserves the draft.
+
 ## Pending sync diagnostics
 
 Queue recovery eligibility is explicit (`canDiscardConflict` and
@@ -771,3 +1075,419 @@ Settings displays the failure reason directly in the operation row. Structured
 diagnostics stay local and disappear with the queued operation, rather than
 forming a sync history. The original server response can contain submitted
 content.
+
+## Bulk task updates
+
+`TaskBulkUpdateRepositoryProtocol` is separate from full task replacement. Its
+`apply(_:toTaskIDs:)` operation applies one explicit `TaskBulkChange` to every
+selected task and returns the server's updated tasks for reconciliation by ID.
+There are exactly two changes: `.completion(isDone:)` and `.dueDate(_:)`, with
+`setCompletion` and `setDueDate` conveniences. This is a closed set, not a
+generic field-update mechanism. Empty inputs are no-ops and duplicate IDs
+represent one task. The transport rejects unsynced IDs before sending the batch
+and rejects incomplete or mismatched response task IDs.
+
+`VikunjaTaskBulkUpdateRepository` selects `POST /api/v1/tasks/bulk` or
+`PUT /api/v2/tasks/bulk` through `CapabilityProvider.supports(.apiV2)`. Both use
+`task_ids`, a one-entry `fields` list, and a `values` object carrying only that
+field: `done` for completion, `due_date` for due dates. Response decoding uses
+the actual BulkTask object's `tasks` array; v1's Swagger annotation instead
+claims a bare array. The implementation follows the server handlers, not that
+annotation. Server errors propagate without legacy payload or per-task fallbacks.
+The server recomputes relative reminders when the due date changes.
+
+`OfflineTaskRepository` also implements this contract. It changes only the named
+field (plus cached board placement for completion), then writes one queue row per
+task in one transaction: `setCompletion` with `TaskCompletionPayload`, or
+`setDueDate` with `TaskDueDatePayload`. `TaskBulkIntent` decodes either row into
+one shape for the drain, and each kind keeps its own payload so existing queues
+stay readable. A shared batch ID defines a single atomic bulk request; duplicate
+local/remote aliases select one task. A later intent of the same kind replaces a
+pending one for that task, while in-flight intent remains until acknowledged.
+Completion and due-date intents never replace each other. A full task edit that
+changes completion or the due date drops the pending intent of that kind, since
+the edit carries the newer value. Cached relative reminders keep their previous
+time until the server's response replaces them.
+
+`SyncCoordinator` obtains the bulk transport through `InstanceClientFactoryProtocol`.
+The task drain resolves offline creations first, preserves ordering with earlier
+edits and earlier bulk intents of either kind, and claims each batch before
+sending it. All response tasks and queue acknowledgements commit in one
+transaction. New edits and deletions arriving during the request remain
+protected; known successful writes rebase subsequent local intent, and an
+acknowledged full edit supersedes older bulk intents for that task. The baseline
+in each bulk payload stays frozen across pulls so real server conflicts still
+block the batch and use the existing recovery flow.
+
+Failures remain visible per task in Pending Sync as updates. Rejections retain the
+batch for retry. Offline/cancelled requests release claims without counting a
+failed attempt, and a new engine recovers durable claims left by a stopped process.
+The Overdue sections of Today (digest and pinned project or filter) and the
+project overview show a "Reschedule" menu in their header. It moves every overdue
+task the section currently shows to the end of today or tomorrow
+(`DueDateShortcut`, 11:59:59 PM) in one `setDueDate` write. `OverdueRescheduler`
+in `VikuUI` owns its busy state and feedback, like `TaskBulkSelection`. The menu
+is hidden while selecting tasks and disabled while a reschedule or an individual
+completion write is pending. Local acceptance is immediate, so there is no
+spinner; the moved rows animate out of Overdue unless Reduce Motion is on.
+Home and project lists inject the local bulk-completion protocol separately from
+full task editing. Their shared selection bar offers Complete or Reopen for a
+uniform selection and an explicit choice for mixed selections. One target state
+is submitted for every selected task currently shown by the list; hidden tasks
+are excluded. The existing confirmation remains exclusive to deletion.
+
+Kanban cards submit explicit completion intent through their board source. Durable
+boards use `OfflineTaskRepository`, sharing the same transaction and capacity checks
+as task detail and bulk completion. `KanbanCompletion` resolves placement: completing
+uses the configured done bucket; reopening moves from Done to the configured default
+(or leftmost fallback), and otherwise preserves the current bucket. Cached manual
+views are checked together, including local-only tasks and excluding pending deletions.
+A full destination rejects the entire local write or batch without changing tasks,
+placements, or existing queue entries. Selection remains available with one error toast.
+Local capacity errors include the column and project names. Completion feedback
+identifies the rejected action and destination, including outside Kanban. Bulk
+feedback states that no tasks changed. Server errors without destination metadata
+use a Kanban-specific fallback; stored failures retain optional destination context
+and remain compatible with existing queue diagnostics.
+List checkboxes and context-menu completion actions share `TaskListMutator`, which
+restores the original task and shows the capacity error once when local acceptance
+fails. Success haptics follow acceptance. Calendar uses the same injected toast
+presenter as the other lists.
+Accepted server responses reconcile placement without repeating local capacity checks.
+Saved-filter boards retain their online-only commands and pending-intent safeguards.
+
+Completion actions stay disabled during local acceptance, without blocking the
+main thread or showing a spinner. Accepted writes clear selection; local failures
+retain it for retry, while later upload failures use Pending Sync. Observation can
+refresh unrelated fields or remove rows during acceptance; completion responses
+update only the state of identities still present in the view model.
+
+## Comment download coverage
+
+Cached comment ordering compares creation times at whole-second precision:
+Vikunja can return fractional seconds on creation and whole seconds on subsequent
+reads. Synced comments within the same second use ascending server IDs, rather
+than random local UUIDs, as their deterministic tie-break. Pending local comments
+follow synced comments within that second and retain local creation-time order,
+with UUIDs resolving exact local ties. The original timestamps remain stored;
+edits and pulls can change their precision without changing this ordering rule.
+
+Comments remain demand-loaded when opening task details. `TaskCommentSnapshot`
+returns cached comments and the last successful complete download date in one
+local read. `taskCommentSync` stores that coverage per account and task, including
+empty conversations. Both API adapters read every comment page before returning;
+a later-page failure leaves the previous cache and coverage untouched. Unsynced local tasks explicitly report that they have no
+remote conversation yet, so their details never ask to download one. Pull reconciliation and coverage commit atomically; failed
+or cancelled pulls and local writes never establish coverage. Existing caches
+start with unknown coverage until the next successful download.
+
+Task details distinguish unknown coverage, confirmed empty conversations, loading,
+and failed refreshes. Offline reads preserve local comments and explain whether
+the conversation has been downloaded. Retry uses the existing scoped refresh;
+there is no automatic comment prefetch. Account recovery downloads previously
+covered conversations, including empty ones, and replaces their metadata with the
+rest of the account snapshot. Deleting a task cascades its coverage record.
+
+## Database execution and app suspension
+
+The app's `AppExecutionController` owns UIKit background assertions and scheduled
+background-sync callbacks. `DatabaseExecutionLifecycle` tracks foreground access
+and independent background execution windows for the process. On the normal
+background transition, the app closes admission to database writes and cancels
+sync workers unless an independently authorized background operation is still
+running. The transition assertion gives admitted writes time to commit or roll
+back and lets the badge and widget refresh read the committed cache. Scheduled
+sync, notification actions, and App Intents have their own execution windows.
+Closing the final window suspends managed databases synchronously. Normal
+completion waits asynchronously until admitted writes release the writer.
+If iOS expires the assertion, the handler interrupts the writer and returns
+execution immediately, so the normal transition starts draining before expiry.
+
+`LocalStore` opts into GRDB 7.11.1's suspension notifications when constructed with
+the shared lifecycle. Suspension interrupts SQLite work and prevents new writer
+locks; resumed execution permits database access again. Each write also checks
+its execution generation before commit, so a fast suspend/resume cannot commit
+an interrupted transaction. WAL reads remain available. Staging stores used by
+account reload share the lifecycle, while the reload's authorized atomic
+replacement retains its exception to the account-reload write guard.
+
+The lifecycle cancels the coordinator's actual account and reload workers, not
+just callers awaiting them. New sync triggers are suppressed while suspended,
+and cancelled workers settle before replacement. A disappearing screen still
+does not cancel shared work. Suspension-related database interruptions and request
+cancellation propagate as cancellation rather than persisted server failures.
+Bulk claims that cannot be released while suspended are recovered by the existing
+replay recovery on the next pass. Kanban's existing safeguards for unconfirmed
+non-idempotent requests remain in force; cancellation does not authorize blindly
+repeating them.
+
+Screen-bound local reads treat cancellation separately from operational errors.
+They preserve loaded content, reset interrupted initial loads to idle for retry,
+and check cancellation and load identity before publishing snapshots. A cancelled
+older load cannot reset a newer load's state. Account task reads and project
+summary groups propagate cancellation instead of interpreting it as an empty
+result; unrelated per-project failures remain best effort. `LocalScreenSync`
+stops before starting server work if its initial local reload was cancelled.
+
+Local-store observation streams recreate their GRDB iterators after a suspension
+interruption and await resumed execution without polling. Cancellation of the
+consumer still ends observation. No feature imports GRDB or handles UIKit
+execution windows. GRDB documents this suspension API as experimental; tests cover
+transaction rollback, queued-intent preservation, overlapping execution windows,
+worker cancellation and observation continuity. Physical-device validation
+without a debugger remains necessary for the iOS suspension boundary. Transaction
+performance investigation is separate (VIKU-193).
+
+## Structured task search
+
+Search uses `TaskSearchRepositoryProtocol` with `TaskSearchQuery`, separately from
+`TaskRepositoryProtocol.searchTasks(query:)`, whose literal semantics remain for
+relation pickers. `QuickAddParser.searchQuery` shares the creation tokenizer and
+escape handling, but never interprets dates or creates labels. Search reads the
+existing Quick Add syntax preference; off means literal title search.
+
+`OfflineTaskRepository` resolves names and reads effective task state in one
+account-scoped database snapshot. Known labels combine with OR, while title,
+project and priority combine with AND. Duplicate names include all matching IDs,
+including local identities. Unknown names are stripped and ignored; no resolved
+filters and no remaining text matches all visible local tasks. Only the first
+project and priority token applies. Label matching includes queued additions and
+removals after failures/conflicts and through local-to-remote identity changes.
+Queries do not trigger sync, and results do not observe ongoing local changes.
+There is no new remote-search capability or database migration. Search's row
+project lookup uses EntityID so offline-created projects can render.
+
+## Relations when deleting tasks
+
+`OfflineTaskRepository` hides relations to either identity of a task with a queued
+local deletion, including failed or in-flight deletions. Confirmed relation rows
+and incoming queued relation commands remain available until deletion is confirmed,
+so recovery can restore them. New relation commands reject either endpoint while
+it is pending deletion, and the drain defers existing commands involving it.
+
+Once a local deletion succeeds (including an already-absent server task),
+`TaskRelationDeletion` removes incoming cached references and queued relation
+commands involving either endpoint in the same transaction as the task removal.
+Never-synced task deletion performs the same queue cleanup immediately. Late
+relation responses cannot rebuild references after a task or command is removed.
+The incoming-reference lookup uses an account/remote-target composite index.
+
+Remote downloads continue to replace each fetched task's complete relation set.
+A missing local target alone is not proof of deletion: a partial download can
+omit an uncached task or a task moved to an unavailable project. Such relations
+retain their server-provided summary until an authoritative refresh replaces them.
+
+## Attachment metadata cache
+
+`CachedTaskAttachmentRepository`, composed by `AppContainer`, wraps the existing
+API adapter and persists metadata in `VikunjaPersistence`. Features access it
+through `TaskAttachmentRepositoryProtocol`: `cachedAttachmentSnapshot` is a local
+read, while `fetchAttachments` explicitly downloads the complete remote catalog.
+File bytes are never stored in this cache; opening, uploading and deleting files
+continue to require the server. Existing temporary QuickLook files are unchanged.
+
+`taskAttachment` preserves the server's ordering and the displayed file metadata.
+`taskAttachmentCatalog` tracks complete-download coverage, including confirmed
+empty lists. Upload responses can establish individual entries without claiming
+complete coverage. Tables are scoped to account and canonical task identity and
+cascade when tasks/projects are removed. Account snapshots include these records
+for reload guards and replacement; account recovery clears this demand-loaded
+cache rather than adding attachment downloads to the account sync.
+
+Task details display saved rows or a confirmed empty list before requesting the
+server, without showing a refresh spinner or clearing the section. Failed updates
+retain the saved information and offer an inline notice and retry; cancellation
+does not show an error. Without cached metadata, the initial request uses the
+half-second spinner delay and minimum one-second visibility. Downloads finishing
+before that delay never show a spinner. Presentation respects Reduce Motion and
+does not delay networking or persistence. Reopening details, explicit retry and
+refresh request a fresh catalog; there is no global attachment prefetch or
+attachment mutation queue.
+
+A full catalog and its coverage commit in one transaction only after every API
+page succeeds. Persisted request revisions prevent late reads, including reads
+from another repository instance, from overwriting a newer request or a successful
+upload/deletion. Writes invalidate reads at their start and again when confirmed.
+A removed task or replaced account cache cannot be recreated by a late response.
+
+After server confirmation, metadata reconciliation is awaited independently of
+caller cancellation and still respects database suspension/reload guards. A local
+cache rejection cannot turn a confirmed remote mutation into a reported failure;
+the next complete refresh repairs any stale metadata.
+
+Cached attachment content uses an identity transition and bypasses the initial
+presentation wait unless a spinner was actually shown. Only subsequent catalog
+changes animate. Attachment notices use the catalog request's own outcome, never
+the historical offline state of comment synchronization. Unknown catalogs render
+one failure message; saved catalogs render one secondary note. Connection notes
+in both attachment and comment sections use caption typography. Explicit retry
+shows immediate text feedback and clears its own stale error on success.
+
+The attachment adapter consults the injected reachability monitor before remote
+operations and rejects a confirmed disconnected path immediately. Startup unknown
+status does not reject an explicit request, and every retry reads the current
+path again. A reachable path does not guarantee that the server responds; opening
+a file immediately marks its row as opening, prevents duplicate taps and clears
+that feedback on success, error or cancellation. File failures use action-specific
+feedback rather than the generic automatic-sync promise.
+
+Task details check the same connection before opening the attachment source picker.
+Files, Photos, and Camera feed the existing single-file upload. Photos requests
+the selected image's current representation, and the native camera capture is
+encoded as full-resolution JPEG. A rejected upload creates no queued write.
+The networking adapters map Vikunja's per-file size error and HTTP 413 to the
+same localized error, and only a confirmed attachment is shown as uploaded.
+
+## Session recovery synchronization
+
+Saving credentials for an existing connection registers a fresh account pass
+with `SyncCoordinator` before Settings reports the account change. Recovery is
+scheduled without awaiting networking. While it is pending, `prepare()` must
+synchronize even if project/task download markers already exist. The last local
+snapshot and pending writes remain available; failure leaves recovery pending
+for explicit retry, connectivity restoration, or the next foreground sync.
+
+Recovery shares the normal worker and does not cancel submitted mutations.
+Each pass resolves the current account again. An authentication revision can only
+be acknowledged by a successful pass started with that revision, so an older
+pass cannot suppress the new login's refresh. No recovery path clears the queue
+or bypasses conflict handling. The app tracks a session-only credential revision
+per connection to rebuild the active tab shell even when account metadata is
+unchanged; editing an inactive account does not reset the active shell.
+
+`AccountStoreProtocol.updateSession` compares the expected account and credential
+before committing automatic renewal or an expired-session flag. The Keychain
+store serializes that comparison and write with other operations on its actor.
+Late renewal responses cannot overwrite a login already saved through that store;
+token resolution re-reads account state and retries a superseded renewal against
+the new credential. This is not a cross-process Keychain transaction: app/widget
+renewal coordination across separate processes remains outside this guarantee.
+
+Today keeps cached content during recovery and displays an actionable failure
+when the empty cache cannot be refreshed. Its spinner presentation waits one
+second, then remains visible for at least one second without delaying the sync.
+New connections and onboarding keep their initial-download lifecycle. Changing
+server/user identity remains separate work (VIKU-234).
+
+## Fixed connection identity
+
+An existing connection keeps its normalized base URL and server-local user ID.
+Using another server/user requires explicitly adding another connection. New
+password, OIDC and API-token authentication resolves the actual current user
+before persisting credentials; `AuthSession.user` is no longer a placeholder.
+The candidate bearer is used only for that validation request and is never
+installed in the shared account token provider before acceptance.
+
+`InstanceAccount.userID` and `username` are optional for compatibility with older
+beta accounts. The first successful user lookup (or successful reauthentication
+when the old session is unusable) establishes a legacy binding once. Account user resolution completes any automatic renewal before capturing the
+credential snapshot, pins the user request to that bearer, and conditionally
+binds against that same stored session. A different explicit login invalidates
+the response; normal token rotation must not prevent the first binding. This is an
+explicit beta trust-on-first-success policy, not reconstruction of historical
+cache ownership. A changed server behind the same URL and repair of previously
+mixed/stranded data remain outside this guarantee. The server-local ID, not a
+mutable username or email, identifies the user.
+
+`KeychainAccountStore` restricts ordinary metadata updates to the connection
+name. Verified explicit logins use `replaceSession`, comparing the expected
+account and credential on its actor before committing. The same path establishes
+legacy identity from credential-matched user reads. Established identities cannot
+change or be cleared, and adding an existing account ID cannot bypass the guard.
+Automatic refresh retains `updateSession`'s conditional replacement. Session writes
+restore the previous secret if writing the account index fails. These are
+serialized in-process operations, not a cross-process Keychain transaction.
+
+Settings separates local name changes from reauthentication. Name-only saves
+preserve credentials and pending work and do not schedule recovery. Reauthentication
+registers shared recovery before publishing completion. The view delays only its
+navigation/account-change notification until spinner presentation has completed;
+networking and persistence are never held for that presentation wait.
+`RootView` keys the tab shell by account ID and credential revision. Renames keep
+navigation intact and do not refresh remote account settings; account switches
+and accepted credential revisions rebuild the shell as before.
+
+Package regressions cover rejected identity changes, unchanged remote
+destinations and preserved intent that can subsequently drain on the source.
+
+## Widgets and shared synchronization
+
+Today and Calendar timelines render `LocalTaskSnapshotReader`'s shared database
+state, including pending completion changes, rather than rendering independent
+API responses. Gallery snapshots only read locally. Recent downloaded snapshots
+repaint immediately from the database, without starting another network pass for
+every interaction reload. Stale timeline refreshes may run the existing account
+sync engine first, with an eight-second cancellation budget;
+cancellation reaches the actual coordinator worker and the extension's shared
+credential renewal. Confirmed credential rotations are still persisted. Interactive completion saves
+an explicit target through `OfflineTaskRepository`'s field-specific completion
+queue and updates the badge after local acceptance. An upload-only scope sends
+that task's changes without downloading the account or comments. AppIntent-backed
+checkbox Toggles draw from the toggle configuration's optimistic state, so the
+checkbox responds while the intent is still uploading. Upload failure preserves local acceptance. The pending
+indicator remains until queued work is resolved; failure/conflict recovery stays
+in the app's Pending Sync screen. Existing widget task identities remain remote
+IDs, so never-synced tasks remain excluded. Each action carries its connection ID
+from the timeline to prevent account switches from redirecting it.
+
+Widget reloads are requests, not a guarantee that every configured widget will
+redraw immediately. WidgetKit guarantees a timeline reload for the widget that
+performs an interaction; other configured widgets may be scheduled under their
+own refresh budgets. Opening the containing app changes the scheduling context.
+See [Keeping a widget up to date](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date).
+An interaction batches local acceptance and sync callbacks until its bounded work
+finishes. A successful interaction from one known task-widget kind explicitly
+reloads only the other kind; WidgetKit reloads the source and its families
+automatically. The intent carries its source kind from the rendered row. Unknown
+origins (including older archived intents), failed intents and overlapping
+interactions from different kinds explicitly reload both to avoid relying on an
+earlier source's already-completed automatic refresh. These requests do not reload
+Quick Add widgets or Control Center controls, whose content did not change.
+Overlapping interactions flush together, and cancellation flushes accepted
+changes without leaving batching active. This reduces redundant requests; it does
+not bypass WidgetKit's scheduling or prove that an observed delay is budget-related.
+
+All production queue drains and account replacements go through `SyncCoordinator`.
+A `syncOwnership` row serializes each account across app and extension processes.
+Acquisition and release use short SQLite transactions; there is no file lock or
+SQLite transaction held during network awaits. Ownership does not expire while
+its process is alive, so a slow or suspended worker cannot be displaced while its
+request might still be executing. A process-local registry distinguishes completed
+workers from active workers in the same process. Confirmed process death permits
+recovery; a process start timestamp distinguishes PID reuse when available.
+Process-status access failures are treated as busy, never as permission to send
+concurrently. Every new synchronization entry point must honor this ownership.
+
+Ownership cleanup is attempted from an uncancelled task, but still obeys
+`DatabaseExecutionLifecycle`. If execution has already expired, cleanup does not
+reopen the suspended database: the owning process reclaims its completed worker's
+record on its next execution. Another process conservatively defers until that
+happens or it can establish the owner's death. This favors preventing duplicate
+submissions over immediate availability. Ownership does not provide server-side
+exactly-once delivery after a lost response; existing mutation-specific replay
+and conflict safeguards still apply.
+
+Darwin notifications invalidate GRDB observations after committed local writes,
+without carrying account data or making the receiver synchronize recursively.
+Foreground activation explicitly invalidates again to cover notifications missed
+while suspended. A replacement snapshot checks its original account snapshot in
+the replacement transaction, rejecting edits committed by the other process during
+its download. Sync requests widget reloads only when visible local tasks, projects
+or pending-work presence changed. App badge reads also use local data. The small
+Today summary and badge count unfinished overdue and due-today tasks, before
+capping widget rows; completed tasks remain in today's list for reopening.
+Upcoming summary counts also exclude completed tasks. The app mirrors its badge
+preference into the App Group on launch and setting changes; widget local
+acceptance and sync changes update the badge directly, including offline
+acceptance. Disabled badges are cleared, unavailable snapshots preserve the last
+count, and late reads cannot overwrite newer refresh requests. UI testing uses
+an isolated preference suite.
+
+Package tests cover independent database connections, competing coordinators,
+owner process termination, worker cancellation, expired execution cleanup,
+external-change observation, pending completion reads, replacement races and
+widget deadlines. Before release, validate on a physical device without a debugger:
+app/extension process-status permissions and death recovery; expiration during
+networking; fast background/foreground transitions; offline taps and reconnection;
+and multiple visible widgets. Simulator builds and host package tests do not
+establish those iOS lifecycle and sandbox guarantees.

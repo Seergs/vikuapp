@@ -12,6 +12,8 @@ import VikuUI
 @MainActor
 @Observable
 public final class TodayViewModel {
+    public let bulkSelection: TaskBulkSelection
+    public let overdueRescheduler: OverdueRescheduler
     public private(set) var tasks: [VikunjaTask] = []
     /// Looked up per row for the project color dot + name, since a task only
     /// carries its `projectID`.
@@ -29,7 +31,11 @@ public final class TodayViewModel {
     public private(set) var allProjects: [Project] = []
     /// Every label on the instance, for the label picker sheet - loaded
     /// lazily via `loadAllLabels()`, mirroring `allProjects`.
-    public private(set) var allLabels: [Label] = []
+    public private(set) var labelCatalog = LabelCatalog(labels: [])
+    public var allLabels: [Label] {
+        labelCatalog.labels
+    }
+
     /// Candidates for the "add relation" task picker, from the most recent
     /// `searchTasksForRelation(for:query:)` call.
     public private(set) var relationSearchResults: [VikunjaTask] = []
@@ -43,15 +49,6 @@ public final class TodayViewModel {
     /// regardless (`AppTab.title`) — only the in-screen title changes.
     public var title: String {
         pinnedSelection?.title ?? String(localized: "Today", bundle: .module)
-    }
-
-    public var datedTaskCount: Int {
-        tasks.filter { $0.dueDate != nil }.count
-    }
-
-    public var pendingSubtitle: String {
-        let pending = tasks.filter { $0.dueDate != nil && !$0.isDone }.count
-        return String(localized: "\(pending) tasks pending", bundle: .module)
     }
 
     /// Keep an initial-sync failure visible even if a subsequent local
@@ -69,7 +66,10 @@ public final class TodayViewModel {
     private let taskLoader: AccountTaskLoader
     private let mutator: TaskListMutator
     private let taskRepository: TaskRepositoryProtocol
+    private let bulkUpdateRepository: TaskBulkUpdateRepositoryProtocol
     private let projectRepository: ProjectRepositoryProtocol
+    private var hasRequestedLabels = false
+    private var labelCatalogVersion = 0
     private let labelRepository: LabelRepositoryProtocol
     private let relationRepository: TaskRelationRepositoryProtocol
     private let toastPresenter: ToastPresenting
@@ -80,10 +80,16 @@ public final class TodayViewModel {
     private var loadVersion = 0
     private var completionState = TaskCompletionState()
 
+    /// Finish an individual local write before allowing a bulk selection.
+    var hasPendingCompletionWrites: Bool {
+        completionState.hasPendingChanges
+    }
+
     public init(
         syncTrigger: SyncTriggering,
         localData: LocalDataObserving,
         taskRepository: TaskRepositoryProtocol,
+        bulkUpdateRepository: TaskBulkUpdateRepositoryProtocol,
         projectRepository: ProjectRepositoryProtocol,
         labelRepository: LabelRepositoryProtocol,
         relationRepository: TaskRelationRepositoryProtocol,
@@ -91,6 +97,8 @@ public final class TodayViewModel {
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
         homeSelectionCache: HomeSelectionCaching = NoopHomeSelectionCaching(),
     ) {
+        self.bulkSelection = TaskBulkSelection(toastPresenter: toastPresenter)
+        self.overdueRescheduler = OverdueRescheduler(toastPresenter: toastPresenter)
         self.synchronization = LocalScreenSync(
             trigger: syncTrigger, localData: localData, toastPresenter: toastPresenter,
         )
@@ -105,6 +113,7 @@ public final class TodayViewModel {
             errorMessage: { ($0 as? VikunjaError)?.displayMessage ?? $0.localizedDescription },
         )
         self.taskRepository = taskRepository
+        self.bulkUpdateRepository = bulkUpdateRepository
         self.projectRepository = projectRepository
         self.labelRepository = labelRepository
         self.relationRepository = relationRepository
@@ -119,6 +128,7 @@ public final class TodayViewModel {
     /// spinner mid-refresh would tear down the `List` that owns the
     /// in-flight `.refreshable` task, cancelling its request underneath it.
     public func load() async {
+        guard !Task.isCancelled else { return }
         loadVersion += 1
         let version = loadVersion
         let hadContent = loadState == .loaded
@@ -126,33 +136,37 @@ public final class TodayViewModel {
             loadState = .loading
         }
         do {
+            try Task.checkCancellation()
             if let pinned = homeSelectionCache.cachedHomeSelection() {
                 try await loadPinned(pinned, version: version)
             } else {
-                pinnedSelection = nil
                 try await loadDigest(version: version)
+                try Task.checkCancellation()
+                guard version == loadVersion else { return }
+                pinnedSelection = nil
             }
+            try Task.checkCancellation()
             guard version == loadVersion else { return }
             loadState = .loaded
-        } catch let error as VikunjaError {
-            guard version == loadVersion else { return }
-            if hadContent {
-                toastPresenter.show(error.displayMessage, style: .error)
-            } else {
-                loadState = .failure(error.displayMessage)
-            }
         } catch {
             guard version == loadVersion else { return }
+            if error is CancellationError || Task.isCancelled {
+                loadState = hadContent ? .loaded : .idle
+                return
+            }
+            let message = (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
             if hadContent {
-                toastPresenter.show(error.localizedDescription, style: .error)
+                toastPresenter.show(message, style: .error)
             } else {
-                loadState = .failure(error.localizedDescription)
+                loadState = .failure(message)
             }
         }
     }
 
     private func loadDigest(version: Int) async throws {
         let result = try await taskLoader.loadAllTasks()
+        await loadRequestedLabels()
+        try Task.checkCancellation()
         guard version == loadVersion else { return }
         projectsByID = result.projectsByID
         tasks = completionState.applying(to: result.tasks)
@@ -171,10 +185,12 @@ public final class TodayViewModel {
     /// Settings row and this screen's title stay current.
     private func loadPinned(_ pinned: CachedHomeSelection, version: Int) async throws {
         let projects = try await projectRepository.fetchProjects()
+        try Task.checkCancellation()
         guard version == loadVersion else { return }
         guard let current = projects.first(where: { $0.id.remoteValue == pinned.id }) else {
             // An empty, not-yet-downloaded cache cannot invalidate a saved pin.
             guard try await synchronization.hasInitialSnapshot() else { return }
+            try Task.checkCancellation()
             guard version == loadVersion else { return }
             homeSelectionCache.setCachedHomeSelection(nil)
             pinnedSelection = nil
@@ -190,6 +206,8 @@ public final class TodayViewModel {
         }
 
         let fetchedTasks = try await taskRepository.fetchTasks(projectID: .remote(pinned.id))
+        await loadRequestedLabels()
+        try Task.checkCancellation()
         guard version == loadVersion else { return }
         let refreshed = CachedHomeSelection(
             id: current.id.remoteValue ?? pinned.id, title: current.title, hexColor: current.hexColor,
@@ -210,6 +228,7 @@ public final class TodayViewModel {
     /// local flip back if the server rejects it — so a failed request never
     /// leaves the row showing a state the server doesn't actually have.
     public func toggleDone(_ task: VikunjaTask) async {
+        guard !bulkSelection.isSelecting, !bulkSelection.isPerformingAction else { return }
         guard let index = tasks.firstIndex(where: { $0.id == task.id }),
               tasks[index].isDone == task.isDone else { return }
         let original = tasks[index]
@@ -256,15 +275,16 @@ public final class TodayViewModel {
     /// task update endpoint, so this routes through the label repository
     /// rather than `mutator.persistSetPriority`'s `repository.update(_:)`.
     public func toggleLabel(_ task: VikunjaTask, _ label: Label) async {
+        let label = labelCatalog.canonicalLabel(label)
         loadVersion += 1
         guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return }
         let original = tasks[index]
         var updated = original
-        let isAdding = !updated.labels.contains(label)
+        let isAdding = !updated.labels.contains { labelCatalog.canonicalID(for: $0.id) == label.id }
         if isAdding {
             updated.labels.append(label)
         } else {
-            updated.labels.removeAll { $0.id == label.id }
+            updated.labels.removeAll { labelCatalog.canonicalID(for: $0.id) == label.id }
         }
         tasks[index] = updated
         let result = await mutator.persistToggleLabel(
@@ -277,17 +297,36 @@ public final class TodayViewModel {
     /// Failures leave `allLabels` at whatever it already was, mirroring
     /// `loadMoveCandidates()`.
     public func loadAllLabels() async {
-        allLabels = await (try? labelRepository.fetchLabels()) ?? allLabels
+        hasRequestedLabels = true
+        labelCatalogVersion += 1
+        let version = labelCatalogVersion
+        if let catalog = try? await labelRepository.fetchLabelCatalog(), version == labelCatalogVersion {
+            labelCatalog = catalog
+        }
+    }
+
+    private func loadRequestedLabels() async {
+        if hasRequestedLabels {
+            await loadAllLabels()
+        }
     }
 
     /// Creates a new label on the instance and attaches it to `task` -
     /// mirrors `TaskDetailViewModel.createAndAddLabel(title:hexColor:)`.
-    public func createAndAddLabel(_ task: VikunjaTask, title: String, hexColor: String) async {
+    @discardableResult
+    public func createAndAddLabel(_ task: VikunjaTask, title: String, hexColor: String) async -> Label? {
         guard let created = try? await labelRepository.create(Label(id: 0, title: title, hexColor: hexColor)) else {
-            return
+            return nil
         }
-        allLabels.append(created)
+        labelCatalogVersion += 1
+        labelCatalog.labels.append(created)
         await toggleLabel(task, created)
+        await loadAllLabels()
+        let canonical = labelCatalog.canonicalLabel(created)
+        let attached = tasks.first(where: { $0.id == task.id })?.labels.contains {
+            labelCatalog.canonicalID(for: $0.id) == canonical.id
+        } ?? false
+        return attached ? canonical : nil
     }
 
     /// Searches every task the account can see for the "add relation" task
@@ -358,6 +397,51 @@ public final class TodayViewModel {
         }
     }
 
+    public func setSelectedCompletion(isDone: Bool, visibleTasks: [VikunjaTask]) async {
+        guard !completionState.hasPendingChanges else { return }
+        await bulkSelection.setCompletion(visibleTasks: visibleTasks, isDone: isDone) { selected in
+            loadVersion += 1
+            let updated = try await bulkUpdateRepository.setCompletion(taskIDs: selected.map(\.id), isDone: isDone)
+            loadVersion += 1
+            for task in updated {
+                guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { continue }
+                // Local observations may refresh other fields while the write is pending.
+                tasks[index].isDone = task.isDone
+            }
+            if isDone {
+                hapticPresenter.play(.success)
+            }
+        }
+    }
+
+    /// Moves every overdue task the list shows to the end of today or
+    /// tomorrow in one bulk write. Waits for pending individual completion
+    /// writes, like bulk completion, and is unavailable while selecting.
+    public func rescheduleOverdue(_ overdueTasks: [VikunjaTask], to shortcut: DueDateShortcut) async {
+        guard !completionState.hasPendingChanges, !bulkSelection.isSelecting else { return }
+        await overdueRescheduler.reschedule(overdueTasks, to: shortcut) { ids, dueDate in
+            loadVersion += 1
+            let updated = try await bulkUpdateRepository.setDueDate(taskIDs: ids, dueDate: dueDate)
+            loadVersion += 1
+            for task in updated {
+                guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { continue }
+                // Local observations may refresh other fields while the write is pending.
+                tasks[index].dueDate = task.dueDate
+            }
+        }
+    }
+
+    /// Accepted local deletions disappear immediately; rejected items remain selected.
+    public func deleteSelectedTasks(visibleTasks: [VikunjaTask]) async {
+        loadVersion += 1
+        await bulkSelection.delete(visibleTasks: visibleTasks) { task in
+            guard await mutator.delete(task, showsFeedback: false) else { return false }
+            loadVersion += 1
+            tasks.removeAll { $0.id == task.id }
+            return true
+        }
+    }
+
     /// Loads every project on the instance, for the "Move to Project"
     /// picker. Failures leave `allProjects` at whatever it already was.
     public func loadMoveCandidates() async {
@@ -391,6 +475,7 @@ public final class TodayViewModel {
             projectRepository: projectRepository,
             toastPresenter: toastPresenter,
             hapticPresenter: hapticPresenter,
+            toastOpensTask: true,
         )
     }
 
@@ -412,7 +497,12 @@ public final class TodayViewModel {
     }
 
     public func observeLocalChanges() async {
-        await synchronization.observe { await self.load() }
+        await synchronization.observe {
+            if self.hasRequestedLabels {
+                await self.loadAllLabels()
+            }
+            await self.load()
+        }
     }
 
     public func refresh() async {

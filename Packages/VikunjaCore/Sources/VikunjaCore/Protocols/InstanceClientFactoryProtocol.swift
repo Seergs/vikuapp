@@ -24,6 +24,11 @@ public protocol InstanceClientFactoryProtocol: Sendable {
         tokenProvider: @escaping @Sendable () async throws -> String?,
     ) -> TaskRepositoryProtocol
 
+    func makeTaskBulkUpdateRepository(
+        baseURL: URL,
+        tokenProvider: @escaping @Sendable () async throws -> String?,
+    ) -> TaskBulkUpdateRepositoryProtocol
+
     func makeLabelRepository(
         baseURL: URL,
         tokenProvider: @escaping @Sendable () async throws -> String?,
@@ -49,6 +54,11 @@ public protocol InstanceClientFactoryProtocol: Sendable {
         tokenProvider: @escaping @Sendable () async throws -> String?,
     ) -> UserRepositoryProtocol
 
+    func makeUserAvatarRepository(
+        baseURL: URL,
+        tokenProvider: @escaping @Sendable () async throws -> String?,
+    ) -> UserAvatarRepositoryProtocol?
+
     func makeBucketRepository(
         baseURL: URL,
         tokenProvider: @escaping @Sendable () async throws -> String?,
@@ -63,4 +73,13 @@ public protocol InstanceClientFactoryProtocol: Sendable {
         baseURL: URL,
         tokenProvider: @escaping @Sendable () async throws -> String?,
     ) -> FilterRepositoryProtocol
+}
+
+public extension InstanceClientFactoryProtocol {
+    func makeUserAvatarRepository(
+        baseURL _: URL,
+        tokenProvider _: @escaping @Sendable () async throws -> String?,
+    ) -> UserAvatarRepositoryProtocol? {
+        nil
+    }
 }

@@ -72,17 +72,28 @@ enum VikunjaEndpoints {
         Endpoint(path: "/api/v1/tasks/\(id)", method: .delete)
     }
 
+    static func updateTasksInBulk(dto: TaskBulkUpdateRequestDTO) throws -> Endpoint {
+        try .encoding(path: "/api/v1/tasks/bulk", method: .post, body: dto)
+    }
+
     /// `GET /api/v1/tasks` (not `/tasks/all` — that path was renamed for
     /// consistency with other collection endpoints in
     /// go-vikunja/vikunja#1988; on a server past that change, the old path
     /// gets matched by `/tasks/{id}` instead, with `id="all"` failing to
     /// bind as an int — a 400 "Invalid model provided").
-    static func searchTasks(query: String) -> Endpoint {
-        Endpoint(path: "/api/v1/tasks", queryItems: [URLQueryItem(name: "s", value: query)])
+    static func searchTasks(query: String, page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v1/tasks",
+            queryItems: [URLQueryItem(name: "s", value: query)]
+                + (page.map { [URLQueryItem(name: "page", value: String($0))] } ?? []),
+        )
     }
 
-    static func projects() -> Endpoint {
-        Endpoint(path: "/api/v1/projects")
+    static func projects(page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v1/projects",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func project(id: Int) -> Endpoint {
@@ -101,8 +112,11 @@ enum VikunjaEndpoints {
         Endpoint(path: "/api/v1/projects/\(id)", method: .delete)
     }
 
-    static func labels() -> Endpoint {
-        Endpoint(path: "/api/v1/labels")
+    static func labels(page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v1/labels",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func createLabel(dto: LabelDTO) throws -> Endpoint {
@@ -141,8 +155,11 @@ enum VikunjaEndpoints {
         Endpoint(path: "/api/v1/tasks/\(taskID)/relations/\(kind.rawValue)/\(otherTaskID)", method: .delete)
     }
 
-    static func comments(taskID: Int) -> Endpoint {
-        Endpoint(path: "/api/v1/tasks/\(taskID)/comments")
+    static func comments(taskID: Int, page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v1/tasks/\(taskID)/comments",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func createComment(taskID: Int, text: String) throws -> Endpoint {
@@ -165,8 +182,11 @@ enum VikunjaEndpoints {
         Endpoint(path: "/api/v1/tasks/\(taskID)/comments/\(commentID)", method: .delete)
     }
 
-    static func taskAttachments(taskID: Int) -> Endpoint {
-        Endpoint(path: "/api/v1/tasks/\(taskID)/attachments")
+    static func taskAttachments(taskID: Int, page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v1/tasks/\(taskID)/attachments",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func uploadTaskAttachment(taskID: Int, form: MultipartFormData) -> Endpoint {
@@ -202,8 +222,11 @@ enum VikunjaEndpoints {
         try .encoding(path: "/api/v1/user/settings/general", method: .post, body: dto)
     }
 
-    static func webhooks(projectID: Int) -> Endpoint {
-        Endpoint(path: "/api/v1/projects/\(projectID)/webhooks")
+    static func webhooks(projectID: Int, page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v1/projects/\(projectID)/webhooks",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func createWebhook(projectID: Int, dto: WebhookDTO) throws -> Endpoint {
@@ -222,8 +245,11 @@ enum VikunjaEndpoints {
         Endpoint(path: "/api/v1/webhooks/events")
     }
 
-    static func userWebhooks() -> Endpoint {
-        Endpoint(path: "/api/v1/user/settings/webhooks")
+    static func userWebhooks(page: Int? = nil) -> Endpoint {
+        Endpoint(
+            path: "/api/v1/user/settings/webhooks",
+            queryItems: page.map { [URLQueryItem(name: "page", value: String($0))] } ?? [],
+        )
     }
 
     static func createUserWebhook(dto: WebhookDTO) throws -> Endpoint {

@@ -5,30 +5,116 @@ import VikunjaCore
 import VikuUI
 
 /// The Attachments section: the task's uploaded files, an upload-in-progress
-/// row, or an empty/error placeholder. The header's "+ Add" button opens the
-/// file importer (disabled while an upload is in flight).
+/// row, or a load error. The header's "+ Add" button opens the
+/// source picker when another attachment isn't being added.
 struct AttachmentsSection: View {
     @Bindable var viewModel: TaskDetailViewModel
-    let onAdd: () -> Void
     let onOpen: (TaskAttachment) -> Void
     let onDelete: (TaskAttachment) -> Void
+    let onAdd: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.vikuPalette) private var palette
+    @State private var presentation = AttachmentLoadingPresentation()
+    @State private var presentationOrigin = ContinuousClock.now
+    @State private var uploadPresentation = LoadingPresentation()
+
+    private var isLoading: Bool {
+        viewModel.attachmentsLoadState.isLoading
+    }
+
+    private var isWaiting: Bool {
+        presentation.shouldWait(isLoading: isLoading)
+    }
+
+    private var showsSection: Bool {
+        !viewModel.attachments.isEmpty || viewModel.attachmentsLoadState.failureMessage != nil
+            || viewModel.attachmentsNotice != nil || viewModel.isRetryingAttachments
+            || presentation.showsSpinner || uploadPresentation.isVisible
+    }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if showsSection {
+                section
+            }
+        }
+        .task(id: isLoading) { await updatePresentation() }
+        .task(id: viewModel.isAddingAttachment) {
+            uploadPresentation.setLoading(viewModel.isAddingAttachment)
+            let clock = ContinuousClock()
+            while let nextUpdate = uploadPresentation.nextUpdate, !Task.isCancelled {
+                do { try await clock.sleep(until: nextUpdate) } catch { return }
+                uploadPresentation.advance()
+            }
+        }
+        .onDisappear {
+            presentation = AttachmentLoadingPresentation()
+            presentationOrigin = .now
+            uploadPresentation = LoadingPresentation()
+        }
+    }
+
+    private var section: some View {
         SectionBlock(
             title: String(localized: "Attachments", bundle: .module),
-            count: viewModel.attachments.isEmpty ? nil : "\(viewModel.attachments.count)",
+            count: isWaiting || viewModel.attachments.isEmpty ? nil : "\(viewModel.attachments.count)",
             trailing: AnyView(
                 SectionHeaderButton(title: String(localized: "Add", bundle: .module), action: onAdd)
-                    .disabled(viewModel.isUploadingAttachment),
+                    .disabled(viewModel.isAddingAttachment)
+                    .accessibilityLabel(Text("Add Attachment", bundle: .module))
+                    .accessibilityIdentifier("taskDetail.addAttachment"),
             ),
         ) {
-            AttachmentsList(
-                attachments: viewModel.attachments,
-                loadState: viewModel.attachmentsLoadState,
-                isUploading: viewModel.isUploadingAttachment,
-                onOpen: onOpen,
-                onDelete: onDelete,
+            if isWaiting {
+                if presentation.showsSpinner || viewModel.isRetryingAttachments {
+                    HStack(spacing: VikuSpacing.sm) {
+                        if presentation.showsSpinner {
+                            ProgressView()
+                        }
+                        Group {
+                            if viewModel.isRetryingAttachments {
+                                Text("Retrying…", bundle: .module)
+                            } else {
+                                Text("Loading attachments…", bundle: .module)
+                            }
+                        }
+                        .font(VikuFont.subheadline)
+                        .foregroundStyle(palette.textTertiary)
+                    }
+                    .frame(minHeight: VikuSpacing.xxl)
+                }
+            } else {
+                AttachmentsList(
+                    attachments: viewModel.attachments,
+                    loadState: viewModel.attachmentsLoadState,
+                    notice: viewModel.attachmentsNotice,
+                    canRetry: !viewModel.isRefreshingAttachments,
+                    isRetrying: viewModel.isRetryingAttachments,
+                    openingAttachmentID: viewModel.openingAttachmentID,
+                    onOpen: onOpen,
+                    onDelete: onDelete,
+                    onRetry: { Task { await viewModel.retryAttachmentsDownload() } },
+                )
+                .transition(.identity)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: viewModel.attachments)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: viewModel.attachmentsNotice)
+            }
+            if uploadPresentation.isVisible {
+                AttachmentUploadingRow()
+            }
+        }
+    }
+
+    private func updatePresentation() async {
+        let clock = ContinuousClock()
+        while !Task.isCancelled {
+            let delay = presentation.update(
+                isLoading: isLoading,
+                at: presentationOrigin.duration(to: clock.now),
             )
+            guard let delay else { return }
+            do { try await clock.sleep(for: delay) } catch { return }
         }
     }
 }
@@ -36,39 +122,60 @@ struct AttachmentsSection: View {
 private struct AttachmentsList: View {
     let attachments: [TaskAttachment]
     let loadState: ScreenLoadState<Void>
-    var isUploading = false
+    let notice: String?
+    let canRetry: Bool
+    let isRetrying: Bool
+    let openingAttachmentID: Int?
     let onOpen: (TaskAttachment) -> Void
     let onDelete: (TaskAttachment) -> Void
 
-    @Environment(\.vikuPalette) private var palette
+    let onRetry: () -> Void
 
-    private var emptyStateMessage: String {
-        if case let .failure(message) = loadState {
-            return message
-        }
-        return String(localized: "No attachments yet.", bundle: .module)
-    }
+    @Environment(\.vikuPalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: VikuSpacing.xs) {
-            if attachments.isEmpty, !isUploading {
-                Text(verbatim: emptyStateMessage)
-                    .font(VikuFont.subheadline)
+            if attachments.isEmpty, let message = loadState.failureMessage {
+                Text(verbatim: message)
+                    .font(VikuFont.caption)
                     .foregroundStyle(palette.textTertiary)
+                retryButton
             } else {
                 ForEach(attachments) { attachment in
                     AttachmentRow(
                         attachment: attachment,
+                        isOpening: openingAttachmentID == attachment.id,
                         onOpen: { onOpen(attachment) },
                         onDelete: { onDelete(attachment) },
                     )
+                    // Only the opening file changes appearance. The view model
+                    // rejects concurrent opens without dimming unrelated rows.
+                    .disabled(openingAttachmentID == attachment.id)
                 }
             }
 
-            if isUploading {
-                AttachmentUploadingRow()
+            if let notice {
+                Text(verbatim: notice)
+                    .font(VikuFont.caption)
+                    .foregroundStyle(palette.textTertiary)
+            }
+            if loadState == .loaded, notice != nil || isRetrying {
+                retryButton
             }
         }
+    }
+
+    private var retryButton: some View {
+        Button(action: onRetry) {
+            if isRetrying {
+                Text("Retrying…", bundle: .module)
+            } else {
+                Text("Retry", bundle: .module)
+            }
+        }
+        .font(VikuFont.subheadline)
+        .foregroundStyle(palette.brand)
+        .disabled(!canRetry)
     }
 }
 
@@ -78,9 +185,9 @@ private struct AttachmentUploadingRow: View {
     var body: some View {
         HStack(spacing: VikuSpacing.sm) {
             ProgressView()
-                .frame(width: 28)
-            Text("Uploading…", bundle: .module)
-                .font(.system(size: 14.5, weight: .medium))
+                .frame(width: VikuSpacing.xl)
+            Text("Adding attachment…", bundle: .module)
+                .font(VikuFont.subheadline)
                 .foregroundStyle(palette.textSecondary)
             Spacer(minLength: 0)
         }
@@ -93,6 +200,7 @@ private struct AttachmentUploadingRow: View {
 
 private struct AttachmentRow: View {
     let attachment: TaskAttachment
+    let isOpening: Bool
     let onOpen: () -> Void
     let onDelete: () -> Void
 
@@ -118,9 +226,15 @@ private struct AttachmentRow: View {
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text(verbatim: subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(palette.textTertiary)
+                    Group {
+                        if isOpening {
+                            Text("Opening…", bundle: .module)
+                        } else {
+                            Text(verbatim: subtitle)
+                        }
+                    }
+                    .font(VikuFont.caption)
+                    .foregroundStyle(palette.textTertiary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 

@@ -5,16 +5,23 @@ import VikunjaCore
 /// shipped in this app before, so unlike every other v2-migrated resource
 /// there is no v1 counterpart and no `...Switch` wrapper — gating happens at
 /// the call site via `CapabilityProvider.supports(.apiV2)` instead.
-///
-/// Every method takes only a `projectID`; `kanbanView(projectID:)` resolves
-/// the project's Kanban-kind view internally on each call rather than
-/// caching it, since these are user-initiated actions (open board, drag a
-/// card, add a task), not a hot loop.
 final class VikunjaBucketRepository: BucketRepositoryProtocol {
     private let client: APIClient
 
     init(client: APIClient) {
         self.client = client
+    }
+
+    func fetchKanbanViews(projectID: Int) async throws -> [KanbanViewSummary] {
+        let views: [ProjectViewDTO] = try await client.sendAllPagesV2 {
+            VikunjaEndpoints.projectViewsV2(projectID: projectID, page: $0)
+        }
+        guard Set(views.map(\.id)).count == views.count else {
+            throw VikunjaError.decoding("Duplicate project view")
+        }
+        return views.filter { $0.viewKind == "kanban" }
+            .sorted { ($0.position ?? 0, $0.id) < ($1.position ?? 0, $1.id) }
+            .map { KanbanViewSummary(id: $0.id, title: $0.title ?? "") }
     }
 
     func fetchBuckets(projectID: Int) async throws -> [KanbanBucket] {
@@ -77,7 +84,22 @@ final class VikunjaBucketRepository: BucketRepositoryProtocol {
         return KanbanDownload(
             viewID: view.id, mode: view.bucketConfigurationMode ?? "none", filterQuery: filterQuery,
             defaultBucketID: view.defaultBucketId, doneBucketID: view.doneBucketId, buckets: buckets,
+            taskPositions: tasks.values.flatMap(\.self).reduce(into: [Int: Double]()) { positions, task in
+                // Zero is the server's sentinel for a task without a view position.
+                guard let position = task.position, position.isFinite, position > 0 else { return }
+                positions[task.id] = position
+            },
         )
+    }
+
+    func setTaskPosition(taskID: Int, viewID: Int, position: Double) async throws -> TaskViewPosition {
+        guard taskID > 0, viewID > 0, position.isFinite, position != 0 else { throw VikunjaError.notFound }
+        let endpoint = try VikunjaEndpoints.setTaskPositionV2(taskID: taskID, viewID: viewID, position: position)
+        let result: TaskPositionResponseDTO = try await client.send(endpoint)
+        guard result.taskID == taskID, result.viewID == viewID, result.position.isFinite, result.position > 0 else {
+            throw VikunjaError.decoding("Mismatched task position response")
+        }
+        return TaskViewPosition(taskID: result.taskID, viewID: result.viewID, position: result.position)
     }
 
     func moveTask(taskID: Int, toBucketID: Int, projectID: Int, viewID: Int?) async throws -> VikunjaTask {

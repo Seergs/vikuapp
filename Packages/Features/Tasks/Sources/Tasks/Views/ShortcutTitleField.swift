@@ -6,11 +6,12 @@ import VikunjaCore
 
 /// The quick-add title field. A `UITextView` rather than a `TextField`, because
 /// SwiftUI's text fields cannot color part of their text. Each shortcut is drawn
-/// in its tint (see `QuickAddParser.Resolution.tint(in:)`) while the text stays in place.
+/// in its tint alongside recognized dates, while the text stays in place.
 struct ShortcutTitleField: UIViewRepresentable {
     @Binding var text: String
-    let tokens: [QuickAddParser.ResolvedToken]
+    let highlights: QuickAddTitleHighlights
     let focusOnAppear: Bool
+    var textStyle: UIFont.TextStyle = .body
 
     @Environment(\.vikuPalette) private var palette
 
@@ -38,6 +39,17 @@ struct ShortcutTitleField: UIViewRepresentable {
         view.smartQuotesType = .no
         view.smartDashesType = .no
         view.smartInsertDeleteType = .no
+        // Set directly here, with the caret at the end, rather than left to
+        // `updateUIView`'s own `view.text != text` diff on the first call:
+        // that diff's `min(selection.location, end)` assumes `selection`
+        // reflects a real prior cursor spot, which is only true once the
+        // user has actually interacted with the field. For a prefilled
+        // title (e.g. from the "create as new task" relation picker) a
+        // fresh `UITextView`'s default `selectedRange` is `{0, 0}`, so that
+        // diff would otherwise land the caret at the very start of text the
+        // user never typed.
+        view.text = text
+        view.selectedRange = NSRange(location: view.text.utf16.count, length: 0)
         if focusOnAppear {
             DispatchQueue.main.async { view.becomeFirstResponder() }
         }
@@ -45,19 +57,27 @@ struct ShortcutTitleField: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        view.isEditable = context.environment.isEnabled
         context.coordinator.text = $text
+        context.coordinator.refreshHighlights = { view in
+            guard view.markedTextRange == nil else { return }
+            applyHighlights(to: view)
+        }
+        // Leave an in-progress IME composition untouched until UIKit commits it.
+        guard view.markedTextRange == nil else { return }
         if view.text != text {
             // Only set text that came from outside, so typing and marked text
             // (IME composition) are never replaced underneath the user.
             let selection = view.selectedRange
             view.text = text
             let end = view.text.utf16.count
-            view.selectedRange = NSRange(location: min(selection.location, end), length: 0)
+            let location = min(selection.location, end)
+            view.selectedRange = NSRange(location: location, length: min(selection.length, end - location))
         }
         applyHighlights(to: view)
         let width = view.bounds.width > 0 ? view.bounds.width : UIScreen.main.bounds.width
         let fitting = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        view.isScrollEnabled = fitting.height > Self.maxContentHeight
+        view.isScrollEnabled = fitting.height > maxContentHeight
     }
 
     /// Reports the field's own natural size back to SwiftUI, capped at
@@ -70,39 +90,45 @@ struct ShortcutTitleField: UIViewRepresentable {
             return nil
         }
         let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        return CGSize(width: width, height: min(fitting.height, Self.maxContentHeight))
+        return CGSize(width: width, height: min(fitting.height, maxContentHeight))
     }
 
-    private static var maxContentHeight: CGFloat {
-        ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight * maxVisibleLines)
+    private var maxContentHeight: CGFloat {
+        ceil(UIFont.preferredFont(forTextStyle: textStyle).lineHeight * Self.maxVisibleLines)
     }
 
     /// Recolors the existing storage in place instead of reassigning the text,
     /// so the caret and any marked text survive the update.
     private func applyHighlights(to view: UITextView) {
+        guard view.text == highlights.input else { return }
+        let selection = view.selectedRange
         let storage = view.textStorage
         let base: [NSAttributedString.Key: Any] = [
-            .font: UIFont.preferredFont(forTextStyle: .body),
-            .foregroundColor: UIColor.label,
+            .font: UIFont.preferredFont(forTextStyle: textStyle),
+            .foregroundColor: UIColor(palette.textPrimary),
         ]
         storage.beginEditing()
         storage.setAttributes(base, range: NSRange(location: 0, length: storage.length))
-        for item in tokens {
-            guard let tint = item.resolution.tint(in: palette) else { continue }
-            let range = NSRange(item.token.range, in: view.text)
+        for span in highlights.spans {
+            guard let tint = span.style.tint(in: palette) else { continue }
+            let range = NSRange(span.range, in: highlights.input)
             storage.addAttributes(
                 [
                     .foregroundColor: UIColor(tint),
-                    .font: UIFont.preferredFont(forTextStyle: .body).withWeight(.semibold),
+                    .font: UIFont.preferredFont(forTextStyle: textStyle).withWeight(.semibold),
                 ],
                 range: range,
             )
         }
         storage.endEditing()
+        view.selectedRange = selection
+        // New ordinary text must not inherit the color of the preceding shortcut/date.
+        view.typingAttributes = base
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var text: Binding<String>
+        var refreshHighlights: ((UITextView) -> Void)?
 
         init(text: Binding<String>) {
             self.text = text
@@ -110,6 +136,8 @@ struct ShortcutTitleField: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             text.wrappedValue = textView.text
+            // IME commits can leave the string unchanged; refresh using the latest snapshot.
+            refreshHighlights?(textView)
         }
 
         /// The title is one line, so Return dismisses the keyboard instead of inserting a newline.

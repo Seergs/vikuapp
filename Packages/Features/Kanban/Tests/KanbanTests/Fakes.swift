@@ -3,15 +3,22 @@ import Foundation
 import VikunjaCore
 
 @MainActor
-final class FakeBucketRepository: KanbanBoardRepositoryProtocol {
+final class FakeBucketRepository: KanbanBoardRepositoryProtocol, KanbanTaskOrderingProtocol {
     func hasCachedKanbanSupport() async throws -> Bool {
         hasSnapshot
     }
 
     var buckets: [KanbanBucket] = []
+    var catalog: [KanbanViewSummary]?
+    var boardSnapshots: [Int: [KanbanBucket]] = [:]
     var fetchError: VikunjaError?
-    var moveError: VikunjaError?
-    var createError: VikunjaError?
+    var moveError: (any Error)?
+    var afterMove: (@MainActor () -> Void)?
+    var createError: (any Error)?
+    var reorderError: (any Error)?
+    var beforeReorder: (@MainActor () async throws -> Void)?
+    var defaultBucketID: Int?
+    var viewID = 7
     var hasSnapshot = true
     var waitingForProject = false
     var supportsWrites = true
@@ -19,6 +26,37 @@ final class FakeBucketRepository: KanbanBoardRepositoryProtocol {
     var requiresConnection = false
     private(set) var movedTaskIDs: [(taskID: EntityID, bucketID: Int)] = []
     private(set) var createdTasks: [(task: VikunjaTask, bucketID: Int)] = []
+    struct RecordedOrder {
+        let taskID: EntityID
+        let projectID: EntityID
+        let viewID: Int
+        let bucketID: Int
+        let placement: KanbanTaskPlacement
+    }
+
+    private(set) var reorderedTasks: [RecordedOrder] = []
+
+    func fetchBoardCatalog(projectID: EntityID) async throws -> [KanbanViewSummary]? {
+        catalog
+    }
+
+    func reorderTask(
+        taskID: EntityID, projectID: EntityID, viewID: Int, bucketID: Int, placement: KanbanTaskPlacement,
+    ) async throws {
+        reorderedTasks.append(RecordedOrder(
+            taskID: taskID, projectID: projectID, viewID: viewID, bucketID: bucketID, placement: placement,
+        ))
+        try await beforeReorder?()
+        if let reorderError {
+            throw reorderError
+        }
+        guard let bucket = buckets.firstIndex(where: { $0.id == bucketID }),
+              let index = buckets[bucket].tasks.firstIndex(where: { $0.id == taskID }) else {
+            throw VikunjaError.notFound
+        }
+        let task = buckets[bucket].tasks.remove(at: index)
+        buckets[bucket].tasks.insert(task, at: placement == .top ? 0 : buckets[bucket].tasks.count)
+    }
 
     func fetchBoard(projectID: EntityID, viewID: Int?) async throws -> KanbanBoardSnapshot {
         if let fetchError {
@@ -27,11 +65,18 @@ final class FakeBucketRepository: KanbanBoardRepositoryProtocol {
         if waitingForProject {
             return .waitingForProject
         }
+        if let viewID, catalog != nil {
+            guard let buckets = boardSnapshots[viewID] else { return .unavailable }
+            return .available(KanbanBoard(
+                viewID: viewID, buckets: buckets, defaultBucketID: buckets.first?.id,
+                supportsWrites: supportsWrites, lastPulledAt: Date(timeIntervalSince1970: 1_700_000_000),
+            ))
+        }
         guard hasSnapshot else { return .unavailable }
         return .available(KanbanBoard(
-            viewID: 7,
+            viewID: self.viewID,
             buckets: buckets,
-            defaultBucketID: buckets.first?.id,
+            defaultBucketID: defaultBucketID ?? buckets.first?.id,
             supportsWrites: supportsWrites,
             lastPulledAt: Date(timeIntervalSince1970: 1_700_000_000),
             supportsTaskCreation: supportsTaskCreation, requiresConnection: requiresConnection,
@@ -53,7 +98,35 @@ final class FakeBucketRepository: KanbanBoardRepositoryProtocol {
             task.isDone = false
         }
         buckets[destination].tasks.append(task)
+        afterMove?()
         return task
+    }
+
+    func setCompletion(
+        taskID: EntityID, projectID: EntityID, viewID: Int, isDone: Bool,
+    ) async throws -> VikunjaTask {
+        if let moveError {
+            throw moveError
+        }
+        guard let source = buckets.firstIndex(where: { $0.tasks.contains { $0.id == taskID } }),
+              let index = buckets[source].tasks.firstIndex(where: { $0.id == taskID }) else {
+            throw VikunjaError.notFound
+        }
+        let target = KanbanCompletion.destination(
+            isDone: isDone, currentBucketID: buckets[source].id,
+            doneBucketID: buckets.first(where: \.isDoneBucket)?.id,
+            defaultBucketID: defaultBucketID, firstBucketID: buckets.first?.id,
+        )
+        if let target, target != buckets[source].id {
+            guard buckets.first(where: { $0.id == target })?.isFull == false else {
+                throw VikunjaError.bucketCapacity(
+                    column: buckets.first(where: { $0.id == target })?.title ?? "", project: "Work",
+                )
+            }
+            return try await moveTask(taskID: taskID, projectID: projectID, viewID: viewID, bucketID: target)
+        }
+        buckets[source].tasks[index].isDone = isDone
+        return buckets[source].tasks[index]
     }
 
     func createTask(title: String, projectID: EntityID, viewID: Int, bucketID: Int) async throws -> VikunjaTask {

@@ -29,6 +29,68 @@ struct KanbanLifecycleTests {
         #expect(condition())
     }
 
+    @Test func `selection keeps the exact uncached board offline and falls back after deletion`() async {
+        let repository = FakeBucketRepository()
+        let sprint = KanbanViewSummary(id: 11, title: "Sprint")
+        let support = KanbanViewSummary(id: 7, title: "Support")
+        repository.catalog = [sprint, support]
+        repository.boardSnapshots[11] = [KanbanBucket(id: 101, title: "Sprint backlog")]
+        let sync = TestScreenSync()
+        sync.refreshError = .offline
+        let viewModel = model(repository, sync: sync)
+
+        await viewModel.start()
+        #expect(viewModel.viewID == sprint.id)
+        #expect(viewModel.buckets.map(\.id) == [101])
+
+        await viewModel.start(preferredViewID: support.id)
+        #expect(sync.scopes.last == .kanban(projectID: 1, viewID: support.id))
+        #expect(viewModel.viewID == support.id)
+        #expect(viewModel.loadState == .loaded)
+        #expect(!viewModel.hasSnapshot)
+        #expect(viewModel.buckets.isEmpty)
+
+        sync.refreshError = nil
+        sync.onRefresh = {
+            repository.catalog = [sprint]
+        }
+        await viewModel.refresh()
+        #expect(viewModel.viewID == sprint.id)
+        #expect(viewModel.buckets.map(\.id) == [101])
+        #expect(viewModel.boardCatalog == [sprint])
+    }
+
+    @Test func `a late failed refresh leaves the new board visible`() async {
+        let repository = FakeBucketRepository()
+        repository.catalog = [
+            KanbanViewSummary(id: 11, title: "Sprint"), KanbanViewSummary(id: 7, title: "Support"),
+        ]
+        repository.boardSnapshots = [
+            11: [KanbanBucket(id: 101, title: "Sprint backlog")],
+            7: [KanbanBucket(id: 202, title: "Support inbox")],
+        ]
+        let sync = TestScreenSync()
+        let toast = FakeToastPresenter()
+        let viewModel = model(repository, sync: sync, toast: toast)
+        let (release, allowResponse) = AsyncStream<Void>.makeStream()
+        sync.onRefresh = {
+            if sync.scopes.last == .kanban(projectID: 1, viewID: 11) {
+                for await _ in release {}
+                throw VikunjaError.unauthorized
+            }
+        }
+        let first = Task { await viewModel.start(preferredViewID: 11) }
+        await waitUntil { !sync.scopes.isEmpty }
+        await viewModel.start(preferredViewID: 7)
+        allowResponse.finish()
+        await first.value
+
+        #expect(viewModel.viewID == 7)
+        #expect(viewModel.buckets.map(\.id) == [202])
+        #expect(!viewModel.isRefreshing)
+        #expect(toast.shownMessages.isEmpty)
+    }
+
     @Test func `online board capabilities allow movements while preventing ambiguous task creation`() async {
         let repository = FakeBucketRepository()
         repository.supportsTaskCreation = false
@@ -68,7 +130,7 @@ struct KanbanLifecycleTests {
         sync.onRefresh = nil
     }
 
-    @Test func `missing offline snapshot remains failed until refresh recovers with empty board`() async {
+    @Test func `missing offline snapshot stays unavailable until refresh recovers with empty board`() async {
         let repository = FakeBucketRepository()
         repository.hasSnapshot = false
         let sync = TestScreenSync()
@@ -76,6 +138,48 @@ struct KanbanLifecycleTests {
         let viewModel = model(repository, sync: sync)
         await viewModel.start()
         #expect(!viewModel.hasSnapshot)
+        #expect(viewModel.loadState == .loaded)
+        await viewModel.load()
+        #expect(viewModel.loadState == .loaded)
+        sync.refreshError = nil
+        sync.onRefresh = { repository.hasSnapshot = true }
+        await viewModel.refresh()
+        #expect(viewModel.hasSnapshot)
+        #expect(viewModel.buckets.isEmpty)
+        #expect(viewModel.loadState == .loaded)
+        sync.onRefresh = nil
+    }
+
+    @Test func `cache invalidations cannot end the initial download presentation`() async {
+        let repository = FakeBucketRepository()
+        repository.hasSnapshot = false
+        let sync = TestScreenSync()
+        let viewModel = model(repository, sync: sync)
+        await viewModel.load()
+        #expect(viewModel.isLoading)
+        sync.onRefresh = {
+            #expect(viewModel.isRefreshing)
+            await viewModel.load()
+            await viewModel.load()
+            #expect(viewModel.isLoading)
+            #expect(!viewModel.hasSnapshot)
+            repository.hasSnapshot = true
+            repository.buckets = [KanbanBucket(id: 1, title: "Downloaded")]
+        }
+        await viewModel.start()
+        #expect(viewModel.loadState == .loaded)
+        #expect(viewModel.buckets.first?.title == "Downloaded")
+        #expect(!viewModel.isRefreshing)
+        sync.onRefresh = nil
+    }
+
+    @Test func `initial network failure stays retryable across cache invalidations`() async {
+        let repository = FakeBucketRepository()
+        repository.hasSnapshot = false
+        let sync = TestScreenSync()
+        sync.refreshError = .network("Server unreachable")
+        let viewModel = model(repository, sync: sync)
+        await viewModel.start()
         #expect(viewModel.loadState.failureMessage != nil)
         await viewModel.load()
         #expect(viewModel.loadState.failureMessage != nil)
@@ -83,8 +187,54 @@ struct KanbanLifecycleTests {
         sync.onRefresh = { repository.hasSnapshot = true }
         await viewModel.refresh()
         #expect(viewModel.hasSnapshot)
-        #expect(viewModel.buckets.isEmpty)
         #expect(viewModel.loadState == .loaded)
+        sync.onRefresh = nil
+    }
+
+    @Test func `online refresh without a board shows an error instead of offline instructions`() async {
+        let repository = FakeBucketRepository()
+        repository.hasSnapshot = false
+        let viewModel = model(repository, sync: TestScreenSync())
+        await viewModel.start()
+        #expect(!viewModel.hasSnapshot)
+        #expect(!viewModel.isRefreshing)
+        #expect(viewModel.loadState.failureMessage != nil)
+        await viewModel.load()
+        #expect(viewModel.loadState.failureMessage != nil)
+    }
+
+    @Test func `failed refresh preserves cached columns and pending local tasks`() async {
+        let repository = FakeBucketRepository()
+        let pending = VikunjaTask(id: .local(UUID()), title: "Pending", projectID: 1)
+        repository.buckets = [KanbanBucket(id: 1, title: "Cached", tasks: [pending])]
+        let sync = TestScreenSync()
+        sync.refreshError = .network("Server unreachable")
+        let toast = FakeToastPresenter()
+        let viewModel = model(repository, sync: sync, toast: toast)
+        await viewModel.start()
+        #expect(viewModel.loadState == .loaded)
+        #expect(viewModel.buckets.first?.tasks == [pending])
+        #expect(toast.shownMessages.map(\.style) == [.error])
+    }
+
+    @Test func `cancelled initial refresh can be started again`() async {
+        let repository = FakeBucketRepository()
+        repository.hasSnapshot = false
+        let sync = TestScreenSync()
+        sync.onRefresh = { throw CancellationError() }
+        let toast = FakeToastPresenter()
+        let viewModel = model(repository, sync: sync, toast: toast)
+        await viewModel.start()
+        #expect(!viewModel.isRefreshing)
+        #expect(!viewModel.isLoading)
+        await viewModel.load()
+        #expect(!viewModel.isLoading)
+        #expect(toast.shownMessages.isEmpty)
+        sync.onRefresh = { repository.hasSnapshot = true }
+        await viewModel.start()
+        #expect(viewModel.hasSnapshot)
+        #expect(viewModel.loadState == .loaded)
+        sync.onRefresh = nil
     }
 
     @Test func `unsynced project waits and unsupported board rejects local writes`() async {
@@ -179,7 +329,7 @@ struct KanbanLifecycleTests {
             KanbanBucket(id: 1, title: "Todo", tasks: [task]),
             KanbanBucket(id: 2, title: "Done", isDoneBucket: true),
         ]
-        repository.moveError = .notFound
+        repository.moveError = VikunjaError.notFound
         let haptics = FakeHapticPresenter()
         let toast = FakeToastPresenter()
         let viewModel = model(repository, sync: TestScreenSync(), toast: toast, haptics: haptics)

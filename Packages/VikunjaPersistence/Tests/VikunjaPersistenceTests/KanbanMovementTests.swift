@@ -12,14 +12,34 @@ private actor MovingKanbanRemote: BucketRepositoryProtocol {
         updated: Date(timeIntervalSince1970: 1_700_000_000),
     )]
     var placements = [100: 20]
+    var positions: [Int: Double] = [100: 200]
     var availableBuckets = [20, 21, 22]
     var moveHook: (@Sendable () async throws -> Void)?
     var createHook: (@Sendable () async throws -> Void)?
     var readHook: (@Sendable () async throws -> Void)?
     var failure: VikunjaError?
     var recurring = false
+    var hasSecondBoard = false
     private(set) var moved: [Int] = []
     private(set) var created: [Int] = []
+
+    func fetchTask(_ id: EntityID) throws -> VikunjaTask {
+        try #require(id.remoteValue.flatMap { tasks[$0] })
+    }
+
+    func saveTask(_ task: VikunjaTask) {
+        if let id = task.id.remoteValue {
+            tasks[id] = task
+        }
+    }
+
+    func populateDestinationColumns() {
+        for (id, bucket, position) in [(101, 21, 100.0), (102, 21, 300.0), (103, 22, 100.0), (104, 22, 300.0)] {
+            tasks[id] = VikunjaTask(id: .remote(id), title: "Neighbor", isDone: bucket == 22, projectID: 1)
+            placements[id] = bucket
+            positions[id] = position
+        }
+    }
 
     func setMoveHook(_ hook: (@Sendable () async throws -> Void)?) {
         moveHook = hook
@@ -45,12 +65,29 @@ private actor MovingKanbanRemote: BucketRepositoryProtocol {
         recurring = true
     }
 
+    func enableSecondBoard() {
+        hasSecondBoard = true
+    }
+
     func setPlacement(_ bucketID: Int) {
         placements[100] = bucketID
         tasks[100]?.isDone = bucketID == 22
     }
 
+    func setTaskPosition(taskID: Int, viewID: Int, position: Double) async throws -> TaskViewPosition {
+        throw VikunjaError.notFound
+    }
+
     func downloadBoard(projectID: Int, viewID: Int?) async throws -> KanbanDownload {
+        if viewID == 11, hasSecondBoard {
+            return KanbanDownload(
+                viewID: 11, mode: "manual", filterQuery: "", defaultBucketID: 30, doneBucketID: 32,
+                buckets: [
+                    KanbanBucket(id: 30, title: "Inbox", tasks: tasks.values.filter { !$0.isDone }),
+                    KanbanBucket(id: 32, title: "Closed", isDoneBucket: true, tasks: tasks.values.filter(\.isDone)),
+                ],
+            )
+        }
         let buckets = availableBuckets.map { id in
             KanbanBucket(
                 id: id,
@@ -66,9 +103,14 @@ private actor MovingKanbanRemote: BucketRepositoryProtocol {
             defaultBucketID: 20,
             doneBucketID: 22,
             buckets: buckets,
+            taskPositions: positions,
         )
         try await readHook?()
         return result
+    }
+
+    func fetchKanbanViews(projectID: Int) async throws -> [KanbanViewSummary] {
+        [KanbanViewSummary(id: 10, title: "Board")]
     }
 
     func fetchBuckets(projectID: Int) async throws -> [KanbanBucket] {
@@ -77,14 +119,28 @@ private actor MovingKanbanRemote: BucketRepositoryProtocol {
 
     func createTask(_ task: VikunjaTask, bucketID: Int, projectID: Int) async throws -> VikunjaTask {
         created.append(bucketID)
-        let result = VikunjaTask(id: .remote(500), title: task.title, isDone: task.isDone, projectID: task.projectID)
+        let result = VikunjaTask(
+            id: .remote(500), title: task.title, isDone: task.isDone || bucketID == 22, projectID: task.projectID,
+        )
         placements[500] = bucketID
         tasks[500] = result
+        positions[500] = 400 // The authoritative download may correct provisional creation order.
         try await createHook?()
         return result
     }
 
     func moveTask(taskID: Int, toBucketID: Int, projectID: Int, viewID: Int?) async throws -> VikunjaTask {
+        if viewID == 11, hasSecondBoard {
+            moved.append(toBucketID)
+            var task = try #require(tasks[taskID])
+            task.isDone = toBucketID == 32
+            if task.isDone {
+                placements[taskID] = 22
+            }
+            task.updated = Date()
+            tasks[taskID] = task
+            return task
+        }
         #expect(viewID == 10)
         moved.append(toBucketID)
         if let failure {
@@ -142,12 +198,21 @@ struct KanbanMovementTests {
         }
         let remote = MovingKanbanRemote()
         let taskRemote = FakeTaskRepository()
+        taskRemote.fetchTaskResponse = { try await remote.fetchTask($0) }
+        taskRemote.beforeUpdateResponse = {
+            if let task = taskRemote.updatedTasks.last {
+                var response = taskRemote.updateResponse ?? task
+                response.updated = Date()
+                await remote.saveTask(response)
+            }
+        }
         let engine = SyncEngine(
             localStore: store,
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             taskRepository: taskRemote,
             relationRepository: FakeTaskRelationRepository(),
+            taskBulkUpdateRepository: taskRemote,
             accountID: accountID,
             bucketRepository: remote,
             capabilityProvider: KanbanCapabilities(),
@@ -187,6 +252,151 @@ struct KanbanMovementTests {
             return nil
         }
         return board.buckets.first { $0.tasks.contains { $0.id == taskID } }?.id
+    }
+
+    private func order(_ fixture: Fixture, bucketID: Int) async throws -> [EntityID] {
+        guard case let .available(board) = try await fixture.board.fetchBoard(projectID: .remote(1), viewID: 10) else {
+            Issue.record("Missing board"); return []
+        }
+        return board.buckets.first { $0.id == bucketID }?.tasks.map(\.id) ?? []
+    }
+
+    @Test func `moving to done refreshes the other cached board with the same task`() async throws {
+        let fixture = try await fixture()
+        await fixture.remote.enableSecondBoard()
+        try await fixture.engine.pullKanban(projectID: 1, viewID: 11)
+        _ = try await move(fixture, to: 22)
+        guard case let .available(optimistic) = try await fixture.board.fetchBoard(projectID: 1, viewID: 11)
+        else { Issue.record("Missing second board"); return }
+        #expect(optimistic.buckets.first { $0.id == 32 }?.tasks.map(\.isDone) == [true])
+        try await fixture.engine.drainTaskMutations()
+
+        guard case let .available(support) = try await fixture.board.fetchBoard(projectID: 1, viewID: 11)
+        else { Issue.record("Missing second board"); return }
+        #expect(support.buckets.first { $0.id == 30 }?.tasks.isEmpty == true)
+        #expect(support.buckets.first { $0.id == 32 }?.tasks.map(\.isDone) == [true])
+        #expect(try await fixture.store.read { try TaskRecord.fetchCount($0) } == 1)
+    }
+
+    @Test func `moving an unsubmitted task in another view preserves both intents`() async throws {
+        let fixture = try await fixture()
+        await fixture.remote.enableSecondBoard()
+        try await fixture.engine.pullKanban(projectID: 1, viewID: 11)
+        let local = try await fixture.board.createTask(title: "Draft", projectID: 1, viewID: 10, bucketID: 20)
+        _ = try await fixture.board.setCompletion(taskID: local.id, projectID: 1, viewID: 10, isDone: true)
+        _ = try await fixture.board.moveTask(taskID: local.id, projectID: 1, viewID: 11, bucketID: 30)
+
+        let pending = try await queue(fixture)
+        let creation = try #require(pending.first { $0.operation == .create })
+        let move = try #require(pending.first { $0.operation == .moveBucket })
+        let creationPayload = try KanbanLocalMutations.decode(TaskCreateOrUpdatePayload.self, item: creation)
+        let movePayload = try KanbanLocalMutations.decode(KanbanMovePayload.self, item: move)
+        #expect(creationPayload.kanbanDestination == KanbanCreationDestination(viewID: 10, bucketID: 22))
+        #expect(movePayload.viewID == 11)
+        #expect(movePayload.bucketID == 30)
+        #expect(!movePayload.isDone)
+
+        try await fixture.engine.drainTaskMutations()
+        #expect(await fixture.remote.created == [22])
+        #expect(await fixture.remote.moved == [30])
+        #expect(try await queue(fixture).isEmpty)
+        #expect(try await fixture.tasks.fetchTask(id: 500).isDone == false)
+    }
+
+    @Test func `moves around a completion on another board replay in order`() async throws {
+        let fixture = try await fixture()
+        await fixture.remote.enableSecondBoard()
+        try await fixture.engine.pullKanban(projectID: 1, viewID: 11)
+        _ = try await move(fixture, to: 21)
+        _ = try await fixture.board.moveTask(taskID: 100, projectID: 1, viewID: 11, bucketID: 32)
+        _ = try await move(fixture, to: 21)
+
+        try await fixture.engine.drainTaskMutations()
+
+        #expect(await fixture.remote.moved == [21, 32, 21])
+        #expect(try await fixture.tasks.fetchTask(id: 100).isDone == false)
+        #expect(try await queue(fixture).isEmpty)
+    }
+
+    @Test func `moving into a populated column keeps view order before and after acknowledgement`() async throws {
+        let fixture = try await fixture()
+        await fixture.remote.populateDestinationColumns()
+        try await fixture.engine.pullKanban(projectID: .remote(1))
+        try await move(fixture, to: 21)
+        let expected: [EntityID] = [.remote(101), .remote(100), .remote(102)]
+        #expect(try await order(fixture, bucketID: 21) == expected)
+        try await fixture.engine.drainTaskMutations()
+        #expect(try await queue(fixture).isEmpty)
+        // Movement responses contain no authoritative position; they must not append the task.
+        #expect(try await order(fixture, bucketID: 21) == expected)
+        try await fixture.engine.pullKanban(projectID: .remote(1))
+        #expect(try await order(fixture, bucketID: 21) == expected)
+    }
+
+    @Test func `offline creations appear newest first above downloaded tasks`() async throws {
+        let fixture = try await fixture()
+        let first = try await fixture.board.createTask(title: "First", projectID: 1, viewID: 10, bucketID: 20)
+        let second = try await fixture.board.createTask(title: "Second", projectID: 1, viewID: 10, bucketID: 20)
+        let expected: [EntityID] = [second.id, first.id, .remote(100)]
+        #expect(try await order(fixture, bucketID: 20) == expected)
+        try await fixture.engine.pullKanban(projectID: .remote(1))
+        #expect(try await order(fixture, bucketID: 20) == expected)
+    }
+
+    @Test func `creation acknowledgement keeps provisional order until server download`() async throws {
+        let fixture = try await fixture()
+        let created = try await fixture.board.createTask(title: "New", projectID: 1, viewID: 10, bucketID: 20)
+        #expect(try await order(fixture, bucketID: 20) == [created.id, .remote(100)])
+        try await fixture.engine.drainTaskMutations()
+        #expect(try await order(fixture, bucketID: 20) == [.remote(500), .remote(100)])
+        try await fixture.engine.pullKanban(projectID: .remote(1))
+        #expect(try await order(fixture, bucketID: 20) == [.remote(100), .remote(500)])
+    }
+
+    @Test func `completion preserves view position in a populated done column`() async throws {
+        let fixture = try await fixture()
+        await fixture.remote.populateDestinationColumns()
+        try await fixture.engine.pullKanban(projectID: .remote(1))
+        _ = try await fixture.tasks.setCompletion(taskIDs: [100], isDone: true)
+        #expect(try await order(fixture, bucketID: 22) == [.remote(103), .remote(100), .remote(104)])
+        _ = try await fixture.tasks.setCompletion(taskIDs: [100], isDone: false)
+        #expect(try await order(fixture, bucketID: 20) == [.remote(100)])
+    }
+
+    @Test func `bulk completion updates cached board placement without a bucket mutation`() async throws {
+        let fixture = try await fixture()
+        _ = try await fixture.tasks.setCompletion(taskIDs: [100], isDone: true)
+        #expect(try await location(fixture) == 22)
+        #expect(try await queue(fixture).map(\.operation) == [.setCompletion])
+        _ = try await fixture.tasks.setCompletion(taskIDs: [100], isDone: false)
+        #expect(try await location(fixture) == 20)
+        #expect(try await queue(fixture).map(\.operation) == [.setCompletion])
+    }
+
+    @Test func `bulk completion during a move wins over its older response`() async throws {
+        let fixture = try await fixture()
+        fixture.taskRemote.tasks = try await [fixture.tasks.fetchTask(id: 100)]
+        _ = try await move(fixture, to: 21)
+        let tasks = fixture.tasks
+        await fixture.remote.setMoveHook {
+            _ = try await tasks.setCompletion(taskIDs: [100], isDone: true)
+        }
+        try await fixture.engine.drainTaskMutations()
+        #expect(try await fixture.tasks.fetchTask(id: 100).isDone)
+        #expect(try await location(fixture) == 22)
+        try await fixture.engine.drainTaskMutations()
+        #expect(fixture.taskRemote.completionCalls.count == 1)
+        #expect(try await queue(fixture).isEmpty)
+    }
+
+    @Test func `a later move out of done supersedes pending bulk completion`() async throws {
+        let fixture = try await fixture()
+        _ = try await fixture.tasks.setCompletion(taskIDs: [100], isDone: true)
+        _ = try await move(fixture, to: 21)
+        #expect(try await fixture.tasks.fetchTask(id: 100).isDone == false)
+        #expect(try await queue(fixture).map(\.operation) == [.moveBucket])
+        try await fixture.engine.drainTaskMutations()
+        #expect(fixture.taskRemote.completionCalls.isEmpty)
     }
 
     @Test func `no op coalescing completion and restart`() async throws {
@@ -342,6 +552,21 @@ struct KanbanMovementTests {
         #expect(try await location(fixture) == 22)
     }
 
+    @Test func `a new placement can resolve an unconfirmed completion move`() async throws {
+        let fixture = try await fixture()
+        await fixture.remote.setFailure(.server(message: "Unavailable", statusCode: 503))
+        try await move(fixture, to: 22)
+        try await fixture.engine.drainTaskMutations()
+
+        await fixture.remote.setFailure(nil)
+        try await move(fixture, to: 21)
+        try await fixture.engine.drainTaskMutations()
+
+        #expect(await fixture.remote.moved == [22, 21])
+        #expect(try await location(fixture) == 21)
+        #expect(try await queue(fixture).isEmpty)
+    }
+
     @Test func `deletion during movement does not leave orphaned work`() async throws {
         let fixture = try await fixture()
         try await move(fixture, to: 21)
@@ -465,5 +690,172 @@ struct KanbanMovementTests {
         try await fixture.engine.drainTaskMutations()
         #expect(await fixture.remote.moved.isEmpty)
         #expect(try await queue(fixture).first?.status == .failed)
+    }
+}
+
+extension KanbanMovementTests {
+    private func setLimit(_ fixture: Fixture, bucketID: Int, limit: Int) async throws {
+        try await fixture.store.write { db in
+            var bucket = try #require(try KanbanBucketRecord.filter(Column("remoteID") == bucketID).fetchOne(db))
+            bucket.limit = limit
+            try bucket.update(db)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func `detail and board reopening reject a full default without changing queued intent`(fromBoard: Bool) async throws {
+        let fixture = try await fixture()
+        _ = try await fixture.tasks.setCompletion(taskIDs: [100], isDone: true)
+        _ = try await fixture.board.createTask(title: "Occupant", projectID: 1, viewID: 10, bucketID: 20)
+        try await setLimit(fixture, bucketID: 20, limit: 1)
+        let before = try await queue(fixture)
+        await #expect(throws: VikunjaError.bucketCapacity(column: "Column", project: "Work")) {
+            if fromBoard {
+                _ = try await fixture.board.setCompletion(taskID: 100, projectID: 1, viewID: 10, isDone: false)
+            } else {
+                var task = try await fixture.tasks.fetchTask(id: 100)
+                task.isDone = false
+                _ = try await fixture.tasks.update(task)
+            }
+        }
+        #expect(try await fixture.tasks.fetchTask(id: 100).isDone)
+        #expect(try await location(fixture) == 22)
+        #expect(try await queue(fixture).map(\.payload) == before.map(\.payload))
+        #expect(try await queue(fixture).map(\.id) == before.map(\.id))
+    }
+
+    @Test func `completion uses an explicit default different from the first bucket`() async throws {
+        let fixture = try await fixture()
+        try await fixture.store.write { db in
+            var view = try #require(try KanbanViewRecord.fetchOne(db))
+            view.defaultBucketID = 21
+            try view.update(db)
+        }
+        _ = try await fixture.board.setCompletion(taskID: 100, projectID: 1, viewID: 10, isDone: true)
+        _ = try await fixture.board.setCompletion(taskID: 100, projectID: 1, viewID: 10, isDone: false)
+        #expect(try await location(fixture) == 21)
+    }
+
+    @Test func `reopening outside done preserves the full current bucket`() async throws {
+        let fixture = try await fixture()
+        try await move(fixture, to: 21)
+        try await fixture.store.write { db in
+            var row = try #require(try TaskRecord.filter(Column("remoteID") == 100).fetchOne(db))
+            row.isDone = true // A completed task may have been placed outside Done by another client.
+            try row.update(db)
+        }
+        try await setLimit(fixture, bucketID: 21, limit: 1)
+        _ = try await fixture.board.setCompletion(taskID: 100, projectID: 1, viewID: 10, isDone: false)
+        #expect(try await location(fixture) == 21)
+        #expect(try await fixture.tasks.fetchTask(id: 100).isDone == false)
+    }
+
+    @Test(arguments: [true, false])
+    func `completion rejects full done buckets through detail and bulk`(bulk: Bool) async throws {
+        let fixture = try await fixture()
+        _ = try await fixture.board.createTask(title: "Occupant", projectID: 1, viewID: 10, bucketID: 22)
+        try await setLimit(fixture, bucketID: 22, limit: 1)
+        let before = try await queue(fixture).map(\.payload)
+        await #expect(throws: VikunjaError.bucketCapacity(column: "Column", project: "Work")) {
+            if bulk {
+                _ = try await fixture.tasks.setCompletion(taskIDs: [100], isDone: true)
+            } else {
+                var task = try await fixture.tasks.fetchTask(id: 100)
+                task.isDone = true
+                _ = try await fixture.tasks.update(task)
+            }
+        }
+        #expect(try await location(fixture) == 20)
+        #expect(try await fixture.tasks.fetchTask(id: 100).isDone == false)
+        #expect(try await queue(fixture).map(\.payload) == before)
+    }
+
+    @Test func `ten task batch rolls back when only nine fit and succeeds after freeing capacity`() async throws {
+        let fixture = try await fixture()
+        var ids: [EntityID] = []
+        for index in 0 ..< 10 {
+            let task = try await fixture.board.createTask(title: "Task \(index)", projectID: 1, viewID: 10, bucketID: 22)
+            ids.append(task.id)
+        }
+        try await setLimit(fixture, bucketID: 20, limit: 10) // One existing task, nine free slots.
+        let selected = ids
+        let before = try await queue(fixture).map(\.payload)
+        await #expect(throws: VikunjaError.bucketCapacity(column: "Column", project: "Work")) {
+            _ = try await fixture.tasks.setCompletion(taskIDs: selected, isDone: false)
+        }
+        #expect(try await queue(fixture).map(\.payload) == before)
+        for id in selected {
+            #expect(try await fixture.tasks.fetchTask(id: id).isDone)
+            #expect(try await location(fixture, taskID: id) == 22)
+        }
+        // Pending deletion releases its slot, without a network connection.
+        try await fixture.tasks.delete(id: 100)
+        let result = try await fixture.tasks.setCompletion(taskIDs: selected, isDone: false)
+        #expect(result.count == 10)
+        #expect(result.allSatisfy { !$0.isDone })
+        let reopened = try OfflineTaskRepository(
+            localStore: LocalStore(directory: fixture.directory), accountID: fixture.accountID,
+            syncRequester: NoopKanbanSyncRequester(),
+        )
+        #expect(try await reopened.fetchTask(id: selected[0]).isDone == false)
+    }
+
+    @Test func `capacity failure in another view rolls back every placement`() async throws {
+        let fixture = try await fixture()
+        try await fixture.store.write { db in
+            let original = try #require(try KanbanViewRecord.fetchOne(db))
+            var view = original
+            view.localID = UUID()
+            view.remoteID = 11
+            view.doneBucketID = 30
+            try view.insert(db)
+            let originalBucket = try #require(try KanbanBucketRecord.filter(Column("remoteID") == 22).fetchOne(db))
+            var bucket = originalBucket
+            bucket.localID = UUID()
+            bucket.viewLocalID = view.localID
+            bucket.remoteID = 30
+            bucket.limit = 1
+            try bucket.insert(db)
+            var occupant = try #require(try TaskRecord.fetchOne(db))
+            occupant.localID = UUID()
+            occupant.remoteID = 200
+            try occupant.insert(db)
+            try KanbanAssignmentRecord(
+                accountID: fixture.accountID, projectLocalID: occupant.projectLocalID,
+                viewLocalID: view.localID, bucketLocalID: bucket.localID,
+                taskLocalID: occupant.localID, position: 1,
+            ).insert(db)
+        }
+        await #expect(throws: VikunjaError.bucketCapacity(column: "Column", project: "Work")) {
+            _ = try await fixture.board.setCompletion(taskID: 100, projectID: 1, viewID: 10, isDone: true)
+        }
+        #expect(try await location(fixture) == 20)
+        #expect(try await fixture.tasks.fetchTask(id: 100).isDone == false)
+        #expect(try await queue(fixture).isEmpty)
+    }
+
+    @Test func `an acknowledged server completion is applied even if the cached destination is full`() async throws {
+        let fixture = try await fixture()
+        var task = try await fixture.tasks.fetchTask(id: 100)
+        task.isDone = true
+        _ = try await fixture.tasks.update(task)
+        let item = try #require(try await queue(fixture).first)
+        _ = try await fixture.board.createTask(title: "Occupant", projectID: 1, viewID: 10, bucketID: 20)
+        try await setLimit(fixture, bucketID: 20, limit: 1)
+        task.isDone = false // The authoritative response can reopen a recurring task.
+        try await fixture.engine.applyTaskPushResult(task, deleting: item)
+        #expect(try await fixture.tasks.fetchTask(id: 100).isDone == false)
+        #expect(try await location(fixture) == 20)
+        #expect(try await queue(fixture).map(\.operation) == [.create])
+    }
+
+    @Test func `direct bucket movement cannot bypass cached capacity`() async throws {
+        let fixture = try await fixture()
+        _ = try await fixture.board.createTask(title: "Occupant", projectID: 1, viewID: 10, bucketID: 21)
+        try await setLimit(fixture, bucketID: 21, limit: 1)
+        await #expect(throws: VikunjaError.bucketCapacity(column: "Column", project: "Work")) {
+            try await move(fixture, to: 21)
+        }
+        #expect(try await location(fixture) == 20)
     }
 }

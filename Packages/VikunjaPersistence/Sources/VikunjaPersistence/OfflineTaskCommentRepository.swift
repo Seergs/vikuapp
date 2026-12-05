@@ -2,9 +2,9 @@ import Foundation
 import GRDB
 import VikunjaCore
 
-/// Local-first `TaskCommentRepositoryProtocol` — comments are the last task
-/// sub-resource Slice 4 brings offline (attachments stay online-only by
-/// design). Reads only query the local comment cache; the screen explicitly
+/// Local-first `TaskCommentRepositoryProtocol`. Attachment metadata has a
+/// separate read cache; file transfers remain online-only.
+/// Reads only query the local comment cache; the screen explicitly
 /// requests a thread refresh through the account coordinator. Writes are applied locally and
 /// queued as their own `.comment` mutations, which
 /// `SyncEngine.drainCommentMutations()` replays once the task itself has a
@@ -32,12 +32,26 @@ public actor OfflineTaskCommentRepository: TaskCommentRepositoryProtocol {
     }
 
     public func fetchComments(taskID: EntityID) async throws -> [TaskComment] {
-        let taskRow = try await localStore.read { db in
-            try Self.findTaskRow(matching: taskID, accountID: self.accountID, db: db)
-        }
-        guard let taskRow else { throw VikunjaError.notFound }
+        try await fetchCommentSnapshot(taskID: taskID).comments
+    }
 
-        return try await readComments(taskLocalID: taskRow.localID)
+    public func fetchCommentSnapshot(taskID: EntityID) async throws -> TaskCommentSnapshot {
+        try await localStore.read { db in
+            guard let task = try Self.findTaskRow(matching: taskID, accountID: self.accountID, db: db) else {
+                throw VikunjaError.notFound
+            }
+            let comments = try Self.accountRows(self.accountID, db: db)
+                .filter { $0.taskLocalID == task.localID }
+                .sorted(by: Self.precedes)
+                .map(Self.comment(from:))
+            let coverage = try TaskCommentSyncRecord
+                .filter(Column("accountID") == self.accountID && Column("taskLocalID") == task.localID)
+                .fetchOne(db)
+            return TaskCommentSnapshot(
+                comments: comments, lastSuccessfulDownloadAt: coverage?.lastSuccessfulDownloadAt,
+                isLocalOnly: task.remoteID == nil,
+            )
+        }
     }
 
     public func addComment(_ text: String, toTask taskID: EntityID) async throws -> TaskComment {
@@ -146,17 +160,6 @@ public actor OfflineTaskCommentRepository: TaskCommentRepositoryProtocol {
         await syncRequester.requestSync()
     }
 
-    private func readComments(taskLocalID: UUID) async throws -> [TaskComment] {
-        try await localStore.read { db in
-            try Self.accountRows(self.accountID, db: db)
-                .filter { $0.taskLocalID == taskLocalID }
-                .sorted {
-                    $0.created == $1.created ? $0.localID.uuidString < $1.localID.uuidString : $0.created < $1.created
-                }
-                .map(Self.comment(from:))
-        }
-    }
-
     private func readComment(id: EntityID) async throws -> TaskComment {
         try await localStore.read { db in
             let rows = try Self.accountRows(self.accountID, db: db)
@@ -181,6 +184,30 @@ public actor OfflineTaskCommentRepository: TaskCommentRepositoryProtocol {
         switch id {
         case let .local(localID): rows.first { $0.localID == localID }
         case let .remote(remoteID): rows.first { $0.remoteID == remoteID }
+        }
+    }
+
+    private static func precedes(_ lhs: TaskCommentRecord, _ rhs: TaskCommentRecord) -> Bool {
+        // Vikunja can return fractions on create but whole seconds on reads.
+        // Compare at their shared precision so an edit acknowledgement cannot
+        // move a comment ahead of an earlier comment in the same second.
+        let lhsSecond = lhs.created.timeIntervalSince1970.rounded(.down)
+        let rhsSecond = rhs.created.timeIntervalSince1970.rounded(.down)
+        if lhsSecond != rhsSecond {
+            return lhsSecond < rhsSecond
+        }
+        switch (lhs.remoteID, rhs.remoteID) {
+        case let (lhsID?, rhsID?) where lhsID != rhsID:
+            return lhsID < rhsID
+        case (_?, nil):
+            return true
+        case (nil, _?):
+            return false
+        case (nil, nil) where lhs.created != rhs.created:
+            // Unsynced comments still have comparable local timestamps.
+            return lhs.created < rhs.created
+        default:
+            return lhs.localID.uuidString < rhs.localID.uuidString
         }
     }
 

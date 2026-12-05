@@ -9,6 +9,9 @@ private let syncLogger = Logger(subsystem: "dev.sergiosuarez.vikunja", category:
 /// server: pulls the server's state in, and drains that account's locally
 /// queued mutations back out.
 public actor SyncEngine {
+    var activeTaskBulkBatches: Set<UUID> = []
+    let taskBulkUpdateRepository: TaskBulkUpdateRepositoryProtocol?
+    var activeKanbanPositions: Set<Int64> = []
     var activeKanbanMoves: Set<Int64> = []
     var activeKanbanCreations: Set<Int64> = []
     let bucketRepository: BucketRepositoryProtocol?
@@ -16,11 +19,13 @@ public actor SyncEngine {
     let localStore: LocalStore
     private let projectRepository: ProjectRepositoryProtocol
     private let labelRepository: LabelRepositoryProtocol
-    private let taskRepository: TaskRepositoryProtocol
+    let taskRepository: TaskRepositoryProtocol
     private let relationRepository: TaskRelationRepositoryProtocol
     /// `nil` in tests/constructions that never touch comments. Every real
     /// `SyncEngine` built by the app or `SyncCoordinator` passes one.
     private let commentRepository: TaskCommentRepositoryProtocol?
+    /// `nil` for engine instances that do not synchronize account preferences.
+    let userRepository: UserRepositoryProtocol?
     /// `nil` for engine instances that do not drain saved-filter writes.
     private let filterRepository: FilterRepositoryProtocol?
     /// `InstanceAccount.id` — every row this engine reads or writes is
@@ -35,13 +40,16 @@ public actor SyncEngine {
         labelRepository: LabelRepositoryProtocol,
         taskRepository: TaskRepositoryProtocol,
         relationRepository: TaskRelationRepositoryProtocol,
+        taskBulkUpdateRepository: TaskBulkUpdateRepositoryProtocol? = nil,
         commentRepository: TaskCommentRepositoryProtocol? = nil,
         filterRepository: FilterRepositoryProtocol? = nil,
+        userRepository: UserRepositoryProtocol? = nil,
         accountID: UUID,
         bucketRepository: BucketRepositoryProtocol? = nil,
         capabilityProvider: CapabilityProvider = NoopCapabilityProvider(),
         onKanbanCreationRejected: @escaping @Sendable (UUID) async -> Void = { _ in },
     ) {
+        self.taskBulkUpdateRepository = taskBulkUpdateRepository
         self.bucketRepository = bucketRepository
         self.capabilityProvider = capabilityProvider
         self.localStore = localStore
@@ -51,6 +59,7 @@ public actor SyncEngine {
         self.relationRepository = relationRepository
         self.commentRepository = commentRepository
         self.filterRepository = filterRepository
+        self.userRepository = userRepository
         self.accountID = accountID
         self.onKanbanCreationRejected = onKanbanCreationRejected
     }
@@ -60,6 +69,7 @@ public actor SyncEngine {
     /// request fails. Remaining queue entries make partial uploads observable.
     public func synchronize() async throws {
         let phases: [@Sendable () async throws -> Void] = [
+            { try await self.syncQuickAddSettings() },
             { try await self.pullProjects() },
             { try await self.drainProjectMutations() },
             { try await self.drainFilterMutations() },
@@ -73,7 +83,10 @@ public actor SyncEngine {
         var firstError: (any Error)?
         for phase in phases {
             try Task.checkCancellation()
-            do { try await phase() } catch { firstError = firstError ?? error }
+            do { try await phase() } catch {
+                try checkSyncInterruption(error)
+                firstError = firstError ?? error
+            }
         }
         if let firstError {
             throw firstError
@@ -106,24 +119,61 @@ public actor SyncEngine {
         )
     }
 
-    /// Explicit demand-load. A failed download never enters the database transaction.
-    public func pullKanban(projectID: EntityID) async throws {
-        guard let bucketRepository, await capabilityProvider.supports(.apiV2) else { return }
-        let project = try await localStore.read { db in
-            try ProjectRecord.fetchAll(db).first {
-                $0.accountID == self.accountID && (projectID == .local($0.localID)
-                    || $0.remoteID.map(EntityID.remote) == projectID)
+    func refreshKanban(projectID: EntityID, viewID: Int?) async throws {
+        guard let catalog = try await pullKanbanCatalog(projectID: projectID) else { return }
+        guard let view = catalog.first(where: { $0.id == viewID }) ?? catalog.first else { return }
+        do {
+            try await pullKanban(projectID: projectID, viewID: view.id)
+        } catch VikunjaError.notFound {
+            guard let updated = try await pullKanbanCatalog(projectID: projectID),
+                  !updated.contains(where: { $0.id == view.id }) else { throw VikunjaError.notFound }
+            if let fallback = updated.first {
+                try await pullKanban(projectID: projectID, viewID: fallback.id)
             }
         }
-        guard let project, let remoteID = project.remoteID, remoteID > 0 else { throw VikunjaError.notFound }
-        let existingView = try await localStore.read { db in
-            try KanbanViewRecord.filter(Column("accountID") == self.accountID)
-                .filter(Column("projectLocalID") == project.localID).order(Column("remoteID")).fetchOne(db)
+    }
+
+    /// A complete list is authoritative. Keep queued intent even when its view disappears.
+    func pullKanbanCatalog(projectID: EntityID) async throws -> [KanbanViewSummary]? {
+        guard let bucketRepository, await capabilityProvider.supports(.apiV2) else { return nil }
+        let project = try await kanbanProject(id: projectID)
+        guard let remoteID = project.remoteID, remoteID > 0 else { throw VikunjaError.notFound }
+        let views = try await bucketRepository.fetchKanbanViews(projectID: remoteID)
+        try await localStore.write { db in
+            guard let current = try ProjectRecord.fetchOne(db, key: project.localID),
+                  current.accountID == self.accountID, current.remoteID == remoteID
+            else { throw VikunjaError.notFound }
+            let catalog = KanbanViewCatalogRecord(
+                projectLocalID: project.localID, accountID: self.accountID, views: views,
+            )
+            try catalog.save(db)
+            try KanbanViewRecord.filter(Column("projectLocalID") == project.localID)
+                .filter(!views.map(\.id).contains(Column("remoteID"))).deleteAll(db)
         }
+        return views
+    }
+
+    private func kanbanProject(id: EntityID) async throws -> ProjectRecord {
+        guard let project = try await localStore.read({ db in
+            try ProjectRecord.filter(Column("accountID") == self.accountID).fetchAll(db).first {
+                id == .local($0.localID) || $0.remoteID.map(EntityID.remote) == id
+            }
+        }) else { throw VikunjaError.notFound }
+        return project
+    }
+
+    /// Explicit demand-load. A failed download never enters the database transaction.
+    public func pullKanban(projectID: EntityID, viewID: Int? = nil) async throws {
+        guard let bucketRepository, await capabilityProvider.supports(.apiV2) else { return }
+        let project = try await kanbanProject(id: projectID)
+        guard let remoteID = project.remoteID, remoteID > 0 else { throw VikunjaError.notFound }
         let readState = try await localStore.read { db in
             try KanbanReadState(accountID: self.accountID, projectID: project.localID, db: db)
         }
-        let download = try await bucketRepository.downloadBoard(projectID: remoteID, viewID: existingView?.remoteID)
+        let download = try await bucketRepository.downloadBoard(projectID: remoteID, viewID: viewID)
+        guard viewID == nil || download.viewID == viewID else {
+            throw VikunjaError.decoding("Mismatched Kanban view")
+        }
         try await localStore.write { db in
             // The project may have disappeared while the network request was running.
             guard let current = try ProjectRecord.fetchOne(db, key: project.localID),
@@ -135,7 +185,31 @@ public actor SyncEngine {
         }
     }
 
-    private nonisolated func storeKanban(_ download: KanbanDownload, project: ProjectRecord, db: Database) throws {
+    func refreshAutomaticKanbanMembership() async throws {
+        let views = try await localStore.read { db in
+            try KanbanViewRecord.filter(Column("accountID") == self.accountID)
+                .filter(Column("needsMembershipRefresh") == true)
+                .order(Column("projectLocalID"), Column("remoteID")).fetchAll(db)
+        }
+        for view in views {
+            try Task.checkCancellation()
+            let projectID = EntityID.local(view.projectLocalID)
+            do {
+                try await pullKanban(projectID: projectID, viewID: view.remoteID)
+            } catch VikunjaError.notFound {
+                // Let an authoritative catalog remove views deleted on the server.
+                do { _ = try await pullKanbanCatalog(projectID: projectID) } catch {
+                    try checkSyncInterruption(error)
+                }
+            } catch {
+                // An auxiliary pull cannot fail an acknowledged task write.
+                // Leave the view marked for the next account pass.
+                try checkSyncInterruption(error)
+            }
+        }
+    }
+
+    nonisolated func storeKanban(_ download: KanbanDownload, project: ProjectRecord, db: Database) throws {
         let queue = try MutationQueueRecord.filter(Column("accountID") == accountID).fetchAll(db)
         let protected = Set(queue.filter { $0.entityType == .task }.map(\.targetLocalID))
         let deleted = Set(queue.filter { $0.entityType == .task && $0.operation == .delete }.map(\.targetLocalID))
@@ -159,33 +233,56 @@ public actor SyncEngine {
         view.defaultBucketID = download.defaultBucketID
         view.doneBucketID = download.doneBucketID
         view.lastCompletePullAt = Date()
+        view.needsMembershipRefresh = false
+        if download.mode == "filter" {
+            view.automaticMembership = Dictionary(uniqueKeysWithValues: download.buckets.map { bucket in
+                let orderedIDs = bucket.tasks.compactMap { $0.id.remoteValue.flatMap { identities[$0] } }
+                return (bucket.id, orderedIDs)
+            })
+            try Self.storeAutomaticKanbanBuckets(download.buckets, view: view, db: db)
+            return
+        }
+        view.automaticMembership = nil
         try view.save(db)
+        try Self.storeManualKanbanAssignments(
+            download, view: view, identities: identities, intent: (protected, deleted), db: db,
+        )
+    }
+
+    private static func storeManualKanbanAssignments(
+        _ download: KanbanDownload, view: KanbanViewRecord, identities: [Int: UUID],
+        intent: (protected: Set<UUID>, deleted: Set<UUID>), db: Database,
+    ) throws {
         let assignments = try KanbanAssignmentRecord.filter(Column("viewLocalID") == view.localID).fetchAll(db)
-        let preserved = assignments.filter { protected.contains($0.taskLocalID) && !deleted.contains($0.taskLocalID) }
+        let cachedPositions = Dictionary(uniqueKeysWithValues: assignments.map { ($0.taskLocalID, $0.position) })
+        let preserved = assignments.filter {
+            intent.protected.contains($0.taskLocalID) && !intent.deleted.contains($0.taskLocalID)
+        }
         try KanbanAssignmentRecord.filter(Column("viewLocalID") == view.localID)
             .filter(!preserved.map(\.taskLocalID).contains(Column("taskLocalID"))).deleteAll(db)
         var keptBucketIDs = Set(preserved.map(\.bucketLocalID))
         for (index, bucket) in download.buckets.enumerated() {
-            let row = try Self.saveKanbanBucket(bucket, position: index, view: view, db: db)
+            let row = try saveKanbanBucket(bucket, position: index, view: view, db: db)
             keptBucketIDs.insert(row.localID)
             for (position, task) in bucket.tasks.enumerated() {
-                guard let id = task.id.remoteValue, let localID = identities[id], !deleted.contains(localID),
+                guard let id = task.id.remoteValue, let localID = identities[id],
                       !preserved.contains(where: { $0.taskLocalID == localID }),
                       let canonical = try TaskRecord.fetchOne(db, key: localID),
-                      canonical.projectLocalID == project.localID
+                      canonical.projectLocalID == view.projectLocalID
                 else { continue }
                 try KanbanAssignmentRecord(
-                    accountID: accountID,
-                    projectLocalID: project.localID,
+                    accountID: view.accountID,
+                    projectLocalID: view.projectLocalID,
                     viewLocalID: view.localID,
                     bucketLocalID: row.localID,
                     taskLocalID: localID,
-                    position: Double(position),
+                    position: download.taskPositions[id] ?? cachedPositions[localID] ?? Double(position),
                 ).insert(db)
             }
         }
         try KanbanBucketRecord.filter(Column("viewLocalID") == view.localID)
             .filter(!keptBucketIDs.contains(Column("localID"))).deleteAll(db)
+        try KanbanPositionLocalMutations.reapply(view: view, db: db)
         for assignment in preserved {
             let bucket = try KanbanBucketRecord.fetchOne(db, key: assignment.bucketLocalID)
             guard download.buckets.contains(where: { $0.id == bucket?.remoteID }) else {
@@ -201,20 +298,48 @@ public actor SyncEngine {
     ) throws -> [Int: UUID] {
         guard let remoteProjectID = project.remoteID else { throw VikunjaError.notFound }
         let tasks = download.buckets.flatMap(\.tasks)
-        guard Set(download.buckets.map(\.id)).count == download.buckets.count,
-              Set(tasks.map(\.id)).count == tasks.count,
+        let automatic = download.mode == "filter"
+        let validMembership = automatic
+            ? download.buckets.allSatisfy { Set($0.tasks.map(\.id)).count == $0.tasks.count }
+            : Set(tasks.map(\.id)).count == tasks.count
+        guard Set(download.buckets.map(\.id)).count == download.buckets.count, validMembership,
               tasks.allSatisfy({ $0.id.remoteValue != nil && $0.projectID == .remote(remoteProjectID) })
         else { throw VikunjaError.decoding("Invalid Kanban snapshot identity") }
-        let identities = Self.reserveTaskLocalIDs(for: tasks, existing: rows)
+        var canonicalTasks = tasks
+        if automatic {
+            var byID: [EntityID: VikunjaTask] = [:]
+            for task in tasks {
+                if let existing = byID[task.id],
+                   (existing.updated ?? .distantPast) >= (task.updated ?? .distantPast) {
+                    continue
+                }
+                byID[task.id] = task
+            }
+            canonicalTasks = Array(byID.values)
+        }
+        let deletedRemoteIDs = automatic
+            ? try pendingDeleteRemoteIDs(accountID: project.accountID, entityType: .task, db: db) : []
+        let identities = reserveTaskLocalIDs(for: canonicalTasks, existing: rows).filter {
+            !deletedRemoteIDs.contains($0.key) && !intent.deleted.contains($0.value)
+        }
         try Self.upsertTaskRows(
-            for: tasks.filter { task in
-                guard let id = task.id.remoteValue, let localID = identities[id] else { return false }
-                return !intent.deleted.contains(localID)
-            },
+            for: canonicalTasks,
             accountID: project.accountID, localIDByRemoteID: identities,
             projectLocalIDByRemoteID: [remoteProjectID: project.localID], protectedLocalIDs: intent.protected, db: db,
         )
         return identities
+    }
+
+    private static func storeAutomaticKanbanBuckets(
+        _ buckets: [KanbanBucket], view: KanbanViewRecord, db: Database,
+    ) throws {
+        try view.save(db)
+        try KanbanAssignmentRecord.filter(Column("viewLocalID") == view.localID).deleteAll(db)
+        for (index, bucket) in buckets.enumerated() {
+            _ = try saveKanbanBucket(bucket, position: index, view: view, db: db)
+        }
+        try KanbanBucketRecord.filter(Column("viewLocalID") == view.localID)
+            .filter(!buckets.map(\.id).contains(Column("remoteID"))).deleteAll(db)
     }
 
     private static func saveKanbanBucket(
@@ -250,7 +375,10 @@ public actor SyncEngine {
                     guard var current = try SavedFilterRecord.fetchOne(db, key: filter.projectLocalID) else { return }
                     try current.storeQuery(detail.query, pulledAt: Date(), db: db)
                 }
-            } catch { firstError = firstError ?? error }
+            } catch {
+                try checkSyncInterruption(error)
+                firstError = firstError ?? error
+            }
         }
         if let firstError {
             throw firstError
@@ -446,6 +574,7 @@ public actor SyncEngine {
         }
         return try Set(items.compactMap { item in
             switch entityType {
+            case .quickAddSettings: nil
             case .project: try decode(ProjectDeletePayload.self, from: item.payload)?.remoteID
             case .task: try decode(TaskDeletePayload.self, from: item.payload)?.remoteID
             case .label: try decode(LabelDeletePayload.self, from: item.payload)?.remoteID
@@ -464,7 +593,7 @@ public actor SyncEngine {
             MutationQueueRecord.fetchAll(db)
                 .filter {
                     $0.accountID == accountID && $0.entityType == entityType
-                        && (!$0.needsConflictResolution || $0.operation == .moveBucket)
+                        && (!$0.needsConflictResolution || [.moveBucket, .setTaskPosition].contains($0.operation))
                         && ($0.status == .pending || $0.status == .inFlight || $0.status == .failed)
                 }
                 .map(\.targetLocalID),
@@ -598,14 +727,14 @@ public actor SyncEngine {
         let projectRows = try await localStore.read { db in
             try ProjectRecord.fetchAll(db).filter { $0.accountID == self.accountID }
         }
-        let result = await fetchTaskPullResult(projectRows: projectRows)
+        let result = try await fetchTaskPullResult(projectRows: projectRows)
         try await applyTaskPullResult(result, projectRows: projectRows, pulledAt: now)
         if let firstError = result.firstError {
             throw firstError
         }
     }
 
-    private func fetchTaskPullResult(projectRows: [ProjectRecord]) async -> TaskPullResult {
+    private func fetchTaskPullResult(projectRows: [ProjectRecord]) async throws -> TaskPullResult {
         var remoteTasks: [VikunjaTask] = []
         var fetchedProjectLocalIDs: Set<UUID> = []
         var virtualSnapshots: [VirtualTaskSnapshot] = []
@@ -621,6 +750,7 @@ public actor SyncEngine {
                     fetchedProjectLocalIDs.insert(projectRow.localID)
                 }
             } catch {
+                try checkSyncInterruption(error)
                 firstError = firstError ?? error
             }
         }
@@ -722,8 +852,7 @@ public actor SyncEngine {
     }
 
     /// Refreshes one task's cached comment thread from the server. Called
-    /// on demand by `OfflineTaskCommentRepository.fetchComments` rather than
-    /// from `SyncCoordinator`'s periodic pass: comments are a per-task
+    /// on demand through `SyncCoordinator` rather than its periodic pass: comments are a per-task
     /// resource, and pulling every cached task's thread would turn one sync
     /// into tens or hundreds of requests.
     ///
@@ -744,9 +873,12 @@ public actor SyncEngine {
         guard let taskRow, let taskRemoteID = taskRow.remoteID else { return }
 
         let remoteComments = try await commentRepository.fetchComments(taskID: .remote(taskRemoteID))
+        try Task.checkCancellation()
+        let downloadedAt = Date()
         let fetchedRemoteIDs = Set(remoteComments.compactMap(\.id.remoteValue))
 
         try await localStore.write { db in
+            try Task.checkCancellation()
             let localRows = try TaskCommentRecord.fetchAll(db)
                 .filter { $0.accountID == self.accountID && $0.taskLocalID == taskRow.localID }
             let pendingItems = try MutationQueueRecord.fetchAll(db).filter {
@@ -781,6 +913,11 @@ public actor SyncEngine {
                 guard !protectedLocalIDs.contains(row.localID), !hiddenRemoteIDs.contains(remoteID) else { continue }
                 try row.delete(db)
             }
+            try Task.checkCancellation()
+            try TaskCommentSyncRecord(
+                accountID: self.accountID, taskLocalID: taskRow.localID,
+                lastSuccessfulDownloadAt: downloadedAt,
+            ).save(db)
         }
     }
 
@@ -843,20 +980,8 @@ public actor SyncEngine {
                 // refreshes freely - same reasoning as `serverUpdatedAt`.
                 existing.labelRemoteIDs = labelRemoteIDs
                 try existing.save(db)
-                // Keep the queued mutation's conflict baseline in sync with
-                // the refreshed `serverUpdatedAt`, so a pull between edit and
-                // drain doesn't trip a false conflict.
-                try MutationQueueRecord.fetchAll(db)
-                    .filter {
-                        $0.accountID == accountID && $0.entityType == .task
-                            && $0.targetLocalID == localID
-                            && ($0.status == .pending || $0.status == .failed)
-                    }
-                    .forEach { record in
-                        var updated = record
-                        updated.baseUpdatedAt = task.updated
-                        try updated.update(db)
-                    }
+                // Pulls observe the server; they never change an edit's base.
+                // That base lives in its payload until a known write succeeds.
                 // Relation association isn't part of the local edit being
                 // protected either - same reasoning as `labelRemoteIDs`.
                 try Self.replaceRelationRows(for: localID, accountID: accountID, task: task, db: db)
@@ -1015,7 +1140,8 @@ public actor SyncEngine {
             case .create: return try await drainCreate(item)
             case .update: return try await drainUpdate(item)
             case .delete: return try await drainDelete(item)
-            case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket:
+            case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
+                 .setCompletion, .setDueDate:
                 // Only ever queued against `entityType: .task` - unreachable
                 // here since `drainProjectMutations()` filters to `.project`.
                 return .skipped
@@ -1047,7 +1173,7 @@ public actor SyncEngine {
             hexColor: payload.hexColor,
         )
         let created = try await projectRepository.create(project)
-        try await applyPushResult(created, deleting: item)
+        try await applyProjectPushResult(created, submittedPosition: payload.position, completing: item)
         return .pushed
     }
 
@@ -1082,7 +1208,7 @@ public actor SyncEngine {
             hexColor: payload.hexColor,
         )
         let updated = try await projectRepository.update(project)
-        try await applyPushResult(updated, deleting: item)
+        try await applyProjectPushResult(updated, submittedPosition: payload.position, completing: item)
         return .pushed
     }
 
@@ -1107,19 +1233,28 @@ public actor SyncEngine {
     /// removes the drained queue item. Shared because the two operations'
     /// post-success bookkeeping is otherwise identical — `create` is simply
     /// the case where `remoteID` was `nil` beforehand.
-    private func applyPushResult(_ project: Project, deleting item: MutationQueueRecord) async throws {
+    private func applyProjectPushResult(
+        _ project: Project, submittedPosition: Double, completing item: MutationQueueRecord,
+    ) async throws {
         guard let remoteID = project.id.remoteValue else {
             preconditionFailure("SyncEngine: a pushed create/update's response must carry a resolved remote id")
         }
         try await localStore.write { db in
+            var confirmedPosition: Double?
             if var row = try ProjectRecord.fetchOne(db, key: item.targetLocalID) {
                 row.remoteID = remoteID
                 row.serverUpdatedAt = project.updated
+                row.pendingOnlineCreationAt = nil
+                // An explicit move queued during the request owns the local position.
+                if row.position == submittedPosition {
+                    row.position = project.position
+                    confirmedPosition = project.position
+                }
                 try row.save(db)
             } else if item.operation == .create {
                 try Self.enqueueCompensatingDelete(item, remoteID: remoteID, db: db)
             }
-            try Self.completePush(item, updatedAt: project.updated, db: db)
+            try Self.completePush(item, updatedAt: project.updated, projectPosition: confirmedPosition, db: db)
         }
     }
 
@@ -1174,7 +1309,8 @@ public actor SyncEngine {
                         }
                         try item.delete(db)
                     }
-                case .create, .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket:
+                case .create, .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
+                     .setCompletion, .setDueDate:
                     throw DrainError.invalidPayload
                 }
             } catch {
@@ -1187,6 +1323,7 @@ public actor SyncEngine {
     /// while its request is suspended. Only mark the exact queued snapshot
     /// that failed; otherwise an old response could fail or delete newer work.
     private func markFilterMutationFailed(_ item: MutationQueueRecord, error: Error) async throws {
+        try checkSyncInterruption(error)
         // Losing connectivity does not invalidate queued intent or erase a prior server failure.
         guard (error as? VikunjaError) != .offline else { throw error }
         try? await localStore.write { db in
@@ -1230,7 +1367,8 @@ public actor SyncEngine {
             case .create: try await drainLabelCreate(item)
             case .update: try await drainLabelUpdate(item)
             case .delete: try await drainLabelDelete(item)
-            case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket:
+            case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
+                 .setCompletion, .setDueDate:
                 // Only ever queued against `entityType: .task` - unreachable
                 // here since `drainLabelMutations()` filters to `.label`.
                 break
@@ -1295,20 +1433,42 @@ public actor SyncEngine {
     /// Same shape as `drainProjectMutations()`, including the conflict
     /// re-pull: a task mutation can be flagged `.conflicted` in
     /// `drainTaskUpdate`, exactly like a project's.
-    public func drainTaskMutations() async throws {
+    public func drainTaskMutations(onlyTaskID: EntityID? = nil) async throws {
+        try await recoverTaskBulkUpdates()
         try await recoverKanbanCreations()
         try await recoverKanbanMoves()
+        try await recoverKanbanPositions()
         let items = try await localStore.read { db in
-            try MutationQueueRecord.fetchAll(db)
+            let targetLocalID = try onlyTaskID.flatMap { id in
+                try TaskRecord.filter(Column("accountID") == self.accountID).fetchAll(db)
+                    .first { id == .local($0.localID) || id == $0.remoteID.map(EntityID.remote) }?.localID
+            }
+            return try MutationQueueRecord.fetchAll(db)
                 .filter {
                     $0.accountID == self.accountID && $0.entityType == .task
+                        && (onlyTaskID == nil || $0.targetLocalID == targetLocalID)
                         && ($0.status == .pending || $0.status == .failed) && !$0.needsConflictResolution
                 }
-                .sorted { $0.createdAt < $1.createdAt }
+                .sorted { ($0.id ?? 0) < ($1.id ?? 0) }
         }
         var flaggedNewConflict = false
-        for item in items {
+        var drainedBatches: Set<UUID> = []
+        for snapshot in items {
             try Task.checkCancellation()
+            // A mutation may have been replaced or rebased while an earlier
+            // request was in flight. Always drain its current durable value.
+            guard let item = try await localStore.read({ db in
+                try MutationQueueRecord.fetchOne(db, key: snapshot.id)
+            }), item.status != .inFlight, !item.needsConflictResolution else { continue }
+            if item.operation.isBulkTaskChange {
+                let intent = try TaskBulkIntent(item: item)
+                if drainedBatches.insert(intent.batchID).inserted {
+                    if try await drainTaskBulkBatch(intent.batchID) {
+                        flaggedNewConflict = true
+                    }
+                }
+                continue
+            }
             // Evaluate each drain before checking its outcome; a `where` filter
             // would skip the work that determines whether there is a conflict.
             if try await drainTask(item) == .conflicted {
@@ -1323,6 +1483,8 @@ public actor SyncEngine {
     private func drainTask(_ item: MutationQueueRecord) async throws -> DrainOutcome {
         do {
             switch item.operation {
+            case .setCompletion, .setDueDate: return .skipped
+            case .setTaskPosition: return try await drainKanbanPosition(item)
             case .moveBucket: return try await drainKanbanMove(item)
             case .create: return try await drainTaskCreate(item)
             case .update: return try await drainTaskUpdate(item)
@@ -1333,6 +1495,9 @@ public actor SyncEngine {
             case .removeRelation: return try await drainTaskRelationMutation(item, isAdding: false)
             }
         } catch {
+            if error is CancellationError {
+                throw error
+            }
             try await markFailed(item, error: error)
             return .skipped
         }
@@ -1369,7 +1534,8 @@ public actor SyncEngine {
             case .create: return try await drainCommentCreate(item, repository: repository)
             case .update: return try await drainCommentUpdate(item, repository: repository)
             case .delete: return try await drainCommentDelete(item, repository: repository)
-            case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket:
+            case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
+                 .setCompletion, .setDueDate:
                 // Comment rows only ever queue create/update/delete.
                 return .skipped
             }
@@ -1511,8 +1677,23 @@ public actor SyncEngine {
         guard let resolvedProjectID else {
             return .deferred // The new project hasn't synced yet — retry this item on a later pass.
         }
-        if let baseUpdatedAt = payload.baseUpdatedAt, let serverUpdatedAt = currentRow.serverUpdatedAt,
-           serverUpdatedAt.timeIntervalSince(baseUpdatedAt) > 1 {
+        if let base = payload.baseFields {
+            let current = try await taskRepository.fetchTask(id: .remote(remoteID))
+            try Task.checkCancellation()
+            let fields = try await localStore.read { db in
+                try TaskEditableFields.server(current, accountID: self.accountID, db: db)
+            }
+            switch TaskEditEvaluation.compare(base: base, desired: TaskEditableFields(payload), current: fields) {
+            case .unchanged: break
+            case .alreadyApplied:
+                try await applyTaskPushResult(current, deleting: item)
+                return .pushed
+            case .conflict:
+                try await flagConflict(item)
+                return .conflicted
+            }
+        } else if let baseUpdatedAt = payload.baseUpdatedAt, let serverUpdatedAt = currentRow.serverUpdatedAt,
+                  serverUpdatedAt.timeIntervalSince(baseUpdatedAt) > 1 {
             try await flagConflict(item)
             return .conflicted
         }
@@ -1535,14 +1716,23 @@ public actor SyncEngine {
         guard let payload: TaskDeletePayload = try decodePayload(item.payload) else {
             throw DrainError.invalidPayload
         }
-        try await taskRepository.delete(id: .remote(payload.remoteID))
+        do {
+            try await taskRepository.delete(id: .remote(payload.remoteID))
+        } catch VikunjaError.notFound {
+            // An earlier attempt or another client already completed the deletion.
+        }
         try await localStore.write { db in
             if let row = try TaskRecord.fetchOne(db, key: item.targetLocalID) {
+                try KanbanViewRecord.markAutomaticMembershipForRefresh(
+                    accountID: item.accountID, projectIDs: [row.projectLocalID], db: db,
+                )
+                try TaskRelationDeletion.removeReferences(to: row, db: db)
                 try row.delete(db)
             }
             try MutationQueueRecord.filter(Column("accountID") == self.accountID)
                 .filter(Column("targetLocalID") == item.targetLocalID)
-                .filter(Column("operation") == MutationOperation.moveBucket.rawValue).deleteAll(db)
+                .filter([MutationOperation.moveBucket.rawValue, MutationOperation.setTaskPosition.rawValue]
+                    .contains(Column("operation"))).deleteAll(db)
             try item.delete(db)
         }
         return .pushed
@@ -1587,6 +1777,9 @@ public actor SyncEngine {
                 }
                 row.labelRemoteIDs = ids.map(String.init).joined(separator: ",")
                 try row.save(db)
+                try KanbanViewRecord.markAutomaticMembershipForRefresh(
+                    accountID: item.accountID, projectIDs: [row.projectLocalID], db: db,
+                )
             }
             try item.delete(db)
         }
@@ -1603,6 +1796,17 @@ public actor SyncEngine {
         guard let payload: TaskRelationMutationPayload = try decodePayload(item.payload) else {
             throw DrainError.invalidPayload
         }
+        let isBlocked = try await localStore.write { db in
+            guard try MutationQueueRecord.fetchOne(db, key: item.id) != nil else { return true }
+            guard try TaskRecord.fetchOne(db, key: item.targetLocalID) != nil,
+                  try TaskRecord.fetchOne(db, key: payload.otherTaskLocalID) != nil else {
+                try item.delete(db)
+                return true
+            }
+            let hidden = try OfflineTaskRepository.pendingDeleteTargetLocalIDs(accountID: self.accountID, db: db)
+            return hidden.contains(item.targetLocalID) || hidden.contains(payload.otherTaskLocalID)
+        }
+        guard !isBlocked else { return .deferred }
         guard let resolved = try await localStore.read({ db in
             try Self.resolveRelationMutationRows(
                 taskLocalID: item.targetLocalID, otherTaskLocalID: payload.otherTaskLocalID, db: db,
@@ -1622,6 +1826,11 @@ public actor SyncEngine {
             )
         }
         try await localStore.write { db in
+            // A deletion or recovery can finish while the request is in flight.
+            // Never recreate a relation after either local endpoint was removed.
+            guard try MutationQueueRecord.fetchOne(db, key: item.id) != nil,
+                  try TaskRecord.fetchOne(db, key: item.targetLocalID) != nil,
+                  try TaskRecord.fetchOne(db, key: payload.otherTaskLocalID) != nil else { return }
             try Self.patchRelationCache(
                 isAdding: isAdding, kind: payload.kind, taskLocalID: item.targetLocalID,
                 otherTaskLocalID: payload.otherTaskLocalID, resolved: resolved, accountID: self.accountID, db: db,
@@ -1723,44 +1932,74 @@ public actor SyncEngine {
     }
 
     func applyTaskPushResult(_ task: VikunjaTask, deleting item: MutationQueueRecord) async throws {
-        guard let remoteID = task.id.remoteValue else {
-            preconditionFailure("SyncEngine: a pushed task create/update's response must carry a resolved remote id")
-        }
         try await localStore.write { db in
-            if var row = try TaskRecord.fetchOne(db, key: item.targetLocalID) {
-                row.remoteID = remoteID
-                row.serverUpdatedAt = task.updated
-                let queued = try MutationQueueRecord.filter(Column("targetLocalID") == row.localID).fetchAll(db)
-                let hasNewerIntent = queued.contains {
-                    $0.id != item.id && [.create, .update, .moveBucket, .delete].contains($0.operation)
-                } || queued.first(where: { $0.id == item.id })?.payload != item.payload
-                if !hasNewerIntent {
-                    let completionChanged = row.isDone != task.isDone
-                    row.isDone = task.isDone
-                    row.dueDate = task.dueDate
-                    if completionChanged {
-                        try KanbanLocalMutations.applyCompletion(row, db: db)
-                    }
-                }
-                try row.save(db)
-                try KanbanLocalMutations.rebaseMoves(task, localID: row.localID, db: db)
-            } else if item.operation == .create {
-                try Self.enqueueCompensatingDelete(item, remoteID: remoteID, db: db)
-            }
-            if try MutationQueueRecord.fetchOne(db, key: item.id)?.payload == item.payload,
-               try TaskRecord.fetchOne(db, key: item.targetLocalID) != nil {
-                try TaskReminderRecord.replace(
-                    for: item.targetLocalID, accountID: self.accountID, reminders: task.reminders, db: db,
-                )
-            }
-            try Self.completePush(item, updatedAt: task.updated, db: db)
+            try Self.applyTaskPushResult(task, deleting: item, db: db)
         }
+    }
+
+    static func applyTaskPushResult(_ task: VikunjaTask, deleting item: MutationQueueRecord, db: Database) throws {
+        guard let remoteID = task.id.remoteValue else { throw VikunjaError.notFound }
+        var applyReminders = false
+        if var row = try TaskRecord.fetchOne(db, key: item.targetLocalID) {
+            let serverFields = try TaskEditableFields.server(task, accountID: item.accountID, db: db)
+            var affectedProjects: Set<UUID> = [row.projectLocalID]
+            if let destination = serverFields?.projectLocalID {
+                affectedProjects.insert(destination)
+            }
+            if item.operation == .update,
+               let payload = try decode(TaskCreateOrUpdatePayload.self, from: item.payload),
+               let origin = payload.baseFields?.projectLocalID {
+                affectedProjects.insert(origin)
+            }
+            try KanbanViewRecord.markAutomaticMembershipForRefresh(
+                accountID: item.accountID, projectIDs: affectedProjects, db: db,
+            )
+            row.remoteID = remoteID
+            row.serverUpdatedAt = task.updated
+            let queued = try MutationQueueRecord.filter(Column("targetLocalID") == row.localID).fetchAll(db)
+            let hasNewerIntent = queued.contains {
+                $0.id != item.id
+                    && [.create, .update, .moveBucket, .setTaskPosition, .delete, .setCompletion, .setDueDate]
+                    .contains($0.operation)
+            } || queued.first(where: { $0.id == item.id })?.payload != item.payload
+            applyReminders = !hasNewerIntent
+            if !hasNewerIntent {
+                let completionChanged = row.isDone != task.isDone
+                let projectID = serverFields?.projectLocalID
+                let projectChanged = projectID.map { $0 != row.projectLocalID } ?? false
+                row.title = task.title
+                row.description = task.description
+                row.priority = task.priority.rawValue
+                if let projectID {
+                    row.projectLocalID = projectID
+                }
+                row.isDone = task.isDone
+                row.dueDate = task.dueDate
+                if completionChanged || projectChanged {
+                    try KanbanLocalMutations.applyCompletion(row, validateCapacity: false, db: db)
+                }
+            }
+            try row.save(db)
+            try KanbanLocalMutations.rebaseMoves(task, localID: row.localID, db: db)
+        } else if item.operation == .create {
+            try Self.enqueueCompensatingDelete(item, remoteID: remoteID, db: db)
+        }
+        if applyReminders {
+            try TaskReminderRecord.replace(
+                for: item.targetLocalID, accountID: item.accountID, reminders: task.reminders, db: db,
+            )
+        }
+        try Self.completePush(item, updatedAt: task.updated, task: task, db: db)
+        try rebaseTaskBulkIntents(after: item, task: task, db: db)
     }
 
     /// An edit can coalesce into a queue row while its earlier payload is
     /// awaiting the server. Preserve that newer intent and rebase it on our
     /// own successful response; a completed create becomes an update.
-    private static func completePush(_ sent: MutationQueueRecord, updatedAt: Date?, db: Database) throws {
+    private static func completePush(
+        _ sent: MutationQueueRecord, updatedAt: Date?, task: VikunjaTask? = nil,
+        projectPosition: Double? = nil, db: Database,
+    ) throws {
         guard var current = try MutationQueueRecord.fetchOne(db, key: sent.id) else { return }
         guard current.payload != sent.payload || current.operation != sent.operation else {
             try current.delete(db)
@@ -1772,11 +2011,17 @@ public actor SyncEngine {
         if current.entityType == .project,
            var payload = try decode(ProjectCreateOrUpdatePayload.self, from: current.payload) {
             payload.baseUpdatedAt = updatedAt
+            if let projectPosition {
+                payload.position = projectPosition
+            }
             current.payload = try encodePayload(payload)
         }
         if current.entityType == .task,
            var payload = try decode(TaskCreateOrUpdatePayload.self, from: current.payload) {
             payload.baseUpdatedAt = updatedAt
+            if let task {
+                payload.baseFields = try TaskEditableFields.server(task, accountID: sent.accountID, db: db)
+            }
             current.payload = try encodePayload(payload)
         }
         current.needsConflictResolution = false
@@ -1800,7 +2045,7 @@ public actor SyncEngine {
         case .comment:
             guard let created = try decode(TaskCommentCreatePayload.self, from: sent.payload) else { return }
             payload = try encodePayload(TaskCommentDeletePayload(taskLocalID: created.taskLocalID, remoteID: remoteID))
-        case .filter: return
+        case .filter, .quickAddSettings: return
         }
         var deletion = MutationQueueRecord(
             id: nil, accountID: sent.accountID, entityType: sent.entityType, operation: .delete,
@@ -1819,7 +2064,7 @@ public actor SyncEngine {
         return encoded
     }
 
-    private func flagConflict(_ item: MutationQueueRecord) async throws {
+    func flagConflict(_ item: MutationQueueRecord) async throws {
         try await localStore.write { db in
             guard var row = try MutationQueueRecord.fetchOne(db, key: item.id),
                   row.payload == item.payload else { return }
@@ -1828,7 +2073,8 @@ public actor SyncEngine {
         }
     }
 
-    private func markFailed(_ item: MutationQueueRecord, error: Error) async throws {
+    func markFailed(_ item: MutationQueueRecord, error: Error) async throws {
+        try checkSyncInterruption(error)
         // Connectivity can disappear after the coordinator's reachability check.
         // Leave pending work pending, preserve earlier failures, and report offline
         // to the refresh caller rather than turning it into SyncIncompleteError.

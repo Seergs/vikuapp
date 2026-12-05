@@ -6,24 +6,212 @@ import VikunjaCore
 @MainActor
 struct NotificationsViewModelTests {
     private func makeViewModel(
+        accountID: InstanceAccount.ID = fakeAccountID,
         webhookRepository: FakeWebhookRepository = FakeWebhookRepository(),
         projectRepository: FakeProjectRepository = FakeProjectRepository(),
         userRepository: FakeUserRepository = FakeUserRepository(),
         pushNotificationRegistering: FakePushNotificationRegistering = FakePushNotificationRegistering(),
         notificationSettingsStore: FakeNotificationSettingsStore = FakeNotificationSettingsStore(),
-        groupOverdueNotificationsStore: FakeGroupOverdueNotificationsStoring = FakeGroupOverdueNotificationsStoring(),
         toastPresenter: FakeToastPresenter = FakeToastPresenter(),
     ) -> NotificationsViewModel {
         NotificationsViewModel(
-            accountID: fakeAccountID,
+            accountID: accountID,
             webhookRepository: webhookRepository,
             projectRepository: projectRepository,
             userRepository: userRepository,
             pushNotificationRegistering: pushNotificationRegistering,
             notificationSettingsStore: notificationSettingsStore,
-            groupOverdueNotificationsStore: groupOverdueNotificationsStore,
             toastPresenter: toastPresenter,
         )
+    }
+
+    @Test
+    func `saved configuration is visible before remote registration completes`() async throws {
+        let store = FakeNotificationSettingsStore(settings: NotificationSettings(isEnabled: true))
+        let registering = FakePushNotificationRegistering()
+        let saved = try PushRegistration(targetURL: #require(URL(string: "https://relay.example.com/h/saved")), secret: "saved")
+        registering.savedRegistrationResult = .success(saved)
+        let viewModel = makeViewModel(pushNotificationRegistering: registering, notificationSettingsStore: store)
+        registering.onEnable = {
+            await MainActor.run {
+                #expect(viewModel.relayTargetURL == saved.targetURL)
+                #expect(!viewModel.isRegistrationVerified)
+                #expect(viewModel.isVerifyingRegistration)
+                #expect(!viewModel.isSyncing)
+            }
+            await viewModel.setUserLevelEvent(.taskReminderFired, isEnabled: true)
+        }
+
+        await viewModel.load()
+
+        #expect(viewModel.isRegistrationVerified)
+        #expect(viewModel.relayTargetURL == URL(string: "https://relay.example.com/h/device-1"))
+    }
+
+    @Test
+    func `remote failure preserves configured destination without claiming verification`() async throws {
+        let store = FakeNotificationSettingsStore(settings: NotificationSettings(isEnabled: true))
+        let registering = FakePushNotificationRegistering()
+        let saved = try PushRegistration(targetURL: #require(URL(string: "https://relay.example.com/h/saved")), secret: "saved")
+        registering.savedRegistrationResult = .success(saved)
+        registering.enableResult = .failure(VikunjaError.network("offline"))
+        let toast = FakeToastPresenter()
+        let viewModel = makeViewModel(
+            pushNotificationRegistering: registering, notificationSettingsStore: store, toastPresenter: toast,
+        )
+
+        await viewModel.load()
+
+        #expect(viewModel.relayTargetURL == saved.targetURL)
+        #expect(!viewModel.isRegistrationVerified)
+        #expect(!viewModel.isPermissionDenied)
+        #expect(!viewModel.isSyncing)
+    }
+
+    @Test
+    func `permission revocation hides the saved destination`() async {
+        let store = FakeNotificationSettingsStore(settings: NotificationSettings(isEnabled: true))
+        let registering = FakePushNotificationRegistering()
+        registering.savedRegistrationResult = registering.enableResult
+        registering.enableResult = .success(nil)
+        let viewModel = makeViewModel(pushNotificationRegistering: registering, notificationSettingsStore: store)
+
+        await viewModel.load()
+
+        #expect(viewModel.isPermissionDenied)
+        #expect(viewModel.relayTargetURL == nil)
+        #expect(!viewModel.isRegistrationVerified)
+    }
+
+    @Test
+    func `a failed local read still allows remote registration`() async {
+        let store = FakeNotificationSettingsStore(settings: NotificationSettings(isEnabled: true))
+        let registering = FakePushNotificationRegistering()
+        registering.savedRegistrationResult = .failure(VikunjaError.network("local read failed"))
+        let viewModel = makeViewModel(pushNotificationRegistering: registering, notificationSettingsStore: store)
+
+        await viewModel.load()
+
+        #expect(viewModel.isRegistrationVerified)
+        #expect(viewModel.relayTargetURL != nil)
+    }
+
+    @Test
+    func `a disabled account never presents a leftover saved registration`() async {
+        let registering = FakePushNotificationRegistering()
+        registering.savedRegistrationResult = registering.enableResult
+        let viewModel = makeViewModel(pushNotificationRegistering: registering)
+
+        await viewModel.load()
+
+        #expect(viewModel.relayTargetURL == nil)
+        #expect(!viewModel.isRegistrationVerified)
+    }
+
+    @Test
+    func `disabling after a failed refresh removes webhooks using saved configuration`() async throws {
+        let saved = try PushRegistration(targetURL: #require(URL(string: "https://relay.example.com/h/saved")), secret: "saved")
+        let store = FakeNotificationSettingsStore(
+            settings: NotificationSettings(isEnabled: true, userLevelEvents: [.tasksOverdue]),
+        )
+        let registering = FakePushNotificationRegistering()
+        registering.savedRegistrationResult = .success(saved)
+        registering.enableResult = .failure(VikunjaError.network("relay unavailable"))
+        let webhooks = FakeWebhookRepository(
+            userWebhooks: [Webhook(id: 10, targetURL: saved.targetURL, events: [.tasksOverdue])],
+        )
+        let viewModel = makeViewModel(
+            webhookRepository: webhooks, pushNotificationRegistering: registering, notificationSettingsStore: store,
+        )
+        await viewModel.load()
+
+        await viewModel.disable()
+
+        #expect(webhooks.deletedUserWebhookIDs == [10])
+        #expect(viewModel.relayTargetURL == nil)
+        #expect(!viewModel.settings.isEnabled)
+        #expect(!viewModel.isRegistrationVerified)
+    }
+
+    @Test(arguments: [false, true], [0, 1, 2, 3, 4, 5])
+    func `event saves render immediately but persist only on success`(projectEvent: Bool, outcome: Int) async {
+        let project = Project(id: 1, title: "Inbox")
+        let initiallySelected = outcome >= 3
+        let result = outcome % 3
+        let original = NotificationSettings(
+            isEnabled: true,
+            userLevelEvents: initiallySelected && !projectEvent ? [.taskReminderFired] : [],
+            projectEvents: initiallySelected && projectEvent ? [1: [.taskCreated]] : [:],
+        )
+        let store = FakeNotificationSettingsStore(settings: original)
+        let webhooks = FakeWebhookRepository()
+        let toast = FakeToastPresenter()
+        let viewModel = makeViewModel(
+            webhookRepository: webhooks,
+            projectRepository: FakeProjectRepository(projects: [project]),
+            notificationSettingsStore: store,
+            toastPresenter: toast,
+        )
+        await viewModel.load()
+        webhooks.onFetchWebhooks = {
+            #expect(viewModel.isSyncing)
+            #expect(store.settings(for: fakeAccountID) == original)
+            if projectEvent {
+                #expect(viewModel.settings.events(for: 1).contains(.taskCreated) == !initiallySelected)
+            } else {
+                #expect(viewModel.settings.userLevelEvents.contains(.taskReminderFired) == !initiallySelected)
+            }
+            // Even a call from another screen cannot overwrite an in-flight save.
+            await viewModel.setUserLevelEvent(.tasksOverdue, isEnabled: true)
+            #expect(!viewModel.settings.userLevelEvents.contains(.tasksOverdue))
+            if result == 1 {
+                throw VikunjaError.network("offline")
+            }
+            if result == 2 {
+                throw CancellationError()
+            }
+        }
+
+        if projectEvent {
+            await viewModel.setProjectEvent(.taskCreated, isEnabled: !initiallySelected, for: project)
+        } else {
+            await viewModel.setUserLevelEvent(.taskReminderFired, isEnabled: !initiallySelected)
+        }
+
+        #expect(!viewModel.isSyncing)
+        #expect(viewModel.pendingEvent == nil)
+        #expect(store.settings(for: fakeAccountID) == viewModel.settings)
+        if result == 0 {
+            #expect(viewModel.settings != original)
+        } else {
+            #expect(viewModel.settings == original)
+        }
+        #expect(toast.shownMessages.isEmpty == (result != 1))
+
+        // A retry after reconnecting can save the original intent.
+        webhooks.onFetchWebhooks = nil
+        await viewModel.setUserLevelEvent(.tasksOverdue, isEnabled: true)
+        #expect(store.settings(for: fakeAccountID).userLevelEvents.contains(.tasksOverdue))
+    }
+
+    @Test
+    func `event edits without a usable registration do not claim a successful save`() async {
+        let original = NotificationSettings(isEnabled: true)
+        let store = FakeNotificationSettingsStore(settings: original)
+        let registering = FakePushNotificationRegistering()
+        registering.enableResult = .failure(VikunjaError.network("offline"))
+        let toast = FakeToastPresenter()
+        let viewModel = makeViewModel(
+            pushNotificationRegistering: registering,
+            notificationSettingsStore: store,
+            toastPresenter: toast,
+        )
+        await viewModel.load()
+        await viewModel.setUserLevelEvent(.taskReminderFired, isEnabled: true)
+        #expect(viewModel.settings == original)
+        #expect(store.settings(for: fakeAccountID) == original)
+        #expect(!viewModel.isSyncing)
+        #expect(toast.shownMessages.last?.style == .error)
     }
 
     // MARK: load
@@ -40,6 +228,25 @@ struct NotificationsViewModelTests {
         #expect(viewModel.projects.map(\.title) == ["Inbox"])
         #expect(registering.enabledUserIDs.isEmpty)
         #expect(viewModel.isPermissionDenied == false)
+    }
+
+    @Test(arguments: [false, true])
+    func `load excludes favorites and saved filters from notification projects`(includesRealProjects: Bool) async {
+        let realProjects = includesRealProjects ? [
+            Project(id: 1, title: "Inbox"),
+            Project(id: 2, title: "Work"),
+        ] : []
+        let projectRepository = FakeProjectRepository(projects: [
+            Project(id: -1, title: "Favorites"),
+            Project(id: -2, title: "Saved filter"),
+            Project(id: -6, title: "Another saved filter"),
+        ] + realProjects)
+        let viewModel = makeViewModel(projectRepository: projectRepository)
+
+        await viewModel.load()
+
+        #expect(viewModel.loadState == .loaded)
+        #expect(viewModel.projects == realProjects)
     }
 
     @Test
@@ -257,6 +464,50 @@ struct NotificationsViewModelTests {
         #expect(webhookRepository.updatedProjectWebhooks.last?.webhook.projectID == 1)
     }
 
+    @Test(arguments: [true, false])
+    func `project sharing groups person and team events without changing other events`(isEnabled: Bool) async throws {
+        let project = Project(id: 4, title: "Work")
+        let webhookRepository = FakeWebhookRepository()
+        let viewModel = makeViewModel(
+            webhookRepository: webhookRepository,
+            projectRepository: FakeProjectRepository(projects: [project]),
+        )
+        await viewModel.load()
+        await viewModel.confirmEnable()
+        await viewModel.setProjectEvents([.taskCreated, .projectSharedTeam], for: project)
+        #expect(viewModel.isProjectSharingEnabled(for: project))
+        let previousUpdateCount = webhookRepository.updatedProjectWebhooks.count
+
+        await viewModel.setProjectSharingEnabled(isEnabled, for: project)
+
+        let expected: Set<WebhookEvent> = isEnabled
+            ? [.taskCreated, .projectSharedUser, .projectSharedTeam] : [.taskCreated]
+        #expect(try viewModel.settings.events(for: #require(project.id.remoteValue)) == expected)
+        #expect(viewModel.isProjectSharingEnabled(for: project) == isEnabled)
+        #expect(webhookRepository.updatedProjectWebhooks.count == previousUpdateCount + 1)
+        #expect(webhookRepository.updatedProjectWebhooks.last.map { Set($0.webhook.events) } == expected)
+    }
+
+    @Test
+    func `project sharing changes persist while notifications are disabled`() async throws {
+        let project = Project(id: 4, title: "Work")
+        let webhookRepository = FakeWebhookRepository()
+        let store = FakeNotificationSettingsStore()
+        let viewModel = makeViewModel(
+            webhookRepository: webhookRepository,
+            projectRepository: FakeProjectRepository(projects: [project]),
+            notificationSettingsStore: store,
+        )
+        await viewModel.load()
+
+        await viewModel.setProjectSharingEnabled(true, for: project)
+
+        #expect(try store.savedSettings.last?.events(for: #require(project.id.remoteValue))
+            == [.projectSharedUser, .projectSharedTeam])
+        #expect(webhookRepository.createdProjectWebhooks.isEmpty)
+        #expect(webhookRepository.updatedProjectWebhooks.isEmpty)
+    }
+
     @Test
     func `unchecking a project's only event deletes only that project's webhook`() async throws {
         let projectA = Project(id: 1, title: "A")
@@ -396,6 +647,8 @@ struct NotificationsViewModelTests {
         #expect(webhookRepository.deletedUserWebhookIDs.count == 1)
         #expect(webhookRepository.deletedProjectWebhookIDs.map(\.projectID) == [4])
         #expect(registering.disableCallCount == 1)
+        #expect(viewModel.relayTargetURL == nil)
+        #expect(!viewModel.isRegistrationVerified)
         #expect(store.savedSettings.last?.isEnabled == false)
         // The toggles reset along with the master switch — see the next test.
         #expect(viewModel.settings.userLevelEvents.isEmpty)
@@ -430,18 +683,114 @@ struct NotificationsViewModelTests {
 
     // MARK: group overdue notifications bootstrap
 
-    @Test
-    func `confirming enable applies the device's current group overdue preference to this account`() async {
-        let groupStore = FakeGroupOverdueNotificationsStoring(isEnabled: true)
+    @Test(arguments: [false, true])
+    func `confirming enable applies the connection overdue grouping preference`(grouped: Bool) async {
+        let store = FakeNotificationSettingsStore(settings: NotificationSettings(groupOverdueNotifications: grouped))
         let registering = FakePushNotificationRegistering()
         let viewModel = makeViewModel(
             pushNotificationRegistering: registering,
-            groupOverdueNotificationsStore: groupStore,
+            notificationSettingsStore: store,
         )
 
         await viewModel.confirmEnable()
 
         #expect(registering.updatedPreferences.map(\.accountID) == [fakeAccountID])
+        #expect(registering.updatedPreferences.map(\.groupOverdueNotifications) == [grouped])
+    }
+
+    @Test
+    func `grouping is saved and sent only for the edited connection without changing webhooks`() async {
+        let workID = UUID()
+        let personalID = UUID()
+        let store = FakeNotificationSettingsStore(
+            settings: NotificationSettings(isEnabled: true, userLevelEvents: [.tasksOverdue]),
+            accountID: workID,
+        )
+        let personalSettings = NotificationSettings(isEnabled: true, userLevelEvents: [.tasksOverdue])
+        store.save(personalSettings, for: personalID)
+        let registering = FakePushNotificationRegistering()
+        let webhooks = FakeWebhookRepository()
+        let work = makeViewModel(
+            accountID: workID,
+            webhookRepository: webhooks,
+            pushNotificationRegistering: registering,
+            notificationSettingsStore: store,
+        )
+
+        await work.setGroupOverdueNotificationsEnabled(true)
+
+        #expect(store.settings(for: workID).groupOverdueNotifications)
+        #expect(store.settings(for: personalID) == personalSettings)
+        #expect(registering.updatedPreferences.map(\.accountID) == [workID])
         #expect(registering.updatedPreferences.map(\.groupOverdueNotifications) == [true])
+        #expect(webhooks.createdUserWebhooks.isEmpty)
+        #expect(webhooks.createdProjectWebhooks.isEmpty)
+        let reopened = makeViewModel(accountID: workID, notificationSettingsStore: store)
+        #expect(reopened.settings.groupOverdueNotifications)
+    }
+
+    @Test(arguments: [false, true])
+    func `failed or cancelled relay update retains the choice and enabling push retries it`(cancelled: Bool) async {
+        let store = FakeNotificationSettingsStore(settings: NotificationSettings(isEnabled: true))
+        let registering = FakePushNotificationRegistering()
+        registering.updatePreferencesError = cancelled ? CancellationError() : VikunjaError.network("offline")
+        let viewModel = makeViewModel(
+            pushNotificationRegistering: registering,
+            notificationSettingsStore: store,
+        )
+
+        await viewModel.setGroupOverdueNotificationsEnabled(true)
+
+        #expect(viewModel.settings.groupOverdueNotifications)
+        #expect(store.settings(for: fakeAccountID).groupOverdueNotifications)
+        #expect(viewModel.pendingChange == nil)
+        registering.updatePreferencesError = nil
+        await viewModel.confirmEnable()
+        #expect(registering.updatedPreferences.map(\.groupOverdueNotifications) == [true])
+    }
+
+    @Test
+    func `disabling the overdue event and push preserves grouping for reactivation`() async {
+        let store = FakeNotificationSettingsStore(settings: NotificationSettings(
+            isEnabled: true,
+            groupOverdueNotifications: true,
+            userLevelEvents: [.tasksOverdue],
+        ))
+        let registering = FakePushNotificationRegistering()
+        let viewModel = makeViewModel(
+            pushNotificationRegistering: registering,
+            notificationSettingsStore: store,
+        )
+        await viewModel.load()
+        await viewModel.setUserLevelEvent(.tasksOverdue, isEnabled: false)
+        #expect(!viewModel.settings.userLevelEvents.contains(.tasksOverdue))
+        #expect(store.settings(for: fakeAccountID).groupOverdueNotifications)
+
+        await viewModel.disable()
+        #expect(!viewModel.settings.isEnabled)
+        #expect(store.settings(for: fakeAccountID).groupOverdueNotifications)
+        await viewModel.confirmEnable()
+        #expect(registering.updatedPreferences.last?.groupOverdueNotifications == true)
+    }
+
+    @Test
+    func `grouping changes do not overlap other notification writes`() async {
+        let store = FakeNotificationSettingsStore(settings: NotificationSettings(isEnabled: true))
+        let registering = FakePushNotificationRegistering()
+        let viewModel = makeViewModel(
+            pushNotificationRegistering: registering,
+            notificationSettingsStore: store,
+        )
+        registering.onPreferences = {
+            await viewModel.setGroupOverdueNotificationsEnabled(false)
+            await viewModel.setUserLevelEvent(.tasksOverdue, isEnabled: true)
+        }
+
+        await viewModel.setGroupOverdueNotificationsEnabled(true)
+
+        #expect(registering.updatedPreferences.map(\.groupOverdueNotifications) == [true])
+        #expect(viewModel.settings.groupOverdueNotifications)
+        #expect(viewModel.settings.userLevelEvents.isEmpty)
+        #expect(viewModel.pendingChange == nil)
     }
 }

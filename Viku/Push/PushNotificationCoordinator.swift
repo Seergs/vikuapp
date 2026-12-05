@@ -31,6 +31,10 @@ actor PushNotificationCoordinator: PushNotificationRegistering {
         self.registrationService = registrationService
     }
 
+    func savedRegistration(accountID: InstanceAccount.ID) async throws -> PushRegistration? {
+        try await registrationService.savedRegistration(accountID: accountID)
+    }
+
     func enable(vikunjaUserID: Int, accountID: InstanceAccount.ID) async throws -> PushRegistration? {
         if let existing = inFlightEnables[accountID] {
             return try await existing.value
@@ -62,6 +66,21 @@ actor PushNotificationCoordinator: PushNotificationRegistering {
         try await registrationService.updatePreferences(
             groupOverdueNotifications: groupOverdueNotifications,
             accountID: accountID,
+        )
+    }
+
+    func updateProjectPreferences(
+        assignmentNotifications: AssignmentNotificationMode,
+        projectID: Int,
+        accountID: InstanceAccount.ID,
+    ) async throws {
+        // A concurrent refresh rotates the management token. Wait for our own
+        // account's registration before reading its saved token for the PATCH.
+        if let enabling = inFlightEnables[accountID] {
+            _ = try await enabling.value
+        }
+        try await registrationService.updateProjectPreferences(
+            assignmentNotifications: assignmentNotifications, projectID: projectID, accountID: accountID,
         )
     }
 }

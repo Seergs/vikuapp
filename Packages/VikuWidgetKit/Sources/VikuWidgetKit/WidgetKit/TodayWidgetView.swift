@@ -24,6 +24,7 @@ struct TodayWidgetView: View {
         content
             .padding(contentInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .widgetDevBadge()
             .containerBackground(VikuColor.Surface.page, for: .widget)
             .widgetURL(URL(string: "\(VikuWidgetConfig.urlScheme)://today"))
     }
@@ -35,7 +36,7 @@ struct TodayWidgetView: View {
             TodayWidgetMessage(
                 systemImage: "link.circle",
                 title: String(localized: "Not connected", bundle: .module),
-                message: String(localized: "Open Vikunja to add your instance.", bundle: .module),
+                message: String(localized: "Open Viku to add your instance.", bundle: .module),
             )
         case .needsAuth:
             TodayWidgetMessage(
@@ -89,6 +90,8 @@ private struct TodaySmallView: View {
                     .font(VikuFont.caption)
                     .foregroundStyle(VikuColor.textSecondary)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("\(content.pendingCount) pending tasks", bundle: .module))
 
             Text(pendingBreakdown)
                 .font(VikuFont.caption2)
@@ -97,11 +100,11 @@ private struct TodaySmallView: View {
     }
 
     /// The count renders in its own bold `Text` above, so this only needs the
-    /// trailing word ("task"/"tasks"). The plural variable needs the count
+    /// trailing word ("pending", localized with singular/plural agreement). The plural variable needs the count
     /// embedded to pick the right form, so it's resolved as one phrase and
     /// the leading digits are dropped rather than duplicating the number.
     private var pendingWord: String {
-        let phrase = String(localized: "\(content.pendingCount) tasks", bundle: .module)
+        let phrase = String(localized: "\(content.pendingCount) pending", bundle: .module)
         guard let spaceIndex = phrase.firstIndex(of: " ") else { return phrase }
         return String(phrase[phrase.index(after: spaceIndex)...])
     }
@@ -144,7 +147,7 @@ private struct TodayListView: View {
             } else {
                 VStack(spacing: VikuSpacing.xs) {
                     ForEach(rows) { task in
-                        TodayWidgetRow(task: task)
+                        TodayWidgetRow(task: task, accountID: content.accountID)
                     }
                 }
                 Spacer(minLength: 0)
@@ -155,6 +158,7 @@ private struct TodayListView: View {
 
 private struct TodayWidgetRow: View {
     let task: TodayWidgetTask
+    let accountID: String
 
     private var projectColor: Color {
         Color(vikuHex: task.projectColorHex) ?? VikuColor.brandPrimary
@@ -193,26 +197,11 @@ private struct TodayWidgetRow: View {
         }
     }
 
-    @ViewBuilder
     private var toggle: some View {
-        let circle = Circle()
-            .strokeBorder(task.isDone ? Color.clear : projectColor, lineWidth: 1.5)
-            .background(Circle().fill(task.isDone ? projectColor : Color.clear))
-            .frame(width: 14, height: 14)
-            .overlay {
-                if task.isDone {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 7, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-            }
-
-        #if os(iOS)
-        Button(intent: ToggleTaskDoneIntent(taskID: task.id)) { circle }
-            .buttonStyle(.plain)
-        #else
-        circle
-        #endif
+        WidgetTaskToggle(
+            taskID: task.id, accountID: accountID, sourceKind: VikuWidgetConfig.todayWidgetKind, title: task.title,
+            isDone: task.isDone, color: projectColor,
+        )
     }
 
     private var dueLabel: String? {
@@ -241,7 +230,12 @@ private struct TodayWidgetHeader: View {
                 .kerning(0.4)
                 .foregroundStyle(VikuColor.textSecondary)
             Spacer(minLength: 0)
-            if content.isStale {
+            if content.hasPendingChanges {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(VikuFont.caption2)
+                    .foregroundStyle(VikuColor.textTertiary)
+                    .accessibilityLabel(Text("Changes pending sync", bundle: .module))
+            } else if content.isStale {
                 Image(systemName: "clock.arrow.circlepath")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(VikuColor.textTertiary)

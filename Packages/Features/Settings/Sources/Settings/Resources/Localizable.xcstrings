@@ -1,6 +1,784 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Anyone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anyone"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A cualquier persona"
+          }
+        }
+      }
+    },
+    "Do Not Notify" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do Not Notify"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No notificar"
+          }
+        }
+      }
+    },
+    "When the project is shared with a person or team." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the project is shared with a person or team."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando se comparte el proyecto con una persona o equipo."
+          }
+        }
+      }
+    },
+    "Comments, attachments, and changes are notified for any task in this project." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comments, attachments, and changes are notified for any task in this project."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los comentarios, adjuntos y cambios se notifican para cualquier tarea de este proyecto."
+          }
+        }
+      }
+    },
+    "New Access" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Access"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevos accesos"
+          }
+        }
+      }
+    },
+    "Deleted Tasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted Tasks"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tareas eliminadas"
+          }
+        }
+      }
+    },
+    "New Tasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Tasks"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevas tareas"
+          }
+        }
+      }
+    },
+    "New Attachments" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Attachments"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevos adjuntos"
+          }
+        }
+      }
+    },
+    "New Comments" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Comments"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevos comentarios"
+          }
+        }
+      }
+    },
+    "Project Notifications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project Notifications"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notificaciones del proyecto"
+          }
+        }
+      }
+    },
+    "Task Notifications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task Notifications"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notificaciones de tareas"
+          }
+        }
+      }
+    },
+    "Only Me" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only Me"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo a mí"
+          }
+        }
+      }
+    },
+    "Assignments" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assignments"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asignaciones"
+          }
+        }
+      }
+    },
+    "Notification setup is unavailable. Reopen Notifications and try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notification setup is unavailable. Reopen Notifications and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La configuración de notificaciones no está disponible. Vuelve a abrir Notificaciones e inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Changing these settings requires a connection to your Vikunja server." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changing these settings requires a connection to your Vikunja server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar estos ajustes requiere conexión con tu servidor Vikunja."
+          }
+        }
+      }
+    },
+    "Technical Details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Technical Details"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalles técnicos"
+          }
+        }
+      }
+    },
+    "Not configured" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not configured"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin configurar"
+          }
+        }
+      }
+    },
+    "New Project Comments" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevos comentarios del proyecto"
+          }
+        }
+      }
+    },
+    "No other webhooks on this project." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No other webhooks on this project."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay otros webhooks en este proyecto."
+          }
+        }
+      }
+    },
+    "Couldn't load other webhooks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load other webhooks"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron cargar los otros webhooks"
+          }
+        }
+      }
+    },
+    "Loading other webhooks…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading other webhooks…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargando otros webhooks…"
+          }
+        }
+      }
+    },
+    "Project Shared" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project Shared"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proyecto compartido"
+          }
+        }
+      }
+    },
+    "When shared with another person or team" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When shared with another person or team"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando se comparte con otra persona o equipo"
+          }
+        }
+      }
+    },
+    "Notifications for what other people do in this project" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications for what other people do in this project"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avisos por lo que hacen otras personas en este proyecto"
+          }
+        }
+      }
+    },
+    "The ones you set on your tasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The ones you set on your tasks"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los que pones en tus tareas"
+          }
+        }
+      }
+    },
+    "Daily notifications for overdue tasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daily notifications for overdue tasks"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notificaciones diarias de tareas vencidas"
+          }
+        }
+      }
+    },
+    "When tasks are assigned to you." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When tasks are assigned to you."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando te asignen tareas."
+          }
+        }
+      }
+    },
+    "People and Conversation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People and Conversation"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personas y conversación"
+          }
+        }
+      }
+    },
+    "Task Changes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task Changes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambios en tareas"
+          }
+        }
+      }
+    },
+    "Project Access" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project Access"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceso al proyecto"
+          }
+        }
+      }
+    },
+    "Notify Me About" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify Me About"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avisarme de"
+          }
+        }
+      }
+    },
+    "This project won't send you notifications." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This project won't send you notifications."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este proyecto no te enviará avisos."
+          }
+        }
+      }
+    },
+    "Customize…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Customize…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personalizar…"
+          }
+        }
+      }
+    },
+    "Choose another type" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose another type"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige otro tipo"
+          }
+        }
+      }
+    },
+    "More" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más"
+          }
+        }
+      }
+    },
+    "More Details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More Details"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más detalles"
+          }
+        }
+      }
+    },
+    "Disabled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disabled"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivadas"
+          }
+        }
+      }
+    },
+    "%lld of %lld active" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld active"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld de %lld activos"
+          }
+        }
+      }
+    },
+    "Configured" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configured"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurado"
+          }
+        }
+      }
+    },
+    "For You" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For You"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para ti"
+          }
+        }
+      }
+    },
+    "Project Activity" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project Activity"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actividad en proyectos"
+          }
+        }
+      }
+    },
+    "Time" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hora"
+          }
+        }
+      }
+    },
+    "Push notifications guide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Push notifications guide"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guía de notificaciones push"
+          }
+        }
+      }
+    },
+    "To use another account or server, add a new connection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To use another account or server, add a new connection."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para usar otra cuenta o servidor, añade una nueva conexión."
+          }
+        }
+      }
+    },
+    "Sign in again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in again"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión de nuevo"
+          }
+        }
+      }
+    },
+    "Waiting for account setting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for account setting"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando el ajuste de la cuenta"
+          }
+        }
+      }
+    },
+    "Retry Magic sync" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry Magic sync"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reintentar sincronización de Magic"
+          }
+        }
+      }
+    },
+    "Help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Help"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayuda"
+          }
+        }
+      }
+    },
+    "Learn how to use Viku": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Learn how to use Viku"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprende a usar Viku"
+          }
+        }
+      }
+    },
     "Discard local changes and reload?" : {
       "localizations" : {
         "en" : {
@@ -307,6 +1085,38 @@
         }
       }
     },
+    "Sync now" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync now"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizar ahora"
+          }
+        }
+      }
+    },
+    "Syncing…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Syncing…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronizando…"
+          }
+        }
+      }
+    },
     "Sync queue cleared" : {
       "localizations" : {
         "en" : {
@@ -319,22 +1129,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cola de sincronización vaciada"
-          }
-        }
-      }
-    },
-    "Clear Pending Sync Queue" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear Pending Sync Queue"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Limpiar cola de sincronización"
           }
         }
       }
@@ -515,16 +1309,6 @@
         }
       }
     },
-    "Choose which events notify you for each project." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige qué eventos te notifican para cada proyecto."
-          }
-        }
-      }
-    },
     "Comment Added" : {
       "localizations" : {
         "es" : {
@@ -685,12 +1469,12 @@
         }
       }
     },
-    "Dark" : {
+    "Viku Dark" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Oscuro"
+            "value" : "Viku Oscuro"
           }
         }
       }
@@ -905,16 +1689,6 @@
         }
       }
     },
-    "Fires Daily At" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se activa diariamente a las"
-          }
-        }
-      }
-    },
     "Generate it on your Vikunja instance: Settings → API Tokens." : {
       "localizations" : {
         "es" : {
@@ -1055,12 +1829,12 @@
         }
       }
     },
-    "Light" : {
+    "Viku Light" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claro"
+            "value" : "Viku Claro"
           }
         }
       }
@@ -1185,6 +1959,16 @@
         }
       }
     },
+    "On any task in this project." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cualquier tarea de este proyecto."
+          }
+        }
+      }
+    },
     "One alert instead of one per task" : {
       "localizations" : {
         "es" : {
@@ -1245,16 +2029,6 @@
         }
       }
     },
-    "Project Notifications" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notificaciones de proyecto"
-          }
-        }
-      }
-    },
     "Project Shared with a Team" : {
       "localizations" : {
         "es" : {
@@ -1295,12 +2069,22 @@
         }
       }
     },
-    "Quick-Add" : {
+    "Quick Add Magic" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Creación rápida"
+            "value" : "Quick Add Magic"
+          }
+        }
+      }
+    },
+    "Quick Add Magic guide" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guía de Quick Add Magic"
           }
         }
       }
@@ -1675,16 +2459,6 @@
         }
       }
     },
-    "User Notifications" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notificaciones de usuario"
-          }
-        }
-      }
-    },
     "Username" : {
       "localizations" : {
         "es" : {
@@ -1915,42 +2689,32 @@
         }
       }
     },
-    "Registered with %@" : {
+    "Verified" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Registrado con %@"
+            "value" : "Verificado"
           }
         }
       }
     },
-    "Not Connected" : {
+    "Not verified" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin conectar"
+            "value" : "Sin verificar"
           }
         }
       }
     },
-    "Tasks" : {
+    "Updating notifications…" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tareas"
-          }
-        }
-      }
-    },
-    "Collaboration" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Colaboración"
+            "value" : "Actualizando notificaciones…"
           }
         }
       }
@@ -1975,26 +2739,6 @@
         }
       }
     },
-    "Disconnect this project's webhook?" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Desconectar el webhook de este proyecto?"
-          }
-        }
-      }
-    },
-    "Disconnect Webhook" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desconectar webhook"
-          }
-        }
-      }
-    },
     "Destination" : {
       "localizations" : {
         "es" : {
@@ -2015,12 +2759,12 @@
         }
       }
     },
-    "HMAC secret generated" : {
+    "HMAC secret generated by Viku" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Secreto HMAC generado"
+            "value" : "Secreto HMAC generado por Viku"
           }
         }
       }
@@ -2035,32 +2779,12 @@
         }
       }
     },
-    "Connected" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conectado"
-          }
-        }
-      }
-    },
     "Recommended" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recomendados"
-          }
-        }
-      }
-    },
-    "All" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos"
           }
         }
       }
@@ -2101,36 +2825,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ahora no"
-          }
-        }
-      }
-    },
-    "Via Viku Relay" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mediante Viku Relay"
-          }
-        }
-      }
-    },
-    "Turning this off removes the webhooks Viku created on your instance." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Al desactivarlo se eliminarán de tu instancia los webhooks creados por Viku."
-          }
-        }
-      }
-    },
-    "Events That Notify You" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eventos que te notifican"
           }
         }
       }
@@ -2211,6 +2905,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pantalla principal"
+          }
+        }
+      }
+    },
+    "The theme changes buttons, checkboxes, and accents. Your project and label colors stay the same." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El tema cambia botones, casillas y acentos. Los colores de tus proyectos y etiquetas no cambian."
+          }
+        }
+      }
+    },
+    "Theme %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tema %@"
           }
         }
       }
@@ -2385,6 +3099,16 @@
         }
       }
     },
+    "Changes marked ‘Retry pending’ are saved on this iPhone. We’ll retry them on the next sync." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los cambios marcados como “Por reintentar” siguen guardados en este iPhone. Intentaremos enviarlos de nuevo en la próxima sincronización."
+          }
+        }
+      }
+    },
     "Failed" : {
       "localizations" : {
         "es" : {
@@ -2485,6 +3209,16 @@
         }
       }
     },
+    "Retry pending" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Por reintentar"
+          }
+        }
+      }
+    },
     "Waiting" : {
       "localizations" : {
         "es" : {
@@ -2501,6 +3235,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pendientes de subir"
+          }
+        }
+      }
+    },
+    "Saving…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardando…"
+          }
+        }
+      }
+    },
+    "Loading notification settings…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading notification settings…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cargando configuración de notificaciones…"
+          }
+        }
+      }
+    },
+    "Couldn't load notification settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load notification settings"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo cargar la configuración de notificaciones"
           }
         }
       }

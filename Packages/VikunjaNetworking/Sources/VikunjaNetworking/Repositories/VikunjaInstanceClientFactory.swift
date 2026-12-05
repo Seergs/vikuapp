@@ -45,6 +45,16 @@ public struct VikunjaInstanceClientFactory: InstanceClientFactoryProtocol {
         )
     }
 
+    public func makeTaskBulkUpdateRepository(
+        baseURL: URL,
+        tokenProvider: @escaping @Sendable () async throws -> String?,
+    ) -> TaskBulkUpdateRepositoryProtocol {
+        let client = URLSessionAPIClient(baseURL: baseURL, authTokenProvider: tokenProvider)
+        return VikunjaTaskBulkUpdateRepository(
+            client: client, capabilityProvider: VikunjaCapabilityProvider(client: client),
+        )
+    }
+
     public func makeLabelRepository(
         baseURL: URL,
         tokenProvider: @escaping @Sendable () async throws -> String?,
@@ -90,6 +100,16 @@ public struct VikunjaInstanceClientFactory: InstanceClientFactoryProtocol {
             v1: VikunjaUserRepository(client: client),
             v2: VikunjaUserRepositoryV2(client: client),
             capabilityProvider: VikunjaCapabilityProvider(client: client),
+        )
+    }
+
+    public func makeUserAvatarRepository(
+        baseURL: URL,
+        tokenProvider: @escaping @Sendable () async throws -> String?,
+    ) -> UserAvatarRepositoryProtocol? {
+        let client = URLSessionAPIClient(baseURL: baseURL, authTokenProvider: tokenProvider)
+        return VikunjaUserAvatarRepository(
+            client: client, capabilityProvider: VikunjaCapabilityProvider(client: client),
         )
     }
 

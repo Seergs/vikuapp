@@ -18,6 +18,9 @@ import VikunjaCore
 /// - `Priority.*` and `SwatchPalette.*`: never depended on the theme in the
 ///   first place.
 public enum VikuColor {
+    /// Subtle elevation for bars above scrolling content. Stays dark in every theme.
+    public static let barShadow = Color.black.opacity(0.12)
+
     /// Kept for `VikuWidgetKit`, see the type's doc comment.
     public static let brandPrimary = VikuPalette.standard.brand
 
@@ -53,6 +56,7 @@ public enum VikuColor {
     /// styles, matches the design source's own gray scale. Adapts to
     /// light/dark automatically, see `Color+Platform.swift`. Kept for
     /// `VikuWidgetKit`, see this type's doc comment.
+    public static let textOnBrand = VikuPalette.standard.brandForeground
     public static let textSecondary = VikuPalette.standard.textSecondary
     public static let textTertiary = VikuPalette.standard.textTertiary
 

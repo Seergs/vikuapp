@@ -7,8 +7,10 @@ import Foundation
 ///   names may contain spaces: `#"Lista del super"`.
 /// - `@home` (Todoist) or `*home` (Vikunja) adds a label. Several can be used.
 ///   A label that does not exist yet is created when the task is saved.
-/// - `p1`-`p4` (Todoist) or `!1`-`!5` (Vikunja) sets a priority.
+/// - `p1`-`p4` or `!!1`-`!!4` (Todoist), or `!1`-`!5` (Vikunja), sets a priority.
 /// - A backslash before a sigil escapes it, so `\#` stays a literal `#`.
+/// - With an explicit `dateContext`, one uniquely resolved temporal expression
+///   sets the due date and is removed from the title alongside applied shortcuts.
 ///
 /// Pure and I/O-free: `tokenize` only finds shapes in the text, and `parse`
 /// resolves them against the projects the caller already has. A shortcut only
@@ -59,7 +61,7 @@ public enum QuickAddParser {
     }
 
     public struct Result: Equatable, Sendable {
-        /// The input with applied shortcuts removed and escapes unescaped.
+        /// The input with applied shortcuts/date removed and symbol escapes unescaped.
         public let title: String
         public let tokens: [ResolvedToken]
         /// The project named by the first project token, when it matched exactly one project.
@@ -70,17 +72,26 @@ public enum QuickAddParser {
         public let labelIDs: [Int]
         /// Names of labels to create on save, each once, in input order.
         public let newLabelNames: [String]
+        /// Temporal interpretation of the original input, excluding every shortcut range.
+        public let dateInterpretation: NaturalLanguageDateParser.Result
+
+        /// Only a uniquely resolved date is applied to the task and removed from its title.
+        public var dueDate: Date? {
+            dateInterpretation.resolvedDate?.date
+        }
     }
 
     // MARK: - Parsing
 
     /// Parses `input`. A `nil` syntax means shortcuts are off: nothing is applied,
     /// and the title is only trimmed at its ends, as it was before shortcuts existed.
+    /// Date recognition is opt-in through `dateContext` and is also disabled by a nil syntax.
     public static func parse(
         _ input: String,
         projects: [Project],
         labels: [Label] = [],
         syntax: QuickAddSyntax?,
+        dateContext: NaturalLanguageDateParser.Context? = nil,
     ) -> Result {
         guard let syntax else {
             return Result(
@@ -90,6 +101,7 @@ public enum QuickAddParser {
                 priority: nil,
                 labelIDs: [],
                 newLabelNames: [],
+                dateInterpretation: .init(expressions: []),
             )
         }
         let scan = scan(input, syntax: syntax)
@@ -129,7 +141,13 @@ public enum QuickAddParser {
             }
         }
 
-        let applied = resolved.filter(\.isApplied).map(\.token.range)
+        let dates = dateContext.map {
+            NaturalLanguageDateParser.parse(input, context: $0, protecting: scan.tokens.map(\.range))
+        } ?? .init(expressions: [])
+        var applied = resolved.filter(\.isApplied).map(\.token.range)
+        if dates.resolvedDate != nil, let expression = dates.expressions.first {
+            applied.append(expression.range)
+        }
         let title = buildTitle(input: input, escapes: scan.escapes, removing: applied)
 
         return Result(
@@ -139,6 +157,7 @@ public enum QuickAddParser {
             priority: priority,
             labelIDs: labelIDs,
             newLabelNames: newLabelNames,
+            dateInterpretation: dates,
         )
     }
 
@@ -146,6 +165,26 @@ public enum QuickAddParser {
     public static func tokenize(_ input: String, syntax: QuickAddSyntax?) -> [Token] {
         guard let syntax else { return [] }
         return scan(input, syntax: syntax).tokens
+    }
+
+    /// Shares Quick Add's token recognition, but never creates labels or parses
+    /// dates. Every recognized token is removed, including unknown names.
+    /// As in Quick Add, the first project and priority shortcuts take precedence.
+    public static func searchQuery(_ input: String, syntax: QuickAddSyntax?) -> TaskSearchQuery {
+        guard let syntax else {
+            return TaskSearchQuery(text: input.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let scan = scan(input, syntax: syntax)
+        let project = scan.tokens.first { $0.kind == .project }?.value
+        let labels = scan.tokens.filter { $0.kind == .label }.map(\.value)
+        let priority = scan.tokens.first { $0.kind == .priority }
+            .flatMap { Int($0.value) }.map { syntax.priority(forLevel: $0) }
+        return TaskSearchQuery(
+            text: buildTitle(input: input, escapes: scan.escapes, removing: scan.tokens.map(\.range)),
+            projectName: project,
+            labelNames: labels,
+            priority: priority,
+        )
     }
 
     // MARK: - Scanning
@@ -161,7 +200,7 @@ public enum QuickAddParser {
         // One entry per Character plus the end index, so any character offset
         // maps back to a String.Index.
         let indices = Array(input.indices) + [input.endIndex]
-        let prefix = Array(syntax.priorityPrefix)
+        let priorityPrefixes = syntax.acceptedPriorityPrefixes.map { Array($0) }
 
         var tokens: [Token] = []
         var escapes: [Range<String.Index>] = []
@@ -191,7 +230,7 @@ public enum QuickAddParser {
                       let shortcut = namedToken(kind: .label, at: offset, in: characters, indices: indices) {
                 tokens.append(shortcut.token)
                 offset = shortcut.endOffset
-            } else if hasPrefix(prefix, at: offset, in: characters),
+            } else if let prefix = priorityPrefixes.first(where: { hasPrefix($0, at: offset, in: characters) }),
                       let shortcut = priorityToken(
                           at: offset,
                           prefixLength: prefix.count,
@@ -212,7 +251,8 @@ public enum QuickAddParser {
     /// True when the text right after a backslash is a sigil this dialect uses.
     private static func isSigil(_ rest: ArraySlice<Character>, syntax: QuickAddSyntax) -> Bool {
         guard let first = rest.first else { return false }
-        return first == syntax.projectSigil || first == syntax.labelSigil || first == syntax.priorityPrefix.first
+        return first == syntax.projectSigil || first == syntax.labelSigil
+            || syntax.acceptedPriorityPrefixes.contains { rest.starts(with: $0) }
     }
 
     private static func hasPrefix(_ prefix: [Character], at offset: Int, in characters: [Character]) -> Bool {
@@ -252,7 +292,7 @@ public enum QuickAddParser {
         return (token, endOffset)
     }
 
-    /// Reads a priority shortcut such as `!3` or `p2`. Only the digits in the
+    /// Reads a priority shortcut such as `!3`, `p2` or `!!2`. Only the digits in the
     /// dialect's range count, so `pay` or `p9` stay text.
     private static func priorityToken(
         at offset: Int,

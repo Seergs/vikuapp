@@ -16,8 +16,6 @@ struct SettingsView: View {
     let themeStore: AppThemeStoring
     let quickAddSyntaxStore: QuickAddSyntaxStore
     let badgeViewModel: AppIconBadgeViewModel
-    let pendingSyncViewModel: PendingSyncViewModel
-    let groupOverdueNotificationsViewModel: GroupOverdueNotificationsViewModel
     let defaultProjectViewModel: DefaultProjectSettingsViewModel
     let homeSelectionViewModel: HomeSelectionSettingsViewModel
     let isDevBuild: Bool
@@ -25,13 +23,14 @@ struct SettingsView: View {
     let networkLoggingStore: NetworkRequestLoggingStoring
     let whatsNewSeenVersionStore: WhatsNewSeenVersionStoring
     let onPreviewOnboarding: () -> Void
-    let router: Router<SettingsRoute>
+    let router: AppRouter
 
     @State private var isPresentingBadgeConsent = false
     @State private var isPresentingDefaultProjectPicker = false
     @State private var isPresentingHomeSelectionPicker = false
     @Environment(\.openURL) private var openURL
     @Environment(\.vikuPalette) private var palette
+    @Environment(AppRouter.self) private var appRouter
 
     var body: some View {
         List {
@@ -44,8 +43,9 @@ struct SettingsView: View {
                     title: String(localized: "Appearance", bundle: .module),
                     subtitle: themeStore.theme.displayName,
                 ) {
-                    router.push(.appearance)
+                    router.push(SettingsRoute.appearance)
                 }
+                .accessibilityIdentifier("settings.appearance")
 
                 Toggle(isOn: badgeEnabledBinding) {
                     HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
@@ -63,23 +63,6 @@ struct SettingsView: View {
                     badgeDeniedBanner
                 }
 
-                // TEMPORARY: ships alongside Push Notifications (see the
-                // "This connection" section below), so it's gated the same
-                // way for now. A follow-up ticket removes both gates together
-                // once the feature is ready to ship.
-                if isDevBuild {
-                    Toggle(isOn: groupOverdueNotificationsBinding) {
-                        HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
-                            SettingsRowIcon(systemName: "bell.badge")
-                            VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                                Text("Group Overdue Notifications", bundle: .module)
-                                Text("One alert instead of one per task", bundle: .module)
-                                    .font(VikuFont.footnote)
-                                    .foregroundStyle(palette.textTertiary)
-                            }
-                        }
-                    }
-                }
             } header: {
                 Text("General", bundle: .module)
             }
@@ -108,8 +91,9 @@ struct SettingsView: View {
                     connectionName: activeAccountName,
                     connectionHost: activeAccountHost,
                     userDisplayName: defaultProjectViewModel.accountDisplayName,
+                    avatar: defaultProjectViewModel.accountAvatar,
                 ) {
-                    router.push(.connections)
+                    router.push(SettingsRoute.connections)
                 }
                 .listRowBackground(palette.cardBackground)
 
@@ -118,7 +102,7 @@ struct SettingsView: View {
                     title: String(localized: "Manage Labels", bundle: .module),
                     subtitle: String(localized: "View, edit, and create labels", bundle: .module),
                 ) {
-                    router.push(.manageLabels)
+                    router.push(SettingsRoute.manageLabels)
                 }
                 .listRowBackground(palette.cardBackground)
 
@@ -127,7 +111,7 @@ struct SettingsView: View {
                     title: String(localized: "Pending Sync", bundle: .module),
                     subtitle: String(localized: "Changes waiting to upload", bundle: .module),
                 ) {
-                    router.push(.pendingSync)
+                    router.push(SettingsRoute.pendingSync)
                 }
                 .listRowBackground(palette.cardBackground)
 
@@ -137,6 +121,17 @@ struct SettingsView: View {
                     subtitle: defaultProjectViewModel.defaultProjectTitle ?? String(localized: "None", bundle: .module),
                 ) {
                     isPresentingDefaultProjectPicker = true
+                }
+                .listRowBackground(palette.cardBackground)
+
+                SettingsNavigationRow(
+                    icon: "number",
+                    title: String(localized: "Quick Add Magic", bundle: .module),
+                    subtitle: quickAddSyntaxStore.hasKnownMode
+                        ? QuickAddMagicMode(syntax: quickAddSyntaxStore.syntax).displayName
+                        : String(localized: "Waiting for account setting", bundle: .module),
+                ) {
+                    router.push(SettingsRoute.quickAddMagic)
                 }
                 .listRowBackground(palette.cardBackground)
 
@@ -161,16 +156,14 @@ struct SettingsView: View {
                 // TEMPORARY: the Notifications screen isn't ready for
                 // general release yet — dev-build-only for now so UI work
                 // on it can still be previewed. A follow-up ticket removes
-                // this gate (and "General"'s Group Overdue Notifications
-                // gate above, which ships at the same time) once the
-                // feature is ready to ship.
+                // this gate once the feature is ready to ship.
                 if isDevBuild {
                     SettingsNavigationRow(
                         icon: "bell",
                         title: String(localized: "Push Notifications", bundle: .module),
                         subtitle: String(localized: "Enable alerts and choose events", bundle: .module),
                     ) {
-                        router.push(.notifications)
+                        router.push(SettingsRoute.notifications)
                     }
                     .listRowBackground(palette.cardBackground)
                 }
@@ -179,53 +172,26 @@ struct SettingsView: View {
             } footer: {
                 Text("Only applies to \(activeAccountName). Each connection has its own.", bundle: .module)
             }
-            // Widens the gap to "Experimental" below — confirmed good with
-            // this override in place; unaffected by the avatar row now
-            // sharing this same Section (that only changed the no-longer-
-            // relevant boundary above, between "This connection" and
-            // Manage Labels, which doesn't exist anymore).
+            // Keep section spacing consistent with General above.
             #if os(iOS)
             .listSectionSpacing(.custom(VikuSpacing.xl))
             #endif
 
             Section {
-                Picker(selection: quickAddSyntaxBinding) {
-                    Text("Off", bundle: .module).tag(QuickAddSyntax?.none)
-                    ForEach(QuickAddSyntax.allCases, id: \.self) { syntax in
-                        Text(verbatim: syntax.displayName).tag(QuickAddSyntax?.some(syntax))
-                    }
-                } label: {
-                    HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
-                        SettingsRowIcon(systemName: "number")
-                        Text("Quick-Add", bundle: .module)
-                    }
+                SettingsNavigationRow(
+                    icon: "book.closed",
+                    title: String(localized: "Help", bundle: .module),
+                    subtitle: String(localized: "Learn how to use Viku", bundle: .module),
+                ) {
+                    appRouter.push(.documentationIndex)
                 }
-            } header: {
-                // Features still being tried out live here, separate from the
-                // stable settings above. Future experimental features go in this section.
-                VStack(alignment: .leading, spacing: VikuSpacing.xs) {
-                    Text("Experimental", bundle: .module)
-                    Text("Features still being tested. They may change or be removed.", bundle: .module)
-                        .font(VikuFont.footnote)
-                        .foregroundStyle(palette.textSecondary)
-                        .textCase(nil)
-                }
-            } footer: {
-                Text(
-                    "Shortcuts for new tasks. Todoist: #Project, @label, p1-p4. Vikunja: +Project, *label, !1-!5.",
-                    bundle: .module,
-                )
-            }
-            .listRowBackground(palette.cardBackground)
 
-            // Last, on its own: reference info, not something people change.
-            Section {
                 SettingsNavigationRow(
                     icon: "info.circle",
                     title: String(localized: "About", bundle: .module),
                     subtitle: String(localized: "Version, links, and privacy", bundle: .module),
                 ) {
-                    router.push(.about)
+                    router.push(SettingsRoute.about)
                 }
             }
             .listRowBackground(palette.cardBackground)
@@ -234,19 +200,6 @@ struct SettingsView: View {
             // `BuildConfig.isDevBuild`.
             if isDevBuild {
                 Section {
-                    #if DEBUG
-                    Button(role: .destructive) {
-                        Task { await pendingSyncViewModel.clearQueue() }
-                    } label: {
-                        Label {
-                            Text("Clear Pending Sync Queue", bundle: .module)
-                        } icon: {
-                            Image(systemName: "trash")
-                        }
-                    }
-                    .disabled(pendingSyncViewModel.isClearingQueue)
-                    #endif
-
                     Toggle(isOn: devBadgeBinding) {
                         HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
                             SettingsRowIcon(systemName: "ladybug")
@@ -290,6 +243,7 @@ struct SettingsView: View {
             AppIconBadgeConsentSheet {
                 Task { await badgeViewModel.confirmEnable() }
             }
+            .vikuNativeSheetAppearance()
         }
         .sheet(isPresented: $isPresentingDefaultProjectPicker) {
             ProjectPickerSheet(
@@ -300,6 +254,7 @@ struct SettingsView: View {
             ) { project in
                 Task { await defaultProjectViewModel.selectDefaultProject(project) }
             }
+            .vikuNativeSheetAppearance()
         }
         .sheet(isPresented: $isPresentingHomeSelectionPicker) {
             HomeSelectionPickerSheet(
@@ -308,12 +263,16 @@ struct SettingsView: View {
             ) { project in
                 homeSelectionViewModel.select(project)
             }
+            .vikuNativeSheetAppearance()
         }
         .task {
             await badgeViewModel.refreshPermissionStatus()
         }
         .task {
             await defaultProjectViewModel.load()
+        }
+        .task(id: defaultProjectViewModel.accountUsername) { [username = defaultProjectViewModel.accountUsername] in
+            await defaultProjectViewModel.loadAvatar(username: username)
         }
         .task {
             await homeSelectionViewModel.load()
@@ -350,17 +309,6 @@ struct SettingsView: View {
                     badgeViewModel.disable()
                 }
             },
-        )
-    }
-
-    private var quickAddSyntaxBinding: Binding<QuickAddSyntax?> {
-        Binding(get: { quickAddSyntaxStore.syntax }, set: { quickAddSyntaxStore.setSyntax($0) })
-    }
-
-    private var groupOverdueNotificationsBinding: Binding<Bool> {
-        Binding(
-            get: { groupOverdueNotificationsViewModel.isEnabled },
-            set: { newValue in Task { await groupOverdueNotificationsViewModel.setEnabled(newValue) } },
         )
     }
 
@@ -416,8 +364,7 @@ private struct SettingsNavigationRow: View {
     }
 }
 
-/// The Connection section's lead row: the signed-in Vikunja user's avatar
-/// (initials drawn from `userDisplayName`, not `connectionName`), the
+/// The Connection section's lead row: the signed-in Vikunja user's avatar, the
 /// connection's name in bold, and its host below it, plus a "Change" button
 /// that opens the connections list. Unlike `SettingsNavigationRow`, only the
 /// button navigates, so the name/host themselves stay non-interactive. A
@@ -428,13 +375,14 @@ private struct AccountSummaryRow: View {
     let connectionName: String
     let connectionHost: String
     let userDisplayName: String?
+    let avatar: CGImage?
     let onChange: () -> Void
 
     @Environment(\.vikuPalette) private var palette
 
     var body: some View {
         HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
-            AccountAvatarView(userDisplayName: userDisplayName)
+            AccountAvatarView(userDisplayName: userDisplayName, avatar: avatar)
 
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                 Text(verbatim: connectionName)
@@ -457,22 +405,30 @@ private struct AccountSummaryRow: View {
     }
 }
 
-/// A circular avatar showing the signed-in user's initials in two letters, on
-/// a brand-colored background — mirrors the system "contact initials" look
-/// used elsewhere for accounts without a profile photo.
+/// A circular profile image with initials as the local fallback.
 private struct AccountAvatarView: View {
     let userDisplayName: String?
+    let avatar: CGImage?
 
     @Environment(\.vikuPalette) private var palette
+    private let size: CGFloat = 34
 
     var body: some View {
         Circle()
             .fill(palette.brand)
-            .frame(width: 34, height: 34)
+            .frame(width: size, height: size)
             .overlay {
-                Text(verbatim: initials)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(palette.brandForeground)
+                if let avatar {
+                    Image(decorative: avatar, scale: 1)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipShape(Circle())
+                } else {
+                    Text(verbatim: initials)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.brandForeground)
+                }
             }
     }
 
@@ -526,7 +482,7 @@ struct SettingsRowIcon: View {
     var body: some View {
         RoundedRectangle(cornerRadius: VikuRadius.sm - VikuSpacing.xs, style: .continuous)
             .fill(palette.brand.opacity(0.14))
-            .frame(width: 34, height: 34)
+            .frame(width: VikuImageSize.settingsRowIconSide, height: VikuImageSize.settingsRowIconSide)
             .overlay {
                 Image(systemName: systemName)
                     .font(.system(size: 15, weight: .semibold))

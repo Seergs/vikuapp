@@ -65,6 +65,27 @@ struct TaskListMutatorTests {
         #expect(toast.shown.isEmpty)
     }
 
+    @Test(arguments: [true, false])
+    func `capacity rejection restores the list task and shows one toast without success feedback`(wasDone: Bool) async {
+        let repository = FakeTaskRepository()
+        repository.updateError = .bucketCapacity(column: "Por hacer", project: "Trabajo")
+        let toast = FakeToastPresenter()
+        let haptics = FakeHapticPresenter()
+        let mutator = makeMutator(repository: repository, toast: toast, haptics: haptics)
+        let original = VikunjaTask(id: 1, title: "Task", isDone: wasDone, projectID: 1)
+        var flipped = original
+        flipped.isDone.toggle()
+
+        let resolved = await mutator.persistToggleDone(flipped: flipped, original: original)
+
+        #expect(resolved == original)
+        #expect(toast.shown.count == 1)
+        #expect(toast.shown.first?.message == VikunjaError.bucketCapacity(column: "Por hacer", project: "Trabajo")
+            .completionFailureMessage(isDone: !wasDone))
+        #expect(toast.shown.first?.style == .error)
+        #expect(haptics.played.isEmpty)
+    }
+
     // MARK: persistSetPriority
 
     @Test
@@ -256,6 +277,23 @@ struct TaskListMutatorTests {
 
         #expect(removed == false)
         #expect(toast.shown.last?.style == .error)
+    }
+
+    @Test(arguments: [false, true])
+    func `bulk delete reports results without per-task feedback`(fails: Bool) async {
+        let repository = FakeTaskRepository()
+        if fails {
+            repository.deleteError = .network("rejected")
+        }
+        let toast = FakeToastPresenter()
+        let mutator = makeMutator(repository: repository, toast: toast)
+
+        let removed = await mutator.delete(
+            VikunjaTask(id: 7, title: "A", projectID: 1), showsFeedback: false,
+        )
+
+        #expect(removed == !fails)
+        #expect(toast.shown.isEmpty)
     }
 
     // MARK: move

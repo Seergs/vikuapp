@@ -10,7 +10,7 @@ import VikunjaPersistence
 
 @main
 struct VikuApp: App {
-    private let container = AppContainer()
+    private let container = AppContainer.launchContainer
 
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
@@ -22,6 +22,7 @@ struct VikuApp: App {
     /// not `.background`, indistinguishable from a cold launch's own first
     /// `.inactive -> .active` step by `oldPhase` alone.
     @State private var hasCompletedInitialActivation = false
+    @State private var needsSyncAfterResume = false
 
     init() {
         AppDelegate.container = container
@@ -30,6 +31,9 @@ struct VikuApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(container: container)
+                #if DEBUG
+                .modifier(UITestPresentationModifier())
+                #endif
         }
         .onChange(of: scenePhase) { _, phase in
             // Refresh the widget timelines and icon badge whenever the app
@@ -41,16 +45,24 @@ struct VikuApp: App {
                 container.refreshWidgetSnapshotsBeforeSuspension()
                 AppDelegate.scheduleNextBackgroundSync()
             }
+            if phase != .background {
+                needsSyncAfterResume = needsSyncAfterResume || container.executionLifecycle.isSuspended
+                container.executionController.enterForeground()
+            }
             if phase == .active {
                 // A genuine return from the background — matches the user's
                 // own mental model ("I just came back, check now"). Skipped
                 // on the very first activation (cold launch), which
                 // `AppContainer.bootstrap()`'s `syncCoordinator.start()`
                 // already covers on its own.
-                if hasCompletedInitialActivation {
-                    Task { await container.syncCoordinator.syncAllAccounts() }
+                if hasCompletedInitialActivation || needsSyncAfterResume {
+                    Task {
+                        await container.localStore.refreshExternalChanges()
+                        await container.syncCoordinator.syncAllAccounts()
+                    }
                 }
                 hasCompletedInitialActivation = true
+                needsSyncAfterResume = false
             }
         }
     }

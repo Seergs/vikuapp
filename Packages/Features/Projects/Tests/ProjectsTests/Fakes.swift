@@ -1,3 +1,4 @@
+import Foundation
 @testable import Projects
 import VikunjaCore
 
@@ -15,7 +16,7 @@ final class FakeCapabilityProvider: CapabilityProvider, @unchecked Sendable {
 
 final class FakeProjectRepository: ProjectRepositoryProtocol, @unchecked Sendable {
     var projects: [Project] = []
-    var beforeFetchProjects: (@Sendable () async -> Void)?
+    var beforeFetchProjects: (@Sendable () async throws -> Void)?
     var fetchError: VikunjaError?
     var createError: VikunjaError?
     var deleteError: VikunjaError?
@@ -23,7 +24,7 @@ final class FakeProjectRepository: ProjectRepositoryProtocol, @unchecked Sendabl
     private(set) var deletedIDs: [EntityID] = []
 
     func fetchProjects() async throws -> [Project] {
-        await beforeFetchProjects?()
+        try await beforeFetchProjects?()
         if let fetchError {
             throw fetchError
         }
@@ -38,7 +39,10 @@ final class FakeProjectRepository: ProjectRepositoryProtocol, @unchecked Sendabl
     /// project under test itself, and `ProjectOverviewViewModel.load()`
     /// calls this for the viewed project on every load. Set
     /// `fetchProjectError` to simulate this call specifically failing.
+    var beforeFetchProject: (@Sendable () async throws -> Void)?
+
     func fetchProject(id: EntityID) async throws -> Project {
+        try await beforeFetchProject?()
         if let fetchProjectError {
             throw fetchProjectError
         }
@@ -104,17 +108,52 @@ final class FakeFilterRepository: FilterRepositoryProtocol, @unchecked Sendable 
     }
 }
 
-final class FakeTaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
+final class FakeTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepositoryProtocol, @unchecked Sendable {
     var tasks: [VikunjaTask] = []
+    var taskIDsByProjectID: [EntityID: Set<EntityID>] = [:]
+    var failingDeleteIDs: Set<EntityID> = []
+    private(set) var deletedTaskIDs: [EntityID] = []
     var beforeUpdate: (@Sendable () async throws -> Void)?
     var fetchError: VikunjaError?
     var updateError: VikunjaError?
     var deleteError: VikunjaError?
     private(set) var updatedTasks: [VikunjaTask] = []
 
+    var completionError: Error?
+    var beforeCompletion: (@Sendable () async throws -> Void)?
+    private(set) var completionCalls: [(ids: [EntityID], isDone: Bool)] = []
+    private(set) var dueDateCalls: [(ids: [EntityID], dueDate: Date)] = []
+
+    func apply(_ change: TaskBulkChange, toTaskIDs taskIDs: [EntityID]) async throws -> [VikunjaTask] {
+        switch change {
+        case let .completion(isDone): completionCalls.append((taskIDs, isDone))
+        case let .dueDate(dueDate): dueDateCalls.append((taskIDs, dueDate))
+        }
+        try await beforeCompletion?()
+        if let completionError {
+            throw completionError
+        }
+        var result: [VikunjaTask] = []
+        for id in taskIDs {
+            guard let index = tasks.firstIndex(where: { $0.id == id }) else { throw VikunjaError.notFound }
+            switch change {
+            case let .completion(isDone): tasks[index].isDone = isDone
+            case let .dueDate(dueDate): tasks[index].dueDate = dueDate
+            }
+            result.append(tasks[index])
+        }
+        return result
+    }
+
+    var beforeFetchTasks: (@Sendable (EntityID) async throws -> Void)?
+
     func fetchTasks(projectID: EntityID) async throws -> [VikunjaTask] {
+        try await beforeFetchTasks?(projectID)
         if let fetchError {
             throw fetchError
+        }
+        if let ids = taskIDsByProjectID[projectID] {
+            return tasks.filter { ids.contains($0.id) }
         }
         return tasks.filter { $0.projectID == projectID }
     }
@@ -143,6 +182,10 @@ final class FakeTaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
     }
 
     func delete(id: EntityID) async throws {
+        if failingDeleteIDs.contains(id) {
+            throw VikunjaError.network("rejected")
+        }
+        deletedTaskIDs.append(id)
         if let deleteError {
             throw deleteError
         }
@@ -156,17 +199,24 @@ final class FakeTaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
 
 final class FakeLabelRepository: LabelRepositoryProtocol, @unchecked Sendable {
     var labels: [Label] = []
+    var fetchError: VikunjaError?
+    var beforeFetchLabels: (@Sendable () async -> Void)?
     var addedLabelIDs: [(labelID: EntityID, taskID: EntityID)] = []
     var removedLabelIDs: [(labelID: EntityID, taskID: EntityID)] = []
     var addError: VikunjaError?
     var removeError: VikunjaError?
 
     func fetchLabels() async throws -> [Label] {
-        labels
+        await beforeFetchLabels?()
+        if let fetchError {
+            throw fetchError
+        }
+        return labels
     }
 
     func create(_ label: Label) async throws -> Label {
-        label
+        labels.append(label)
+        return label
     }
 
     func update(_ label: Label) async throws -> Label {

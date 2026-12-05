@@ -5,10 +5,20 @@ import VikunjaCore
 @testable import VikunjaPersistence
 
 private actor FilterBoardRemote: BucketRepositoryProtocol {
+    private struct PausedDownload {
+        let viewID: Int
+        let started: AsyncStream<Void>.Continuation
+        let resume: AsyncStream<Void>
+    }
+
     var tasks = [
         VikunjaTask(id: 11, title: "Work task", projectID: 1),
         VikunjaTask(id: 22, title: "Home task", projectID: 2),
     ]
+    var positions: [Int: Double] = [11: 100, 22: 200]
+    private var boardIDs = [7]
+    private var pausedDownload: PausedDownload?
+    private(set) var positionWrites: [Int] = []
     var failure: VikunjaError?
     var mode = "manual"
     func useAutomaticBuckets() {
@@ -28,18 +38,57 @@ private actor FilterBoardRemote: BucketRepositoryProtocol {
         failure = .offline
     }
 
+    func setBoardIDs(_ ids: [Int]) {
+        boardIDs = ids
+    }
+
+    func pauseNextDownload(viewID: Int) -> (started: AsyncStream<Void>, resume: AsyncStream<Void>.Continuation) {
+        let (started, begin) = AsyncStream<Void>.makeStream()
+        let (resume, finish) = AsyncStream<Void>.makeStream()
+        pausedDownload = PausedDownload(viewID: viewID, started: begin, resume: resume)
+        return (started, finish)
+    }
+
+    func setTaskPosition(taskID: Int, viewID: Int, position: Double) async throws -> TaskViewPosition {
+        if let failure {
+            throw failure
+        }
+        positionWrites.append(taskID)
+        positions[taskID] = position
+        return TaskViewPosition(taskID: taskID, viewID: viewID, position: position)
+    }
+
     func downloadBoard(projectID: Int, viewID: Int?) async throws -> KanbanDownload {
         requests.append((projectID, viewID))
         if let failure {
             throw failure
         }
+        guard let selected = viewID ?? boardIDs.first, boardIDs.contains(selected) else {
+            throw VikunjaError.notFound
+        }
+        if let pausedDownload, pausedDownload.viewID == selected {
+            self.pausedDownload = nil
+            pausedDownload.started.finish()
+            for await _ in pausedDownload.resume {
+                break
+            }
+        }
         return KanbanDownload(
-            viewID: 7, mode: mode, filterQuery: "priority >= 3", defaultBucketID: 10, doneBucketID: 20,
+            viewID: selected, mode: mode, filterQuery: "priority >= 3", defaultBucketID: 10, doneBucketID: 20,
             buckets: [
-                KanbanBucket(id: 10, title: "Todo", tasks: tasks.filter { !$0.isDone }),
+                KanbanBucket(id: 10, title: "Todo", tasks: tasks.filter { !$0.isDone }.sorted {
+                    positions[$0.id.remoteValue ?? 0, default: 0] < positions[$1.id.remoteValue ?? 0, default: 0]
+                }),
                 KanbanBucket(id: 20, title: "Done", isDoneBucket: true, tasks: tasks.filter(\.isDone)),
-            ],
+            ], taskPositions: positions,
         )
+    }
+
+    func fetchKanbanViews(projectID: Int) async throws -> [KanbanViewSummary] {
+        if let failure {
+            throw failure
+        }
+        return boardIDs.map { KanbanViewSummary(id: $0, title: "Board \($0)") }
     }
 
     func fetchBuckets(projectID: Int) async throws -> [KanbanBucket] {
@@ -63,10 +112,66 @@ private actor FilterBoardRemote: BucketRepositoryProtocol {
 }
 
 struct OnlineSavedFilterKanbanTests {
+    @Test func `a late board download cannot replace a newer saved-filter selection`() async throws {
+        let fixture = try await fixture()
+        let repository = fixture.repository
+        let projectID = EntityID.remote(-2)
+        await fixture.remote.setBoardIDs([7, 8])
+        let download = await fixture.remote.pauseNextDownload(viewID: 7)
+        defer { download.resume.finish() }
+        async let first = repository.refresh(scope: .kanban(projectID: projectID, viewID: 7))
+        for await _ in download.started {}
+
+        try await repository.refresh(scope: .kanban(projectID: projectID, viewID: 8))
+        download.resume.finish()
+        try await first
+        #expect(try await board(repository).viewID == 8)
+    }
+
+    @Test func `online filters restore the requested board and fall back when the server removes it`() async throws {
+        let fixture = try await fixture()
+        let repository = fixture.repository
+        let projectID = EntityID.remote(-2)
+        await fixture.remote.setBoardIDs([7, 8])
+        #expect(try await repository.fetchBoardCatalog(projectID: projectID) == nil)
+
+        try await repository.refresh(scope: .kanban(projectID: projectID, viewID: 8))
+        #expect(try await repository.fetchBoardCatalog(projectID: projectID)?.map(\.id) == [7, 8])
+        #expect(try await board(repository).viewID == 8)
+        try await repository.moveTask(taskID: 11, projectID: projectID, viewID: 8, bucketID: 20)
+        #expect(try await board(repository).viewID == 8)
+
+        await fixture.remote.setBoardIDs([7])
+        try await repository.refresh(scope: .kanban(projectID: projectID, viewID: 8))
+        #expect(try await board(repository).viewID == 7)
+
+        await fixture.remote.setBoardIDs([])
+        try await repository.refresh(scope: .kanban(projectID: projectID, viewID: 8))
+        #expect(try await repository.fetchBoardCatalog(projectID: projectID)?.isEmpty == true)
+        #expect(try await repository.fetchBoard(projectID: projectID, viewID: nil) == .unavailable)
+    }
+
+    @Test func `online reordering targets the selected view without moving buckets or queueing offline intent`() async throws {
+        let fixture = try await fixture()
+        try await fixture.repository.prepare()
+        try await fixture.repository.moveTaskToTop(taskID: 22, projectID: -2, viewID: 7, bucketID: 10)
+        #expect(try await board(fixture.repository).buckets[0].tasks.map(\.id) == [22, 11])
+        #expect(await fixture.remote.positionWrites == [22])
+        #expect(await fixture.remote.moves.isEmpty)
+        #expect(try await fixture.store.read { try MutationQueueRecord.fetchCount($0) } == 0)
+        await fixture.remote.fail()
+        await #expect(throws: VikunjaError.offline) {
+            try await fixture.repository.moveTaskToBottom(taskID: 22, projectID: -2, viewID: 7, bucketID: 10)
+        }
+        #expect(try await board(fixture.repository).buckets[0].tasks.map(\.id) == [22, 11])
+        #expect(try await fixture.store.read { try MutationQueueRecord.fetchCount($0) } == 0)
+    }
+
     private struct Fixture {
         let store: LocalStore
         let accountID: UUID
         let remote: FilterBoardRemote
+        let taskRemote: FakeTaskRepository
         let repository: OnlineSavedFilterKanbanRepository
     }
 
@@ -84,10 +189,14 @@ struct OnlineSavedFilterKanbanTests {
             }
         }
         let remote = FilterBoardRemote()
+        let taskRemote = FakeTaskRepository()
         let repository = OnlineSavedFilterKanbanRepository(
             projectID: .remote(-2), localStore: store, accountID: accountID, transport: remote,
+            taskRepository: taskRemote,
         )
-        return Fixture(store: store, accountID: accountID, remote: remote, repository: repository)
+        return Fixture(
+            store: store, accountID: accountID, remote: remote, taskRemote: taskRemote, repository: repository,
+        )
     }
 
     private func board(_ repository: OnlineSavedFilterKanbanRepository) async throws -> KanbanBoard {
@@ -119,6 +228,7 @@ struct OnlineSavedFilterKanbanTests {
         }
         let reopened = OnlineSavedFilterKanbanRepository(
             projectID: .remote(-2), localStore: store, accountID: accountID, transport: remote,
+            taskRepository: FakeTaskRepository(),
         )
         #expect(try await reopened.fetchBoard(projectID: .remote(-2), viewID: nil) == .unavailable)
         #expect(try await repository.fetchBoard(projectID: .remote(-3), viewID: nil) == .unavailable)
@@ -142,6 +252,36 @@ struct OnlineSavedFilterKanbanTests {
             #expect(task?.isDone == true)
             #expect(queueCount == 0)
         }
+    }
+
+    @Test func `online completion and reopening use the filter done and default destinations`() async throws {
+        let fixture = try await fixture()
+        try await fixture.repository.prepare()
+        _ = try await fixture.repository.setCompletion(taskID: 22, projectID: -2, viewID: 7, isDone: true)
+        _ = try await fixture.repository.setCompletion(taskID: 22, projectID: -2, viewID: 7, isDone: false)
+        #expect(await fixture.remote.moves.map(\.bucketID) == [20, 10])
+        #expect(try await fixture.store.read { try MutationQueueRecord.fetchCount($0) } == 0)
+        await fixture.remote.fail()
+        await #expect(throws: VikunjaError.offline) {
+            _ = try await fixture.repository.setCompletion(taskID: 22, projectID: -2, viewID: 7, isDone: true)
+        }
+        #expect(try await board(fixture.repository).buckets.first?.tasks.contains { $0.id == .remote(22) } == true)
+        #expect(try await fixture.store.read { try MutationQueueRecord.fetchCount($0) } == 0)
+    }
+
+    @Test func `online reopening outside done updates completion without choosing another bucket`() async throws {
+        let fixture = try await fixture()
+        try await fixture.repository.prepare()
+        try await fixture.store.write { db in
+            var task = try #require(try TaskRecord.filter(Column("remoteID") == 22).fetchOne(db))
+            task.isDone = true
+            try task.update(db)
+        }
+        _ = try await fixture.repository.setCompletion(taskID: 22, projectID: -2, viewID: 7, isDone: false)
+        #expect(fixture.taskRemote.updatedTasks.map(\.isDone) == [false])
+        #expect(fixture.taskRemote.updatedTasks.first?.projectID == .remote(2))
+        #expect(await fixture.remote.moves.isEmpty)
+        #expect(try await fixture.store.read { try MutationQueueRecord.fetchCount($0) } == 0)
     }
 
     @Test func `offline writes fail without queuing and failed refresh preserves the visible snapshot`() async throws {

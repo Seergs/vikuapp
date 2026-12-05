@@ -49,6 +49,29 @@ final class FakeAccountStore: AccountStoreProtocol, @unchecked Sendable {
         }
     }
 
+    func replaceSession(
+        _ account: InstanceAccount, token: String, expected: InstanceAccount, matchingToken: String?,
+    ) async throws {
+        guard try await fetchAccounts().contains(expected),
+              try await self.token(forAccountID: expected.id) == matchingToken else {
+            throw ConnectionIdentityError.sessionChanged
+        }
+        try expected.validateIdentity(of: account)
+        try await updateAccount(account, token: token)
+    }
+
+    func updateSession(
+        for account: InstanceAccount, matchingToken: String, token: String?, needsReauthentication: Bool,
+    ) throws -> Bool {
+        guard let index = accounts.firstIndex(where: { $0 == account }),
+              tokens[account.id] == matchingToken else { return false }
+        accounts[index].needsReauthentication = needsReauthentication
+        if let token {
+            tokens[account.id] = token
+        }
+        return true
+    }
+
     func removeAccount(id: InstanceAccount.ID) async throws {
         if let removeError {
             throw removeError
@@ -101,7 +124,7 @@ final class FakeAuthService: AuthServiceProtocol, @unchecked Sendable {
     }
 
     func loginWithAPIToken(_ token: String) async throws -> AuthSession {
-        AuthSession(token: token, user: User(id: 0, username: ""))
+        AuthSession(token: token, user: User(id: 1, username: "sergio"))
     }
 
     func loginWithOIDC(provider _: OIDCProvider, code _: String, redirectURI _: URL) async throws -> AuthSession {
@@ -151,6 +174,13 @@ final class FakeInstanceClientFactory: InstanceClientFactoryProtocol, @unchecked
         baseURL _: URL,
         tokenProvider _: @escaping @Sendable () async throws -> String?,
     ) -> TaskRepositoryProtocol {
+        fatalError("not exercised by Settings tests")
+    }
+
+    func makeTaskBulkUpdateRepository(
+        baseURL _: URL,
+        tokenProvider _: @escaping @Sendable () async throws -> String?,
+    ) -> TaskBulkUpdateRepositoryProtocol {
         fatalError("not exercised by Settings tests")
     }
 
@@ -346,6 +376,10 @@ final class FakeUserRepository: UserRepositoryProtocol, @unchecked Sendable {
         return user
     }
 
+    func updateQuickAddMagicMode(_ mode: QuickAddMagicMode) async throws -> User {
+        throw VikunjaError.offline
+    }
+
     func updateOverdueTasksRemindersTime(_ time: String) async throws -> User {
         updateOverdueTasksRemindersTimeCallCount += 1
         lastUpdatedOverdueTasksRemindersTime = time
@@ -464,6 +498,9 @@ final class FakeWebhookRepository: WebhookRepositoryProtocol, @unchecked Sendabl
     private(set) var userWebhooks: [Webhook]
     private(set) var projectWebhooks: [Int: [Webhook]]
     private var nextID = 1000
+    var fetchError: (any Error)?
+    var mutationError: (any Error)?
+    var onFetchWebhooks: (@MainActor () async throws -> Void)?
 
     var createdUserWebhooks: [CreatedUserWebhook] = []
     var createdProjectWebhooks: [CreatedProjectWebhook] = []
@@ -478,10 +515,17 @@ final class FakeWebhookRepository: WebhookRepositoryProtocol, @unchecked Sendabl
     }
 
     func fetchWebhooks(projectID: Int) async throws -> [Webhook] {
-        projectWebhooks[projectID] ?? []
+        try await onFetchWebhooks?()
+        if let fetchError {
+            throw fetchError
+        }
+        return projectWebhooks[projectID] ?? []
     }
 
     func createWebhook(projectID: Int, targetURL: URL, events: [WebhookEvent], secret: String?) async throws -> Webhook {
+        if let mutationError {
+            throw mutationError
+        }
         createdProjectWebhooks.append(
             CreatedProjectWebhook(projectID: projectID, targetURL: targetURL, events: events, secret: secret),
         )
@@ -492,6 +536,9 @@ final class FakeWebhookRepository: WebhookRepositoryProtocol, @unchecked Sendabl
     }
 
     func updateWebhook(projectID: Int, _ webhook: Webhook) async throws -> Webhook {
+        if let mutationError {
+            throw mutationError
+        }
         updatedProjectWebhooks.append((projectID, webhook))
         if let index = projectWebhooks[projectID]?.firstIndex(where: { $0.id == webhook.id }) {
             projectWebhooks[projectID]?[index] = webhook
@@ -500,6 +547,9 @@ final class FakeWebhookRepository: WebhookRepositoryProtocol, @unchecked Sendabl
     }
 
     func deleteWebhook(projectID: Int, webhookID: Int) async throws {
+        if let mutationError {
+            throw mutationError
+        }
         deletedProjectWebhookIDs.append((projectID, webhookID))
         projectWebhooks[projectID]?.removeAll { $0.id == webhookID }
     }
@@ -545,11 +595,39 @@ final class FakePushNotificationRegistering: PushNotificationRegistering, @unche
     /// Lets a test hold `enable()` open long enough to issue a second,
     /// overlapping call while the first is still in flight.
     var enableDelay: Duration?
+    var savedRegistrationResult: Result<PushRegistration?, Error> = .success(nil)
+    var onEnable: (@Sendable () async -> Void)?
+
+    func savedRegistration(accountID: InstanceAccount.ID) async throws -> PushRegistration? {
+        try savedRegistrationResult.get()
+    }
+
+    var projectPreferencesError: Error?
+    var onProjectPreferences: (@Sendable () async -> Void)?
+    struct ProjectPreferenceUpdate {
+        let mode: AssignmentNotificationMode
+        let projectID: Int
+        let accountID: InstanceAccount.ID
+    }
+
+    private(set) var updatedProjectPreferences: [ProjectPreferenceUpdate] = []
+
+    func updateProjectPreferences(
+        assignmentNotifications: AssignmentNotificationMode,
+        projectID: Int,
+        accountID: InstanceAccount.ID,
+    ) async throws {
+        await onProjectPreferences?()
+        if let projectPreferencesError {
+            throw projectPreferencesError
+        }
+        updatedProjectPreferences.append(ProjectPreferenceUpdate(
+            mode: assignmentNotifications, projectID: projectID, accountID: accountID,
+        ))
+    }
+
+    var onPreferences: (@Sendable () async -> Void)?
     var updatePreferencesError: Error?
-    /// Lets a test fail `updatePreferences` for just this one account, while
-    /// every other account's call still succeeds — unlike
-    /// `updatePreferencesError`, which fails every call.
-    var updatePreferencesFailingAccountID: InstanceAccount.ID?
     private(set) var enabledUserIDs: [Int] = []
     private(set) var disabledAccountIDs: [InstanceAccount.ID] = []
     private(set) var updatedPreferences: [(groupOverdueNotifications: Bool, accountID: InstanceAccount.ID)] = []
@@ -558,6 +636,7 @@ final class FakePushNotificationRegistering: PushNotificationRegistering, @unche
     }
 
     func enable(vikunjaUserID: Int, accountID: InstanceAccount.ID) async throws -> PushRegistration? {
+        await onEnable?()
         if let enableDelay {
             try? await Task.sleep(for: enableDelay)
         }
@@ -570,28 +649,11 @@ final class FakePushNotificationRegistering: PushNotificationRegistering, @unche
     }
 
     func updatePreferences(groupOverdueNotifications: Bool, accountID: InstanceAccount.ID) async throws {
+        await onPreferences?()
         if let updatePreferencesError {
             throw updatePreferencesError
         }
-        if accountID == updatePreferencesFailingAccountID {
-            throw VikunjaError.network("offline")
-        }
         updatedPreferences.append((groupOverdueNotifications, accountID))
-    }
-}
-
-@MainActor
-final class FakeGroupOverdueNotificationsStoring: GroupOverdueNotificationsStoring {
-    private(set) var isEnabled: Bool
-    private(set) var setEnabledCalls: [Bool] = []
-
-    init(isEnabled: Bool = false) {
-        self.isEnabled = isEnabled
-    }
-
-    func setEnabled(_ enabled: Bool) {
-        isEnabled = enabled
-        setEnabledCalls.append(enabled)
     }
 }
 

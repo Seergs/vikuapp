@@ -5,11 +5,18 @@ import Foundation
 /// endpoint (`/tasks/{id}/attachments`), the same split `TaskCommentRepositoryProtocol`
 /// has.
 public protocol TaskAttachmentRepositoryProtocol: Sendable {
+    /// Reads persisted metadata only. Nil means this task has no saved catalog.
+    func cachedAttachmentSnapshot(taskID: Int) async throws -> TaskAttachmentSnapshot?
+
+    /// Downloads the complete catalog and replaces any persisted metadata atomically.
     func fetchAttachments(taskID: Int) async throws -> [TaskAttachment]
+
+    /// Rejects known disconnection before preparing a file for upload.
+    func checkAttachmentConnection() async throws
 
     /// Uploads one file. Vikunja's endpoint accepts and echoes back several at
     /// once (multipart field `files`), so the result is an array even though
-    /// callers upload one at a time.
+    /// callers upload one at a time. Throws if the server confirms no attachment.
     func uploadAttachment(
         data: Data,
         fileName: String,
@@ -27,4 +34,15 @@ public protocol TaskAttachmentRepositoryProtocol: Sendable {
     ) async throws -> Data
 
     func deleteAttachment(_ id: Int, fromTask taskID: Int) async throws
+}
+
+public extension TaskAttachmentRepositoryProtocol {
+    func checkAttachmentConnection() async throws {
+        try Task.checkCancellation()
+    }
+
+    /// Transport-only repositories have no local metadata store.
+    func cachedAttachmentSnapshot(taskID: Int) async throws -> TaskAttachmentSnapshot? {
+        nil
+    }
 }

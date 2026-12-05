@@ -9,31 +9,41 @@ import VikuUI
 import UIKit
 #endif
 
-/// The push-notification opt-in screen: a master toggle gated behind
-/// `NotificationsConsentSheet`, and — once enabled — individual checkboxes
-/// for the two user-directed events, plus a searchable list of projects that
-/// drills into `ProjectNotificationsView` for that project's own event
-/// selection (there's no separate per-project on/off switch: selecting an
-/// event there is what turns it on). See `NotificationsViewModel` for the
-/// sync that keeps Vikunja's webhooks matching whatever's shown here.
+/// Push-notification opt-in, personal event toggles, and a searchable project
+/// list. Each project opens `ProjectNotificationsOverviewView` for presets,
+/// customization, and details. `NotificationsViewModel` reconciles the selected
+/// events with the instance's webhooks.
 struct NotificationsView: View {
     let viewModel: NotificationsViewModel
-    let router: Router<SettingsRoute>
+    let router: AppRouter
     @State private var isShowingConsent = false
     @State private var isShowingDisableConfirmation = false
     @State private var projectQuery = ""
     /// Which parent projects are expanded to reveal their subprojects —
     /// empty by default, so every project starts collapsed.
     @State private var expandedProjectIDs: Set<EntityID> = []
-    /// Mirrors `viewModel.isSyncing`, but only after it's been true for
-    /// `syncIndicatorDelay` — see `body`'s `.task(id:)`. A round trip that
-    /// finishes faster than that never shows anything, so a quick toggle
-    /// doesn't flash a spinner on and immediately back off.
-    @State private var showSyncIndicator = false
+    @State private var progress = NotificationProgressPresentation()
+    @State private var initialProgress: NotificationProgressPresentation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppRouter.self) private var appRouter
     @Environment(\.openURL) private var openURL
     @Environment(\.vikuPalette) private var palette
 
-    private static let syncIndicatorDelay: Duration = .seconds(1)
+    private var isWorking: Bool {
+        viewModel.pendingChange == .enabling || viewModel.pendingChange == .disabling
+    }
+
+    private var isInitialLoading: Bool {
+        viewModel.loadState == .idle || viewModel.isLoading
+    }
+
+    private var showsInitialLoading: Bool {
+        isInitialLoading || initialProgress.isVisible
+    }
+
+    private var statusAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.2)
+    }
 
     /// `viewModel` is built once by `SettingsRootView`'s cache and handed
     /// down (see `NotificationsViewModelCache`), not via a factory held in
@@ -41,9 +51,12 @@ struct NotificationsView: View {
     /// instance so a project's event selection shows up back on this list
     /// without a reload, and only the caller that already stabilizes it
     /// across `.navigationDestination` re-invocations can guarantee that.
-    init(viewModel: NotificationsViewModel, router: Router<SettingsRoute>) {
+    init(viewModel: NotificationsViewModel, router: AppRouter) {
         self.viewModel = viewModel
         self.router = router
+        var initialProgress = NotificationProgressPresentation(appearanceDelay: .zero)
+        initialProgress.update(isActive: viewModel.loadState == .idle || viewModel.isLoading)
+        _initialProgress = State(initialValue: initialProgress)
     }
 
     /// `viewModel.projects` (a flat array) reordered so each project is
@@ -116,6 +129,7 @@ struct NotificationsView: View {
                 NotificationsConsentSheet {
                     Task { await viewModel.confirmEnable() }
                 }
+                .vikuNativeSheetAppearance()
             }
             .confirmationDialog(
                 Text("Turn off push notifications?", bundle: .module),
@@ -130,53 +144,85 @@ struct NotificationsView: View {
                 Text("This removes the webhooks Viku created on your Vikunja instance.", bundle: .module)
             }
             .onAppear { Task { await viewModel.load() } }
-            // `.task(id:)` cancels the previous task the instant `isSyncing`
-            // changes, so a sync that finishes within `syncIndicatorDelay`
-            // never reaches the `withAnimation` below at all.
-            .task(id: viewModel.isSyncing) {
-                if viewModel.isSyncing {
-                    try? await Task.sleep(for: Self.syncIndicatorDelay)
-                    guard !Task.isCancelled else { return }
+            .task(id: isWorking) {
+                progress.update(isActive: isWorking)
+                guard let deadline = progress.nextUpdate else { return }
+                do {
+                    try await ContinuousClock().sleep(until: deadline)
+                    try Task.checkCancellation()
+                    progress.advance()
+                } catch {
+                    // Completion, a new operation, or navigation cancels this
+                    // presentation update without affecting the operation.
                 }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showSyncIndicator = viewModel.isSyncing
+            }
+            .task(id: isInitialLoading) {
+                initialProgress.update(isActive: isInitialLoading)
+                guard let deadline = initialProgress.nextUpdate else { return }
+                do {
+                    try await ContinuousClock().sleep(until: deadline)
+                    try Task.checkCancellation()
+                    initialProgress.advance()
+                } catch {
+                    // Navigation cancels presentation, never the remote operation.
                 }
+            }
+            .onDisappear {
+                progress = NotificationProgressPresentation()
+                initialProgress = NotificationProgressPresentation(appearanceDelay: .zero)
             }
     }
 
-    @ViewBuilder
     private var content: some View {
-        switch viewModel.loadState {
-        case .idle, .loading:
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case let .failure(message):
-            VikuStatusView(
-                systemImage: "exclamationmark.triangle.fill",
-                title: String(localized: "Couldn't load projects", bundle: .module),
-                message: message,
-            ) {
-                Task { await viewModel.load() }
-            }
-            .padding(.top, VikuSpacing.xxl)
-        case .loaded:
-            ScrollView {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                enableSection
+                // Loading completion changes the content height immediately;
+                // animating this container makes the screen expand on entry.
                 VStack(alignment: .leading, spacing: 0) {
-                    enableSection
-                    if viewModel.settings.isEnabled {
-                        userLevelSection
-                        projectsSection
+                    if showsInitialLoading {
+                        VStack(spacing: VikuSpacing.sm) {
+                            if initialProgress.isVisible {
+                                ProgressView()
+                                Text("Loading notification settings…", bundle: .module)
+                                    .font(VikuFont.footnote)
+                                    .foregroundStyle(palette.textSecondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: VikuSpacing.xxl * 3)
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            switch viewModel.loadState {
+                            case .idle, .loading:
+                                EmptyView()
+                            case let .failure(message):
+                                VikuStatusView(
+                                    systemImage: "exclamationmark.triangle.fill",
+                                    title: String(localized: "Couldn't load notification settings", bundle: .module),
+                                    message: message,
+                                ) {
+                                    Task { await viewModel.load() }
+                                }
+                                .padding(.top, VikuSpacing.xxl)
+                            case .loaded:
+                                if viewModel.settings.isEnabled {
+                                    userLevelSection
+                                    projectsSection
+                                }
+                            }
+                        }
                     }
-                    // Keeps the last card clear of the tab bar.
-                    Color.clear.frame(height: VikuSpacing.xxl)
                 }
+                helpSection
+                // Keeps the last card clear of the tab bar.
+                Color.clear.frame(height: VikuSpacing.xxl)
             }
-            .searchable(
-                text: $projectQuery,
-                placement: .automatic,
-                prompt: Text("Search projects...", bundle: .module),
-            )
         }
+        .searchable(
+            text: $projectQuery,
+            placement: .automatic,
+            prompt: Text("Search projects...", bundle: .module),
+        )
     }
 
     private var enableSection: some View {
@@ -184,35 +230,37 @@ struct NotificationsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Toggle(isOn: enabledBinding) {
-                        VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                            Text("Push Notifications", bundle: .module)
-                            Text("Via Viku Relay", bundle: .module)
-                                .font(VikuFont.footnote)
-                                .foregroundStyle(palette.textSecondary)
-                        }
+                        Text("Push Notifications", bundle: .module)
                     }
-                    .disabled(viewModel.pendingChange == .enabling || viewModel.pendingChange == .disabling)
+                    .notificationControlsDisabled(
+                        isInitialLoading || viewModel.isSyncing || viewModel.isVerifyingRegistration,
+                    )
                 }
                 .padding(.vertical, VikuSpacing.xs)
 
-                if viewModel.settings.isEnabled, let relayTargetURL = viewModel.relayTargetURL {
+                if viewModel.settings.isEnabled, viewModel.relayTargetURL != nil {
                     Divider()
                     HStack(spacing: VikuSpacing.sm) {
                         Circle()
-                            .fill(palette.semanticSuccess)
+                            .fill(viewModel.isRegistrationVerified ? palette.semanticSuccess : palette.textSecondary)
                             .frame(width: 8, height: 8)
-                        Text(String(localized: "Registered with \(relayTargetURL.host ?? relayTargetURL.absoluteString)", bundle: .module))
+                        Text("Configured", bundle: .module)
                             .font(VikuFont.footnote)
                             .foregroundStyle(palette.textSecondary)
                     }
                     .padding(.vertical, VikuSpacing.sm)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(
+                        viewModel.isRegistrationVerified
+                            ? Text("Verified", bundle: .module)
+                            : Text("Not verified", bundle: .module),
+                    )
                 }
 
-                if showSyncIndicator {
+                if progress.isVisible {
                     Divider()
                     syncingRow
                         .padding(.vertical, VikuSpacing.sm)
-                        .transition(.opacity)
                 }
             }
             .vikuCardRow(index: 0, count: 1)
@@ -220,12 +268,7 @@ struct NotificationsView: View {
             VStack(alignment: .leading, spacing: VikuSpacing.sm) {
                 VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                     Group {
-                        if viewModel.settings.isEnabled {
-                            Text(
-                                "Turning this off removes the webhooks Viku created on your instance.",
-                                bundle: .module,
-                            )
-                        } else {
+                        if !viewModel.settings.isEnabled {
                             Text("Requires Viku Relay, a service hosted by the Viku team.", bundle: .module)
                                 + Text(verbatim: " ")
                                 + Text("Vikunja does not send push to iOS directly.", bundle: .module)
@@ -245,14 +288,13 @@ struct NotificationsView: View {
         .padding(.top, VikuSpacing.sm)
     }
 
-    /// Shown once `confirmEnable()`/`disable()`/a toggle's sync has been
-    /// running for longer than `syncIndicatorDelay` — a fast round trip
-    /// never reaches this, so the screen doesn't flash a spinner for
-    /// something that was over almost instantly.
+    /// Delayed by one second, then visible for at least one full second.
     private var syncingRow: some View {
         HStack(spacing: VikuSpacing.sm) {
             ProgressView()
-            Text("Setting up notifications…", bundle: .module)
+            Text(viewModel.settings.isEnabled
+                ? String(localized: "Updating notifications…", bundle: .module)
+                : String(localized: "Setting up notifications…", bundle: .module))
                 .font(VikuFont.footnote)
                 .foregroundStyle(palette.textSecondary)
         }
@@ -261,42 +303,85 @@ struct NotificationsView: View {
     private var deniedBanner: some View {
         VStack(alignment: .leading, spacing: VikuSpacing.sm) {
             Text("Notifications are turned off for Viku in iOS Settings.", bundle: .module)
-                .foregroundStyle(palette.semanticDangerText)
+                .font(VikuFont.footnote)
+                .foregroundStyle(palette.textSecondary)
             Button(String(localized: "Open Settings", bundle: .module)) {
                 openSystemSettings()
             }
+            .font(VikuFont.footnote)
         }
     }
 
-    /// Whether the "Overdue Tasks" webhook event is selected — the time row
-    /// only means something once this app is actually subscribed to it.
-    private var showsOverdueTasksTimeRow: Bool {
+    /// Show grouping and time controls only while subscribed to overdue tasks.
+    private var showsOverdueTasksOptions: Bool {
         viewModel.settings.userLevelEvents.contains(.tasksOverdue)
     }
 
     private var userLevelRowCount: Int {
-        WebhookEvent.userDirectedOrdered.count + (showsOverdueTasksTimeRow ? 1 : 0)
+        WebhookEvent.userDirectedOrdered.count + (showsOverdueTasksOptions ? 2 : 0)
     }
 
     private var userLevelSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader {
-                Text("User Notifications", bundle: .module)
+                Text("For You", bundle: .module)
                     .vikuSectionHeader()
             }
             VStack(spacing: 0) {
                 ForEach(Array(WebhookEvent.userDirectedOrdered.enumerated()), id: \.element) { index, event in
                     Toggle(isOn: userLevelEventBinding(event)) {
-                        Text(eventLabel(event))
+                        HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
+                            SettingsRowIcon(
+                                systemName: event == .taskReminderFired ? "bell" : "clock.badge.exclamationmark",
+                            )
+                            VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
+                                Text(verbatim: eventLabel(event))
+                                Text(event == .taskReminderFired
+                                    ? String(localized: "The ones you set on your tasks", bundle: .module)
+                                    : String(localized: "Daily notifications for overdue tasks", bundle: .module))
+                                    .font(VikuFont.footnote)
+                                    .foregroundStyle(palette.textSecondary)
+                                NotificationProgressView(
+                                    isActive: viewModel.pendingChange == .userLevel && viewModel.pendingEvent == event,
+                                    title: String(localized: "Saving…", bundle: .module),
+                                )
+                            }
+                        }
                     }
-                    .disabled(viewModel.pendingChange == .userLevel)
+                    .notificationControlsDisabled(
+                        viewModel.isSyncing || (viewModel.isVerifyingRegistration && viewModel.relayTargetURL == nil),
+                    )
                     .vikuCardRow(index: index, count: userLevelRowCount)
                 }
-                if showsOverdueTasksTimeRow {
+                if showsOverdueTasksOptions {
+                    Toggle(isOn: Binding(
+                        get: { viewModel.settings.groupOverdueNotifications },
+                        set: { enabled in
+                            Task { await viewModel.setGroupOverdueNotificationsEnabled(enabled) }
+                        },
+                    )) {
+                        VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
+                            Text("Group Overdue Notifications", bundle: .module)
+                            Text("One alert instead of one per task", bundle: .module)
+                                .font(VikuFont.footnote)
+                                .foregroundStyle(palette.textSecondary)
+                            NotificationProgressView(
+                                isActive: viewModel.pendingChange == .grouping,
+                                title: String(localized: "Saving…", bundle: .module),
+                            )
+                        }
+                    }
+                    .notificationControlsDisabled(
+                        viewModel.isSyncing || viewModel.isVerifyingRegistration,
+                    )
+                    .padding(.leading, VikuImageSize.settingsRowIconSide + VikuSpacing.sm + VikuSpacing.xxs)
+                    .vikuCardRow(index: WebhookEvent.userDirectedOrdered.count, count: userLevelRowCount)
                     overdueTasksRemindersTimeRow
-                        .vikuCardRow(index: WebhookEvent.userDirectedOrdered.count, count: userLevelRowCount)
+                        .padding(.leading, VikuImageSize.settingsRowIconSide + VikuSpacing.sm + VikuSpacing.xxs)
+                        .vikuCardRow(index: WebhookEvent.userDirectedOrdered.count + 1, count: userLevelRowCount)
                 }
             }
+            .animation(statusAnimation, value: showsOverdueTasksOptions)
         }
     }
 
@@ -306,7 +391,7 @@ struct NotificationsView: View {
             displayedComponents: .hourAndMinute,
         ) {
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                Text("Fires Daily At", bundle: .module)
+                Text("Time", bundle: .module)
                 Text(accountTimezoneLabel)
                     .font(VikuFont.footnote)
                     .foregroundStyle(palette.textSecondary)
@@ -314,7 +399,7 @@ struct NotificationsView: View {
         }
     }
 
-    /// Clarifies which clock "Fires Daily At" is in — Vikunja evaluates that
+    /// Clarifies which clock "Time" is in — Vikunja evaluates that
     /// time against the user's account-wide time zone (`User.timezone`, the
     /// same one used for every other reminder, not something specific to
     /// overdue tasks), not this device's, so a bare "9:00" would otherwise
@@ -363,10 +448,10 @@ struct NotificationsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 sectionHeader {
                     HStack(alignment: .lastTextBaseline) {
-                        Text("Project Notifications", bundle: .module)
+                        Text("Project Activity", bundle: .module)
                             .vikuSectionHeader()
                         Spacer()
-                        Text(verbatim: "\(connectedProjectCount)")
+                        Text("\(connectedProjectCount) of \(viewModel.projects.count) active", bundle: .module)
                             .font(VikuFont.footnote)
                             .foregroundStyle(palette.textTertiary)
                     }
@@ -381,13 +466,43 @@ struct NotificationsView: View {
                                 .map { viewModel.settings.events(for: $0).count } ?? 0,
                             hasChildren: projectQuery.isEmpty && projectsWithChildren.contains(entry.project.id),
                             isExpanded: expandedProjectIDs.contains(entry.project.id),
-                            onSelect: { router.push(.projectNotifications(entry.project)) },
+                            onSelect: { router.push(SettingsRoute.projectNotifications(entry.project)) },
                             onToggleExpand: { toggleExpanded(entry.project.id) },
                         )
                         .vikuCardRow(index: index, count: filteredProjects.count)
                     }
                 }
             }
+        }
+    }
+
+    private var helpSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader {
+                Text("Help", bundle: .module)
+                    .vikuSectionHeader()
+            }
+            Button {
+                appRouter.push(.documentationArticle("push-notifications"))
+            } label: {
+                HStack(spacing: VikuSpacing.sm) {
+                    Label {
+                        Text("Push notifications guide", bundle: .module)
+                    } icon: {
+                        Image(systemName: "book")
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(VikuFont.footnote)
+                        .foregroundStyle(palette.textTertiary)
+                }
+                .font(VikuFont.body)
+                .foregroundStyle(palette.brand)
+                .padding(.vertical, VikuSpacing.sm)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .vikuCardRow(index: 0, count: 1)
         }
     }
 
@@ -422,7 +537,7 @@ struct NotificationsView: View {
     }
 
     private func toggleExpanded(_ projectID: EntityID) {
-        withAnimation(.snappy) {
+        withAnimation(reduceMotion ? nil : .snappy) {
             if expandedProjectIDs.contains(projectID) {
                 expandedProjectIDs.remove(projectID)
             } else {
@@ -441,7 +556,7 @@ struct NotificationsView: View {
 }
 
 /// Display name for an individual webhook event — shared by `NotificationsView`'s
-/// user-level toggles and `ProjectNotificationsView`'s per-project checkbox list.
+/// user-level toggles and `ProjectNotificationsView`'s per-project toggles.
 func eventLabel(_ event: WebhookEvent) -> String {
     switch event {
     case .taskCreated: String(localized: "Task Created", bundle: .module)
@@ -468,7 +583,7 @@ func eventLabel(_ event: WebhookEvent) -> String {
 /// One row in the project search list: a color swatch (indented by `depth`
 /// for a subproject), the project's name and its count of third-party
 /// webhooks (if any), and either a bell badge showing how many events are
-/// selected or a plain "Not Connected" label when none are.
+/// selected or a plain "Disabled" label when none are.
 private struct ProjectNotificationRow: View {
     let viewModel: NotificationsViewModel
     let project: Project
@@ -484,6 +599,7 @@ private struct ProjectNotificationRow: View {
     /// every project up front, only for rows the list actually renders.
     @State private var otherWebhookCount = 0
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vikuPalette) private var palette
 
     private var swatchColor: Color {
@@ -529,6 +645,7 @@ private struct ProjectNotificationRow: View {
                     Text(String(localized: "\(otherWebhookCount) third-party webhooks", bundle: .module))
                         .font(VikuFont.caption)
                         .foregroundStyle(palette.textTertiary)
+                        .transition(.opacity)
                 }
             }
 
@@ -546,7 +663,7 @@ private struct ProjectNotificationRow: View {
                 .padding(.vertical, VikuSpacing.xxs)
                 .background(Capsule().fill(palette.brand.opacity(0.12)))
             } else {
-                Text("Not Connected", bundle: .module)
+                Text("Disabled", bundle: .module)
                     .font(VikuFont.footnote)
                     .foregroundStyle(palette.textTertiary)
             }
@@ -557,7 +674,11 @@ private struct ProjectNotificationRow: View {
         .onTapGesture(perform: onSelect)
         .task(id: project.id) {
             guard let projectID = project.id.remoteValue else { return }
-            otherWebhookCount = await viewModel.otherWebhooks(for: projectID).count
+            let count = await viewModel.otherWebhooks(for: projectID).count
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                otherWebhookCount = count
+            }
         }
     }
 }

@@ -5,12 +5,17 @@ import VikunjaCore
 import VikuUI
 
 /// The Today screen: every project's tasks, grouped by due date into
-/// Overdue/Today/Upcoming. Tasks without a due date never appear here — only
-/// inside their own project.
+/// Overdue/Today/Upcoming. Upcoming covers the next seven calendar days.
 struct TodayView: View {
     @Bindable var viewModel: TodayViewModel
     @Environment(AppRouter.self) private var router
     @Environment(\.vikuPalette) private var palette
+    @Environment(\.vikuReferenceDate) private var referenceDate
+    @Environment(\.calendar) private var calendar
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var digestDate = Date()
+    @State private var loadingPresentation = LoadingPresentation()
     @State private var filter: TodayFilter = .all
     @State private var searchText = ""
     @State private var taskPendingDelete: VikunjaTask?
@@ -23,12 +28,58 @@ struct TodayView: View {
     var body: some View {
         content
             .todayListStyle()
+            // Animates only the rows a reschedule moves out of Overdue.
+            .animation(reduceMotion ? nil : .snappy, value: viewModel.overdueRescheduler.completedCount)
             .scrollContentBackground(.hidden)
             .background(palette.pageBackground)
             .refreshable { await viewModel.refresh() }
             .navigationTitle(Text(verbatim: viewModel.title))
             .searchable(text: $searchText, prompt: Text("Search tasks", bundle: .module))
+            .toolbar {
+                if !viewModel.bulkSelection.isSelecting {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu {
+                            TaskBulkSelectionAction(selection: viewModel.bulkSelection)
+                                .disabled(
+                                    visibleTasks.isEmpty || viewModel.bulkSelection.isPerformingAction
+                                        || viewModel.hasPendingCompletionWrites,
+                                )
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityIdentifier("home.today.actions")
+                    }
+                }
+            }
+            .taskBulkSelection(viewModel.bulkSelection, visibleTasks: visibleTasks) {
+                await viewModel.deleteSelectedTasks(visibleTasks: visibleTasks)
+            } onSetCompletion: { isDone in
+                await viewModel.setSelectedCompletion(isDone: isDone, visibleTasks: visibleTasks)
+            }
+            .onChange(of: filter) { _, _ in viewModel.bulkSelection.reset() }
+            .onChange(of: searchText) { _, _ in viewModel.bulkSelection.reset() }
+            .onChange(of: viewModel.pinnedSelection?.id) { _, _ in viewModel.bulkSelection.reset() }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active {
+                    digestDate = Date()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                digestDate = Date()
+            }
             .task { await viewModel.start() }
+            .task(id: viewModel.isLoading) {
+                loadingPresentation.setLoading(viewModel.isLoading)
+                do {
+                    while let deadline = loadingPresentation.nextUpdate {
+                        try await ContinuousClock().sleep(until: deadline)
+                        try Task.checkCancellation()
+                        loadingPresentation.advance()
+                    }
+                } catch is CancellationError {
+                    // A load finished, restarted, or the screen disappeared.
+                } catch {}
+            }
             .task { await viewModel.observeLocalChanges() }
             .confirmationDialog(
                 Text("This permanently deletes the task.", bundle: .module),
@@ -58,36 +109,38 @@ struct TodayView: View {
                     title: String(localized: "Move to Project", bundle: .module),
                     projects: viewModel.allProjects,
                     selectedProjectID: nil,
-                    excludingSubtreeOf: task.projectID,
+                    disablingSelectionOf: task.projectID,
                 ) { destination in
                     guard let destination else { return }
                     Task { await viewModel.move(task, to: destination) }
                 }
+                .vikuNativeSheetAppearance()
                 .task { await viewModel.loadMoveCandidates() }
             }
             .sheet(item: $taskPendingDuplicate) { task in
                 DuplicateTaskSheetView(
                     makeViewModel: { viewModel.makeDuplicateTaskViewModel(for: task) },
-                    onDuplicated: { task, project in
-                        router.push(.taskDetail(task, project))
-                    },
                 )
+                .vikuNativeSheetAppearance()
             }
             .sheet(item: $taskPendingDueDateEdit) { task in
                 DueDatePickerSheet(initialDate: task.dueDate) { newDate in
                     Task { await viewModel.setDueDate(task, to: newDate) }
                 }
+                .vikuNativeSheetAppearance()
             }
             .sheet(item: $taskPendingLabelEdit) { task in
                 LabelPickerSheet(
                     taskLabels: viewModel.tasks.first(where: { $0.id == task.id })?.labels ?? task.labels,
                     allLabels: viewModel.allLabels,
+                    labelAliases: viewModel.labelCatalog.aliases,
                     onLoad: { await viewModel.loadAllLabels() },
                     onToggle: { label in Task { await viewModel.toggleLabel(task, label) } },
                     onCreate: { title, hexColor in
-                        Task { await viewModel.createAndAddLabel(task, title: title, hexColor: hexColor) }
+                        await viewModel.createAndAddLabel(task, title: title, hexColor: hexColor)
                     },
                 )
+                .vikuNativeSheetAppearance()
             }
             .sheet(item: $relationEditStep) { step in
                 switch step {
@@ -95,6 +148,7 @@ struct TodayView: View {
                     RelationKindPickerSheet { kind in
                         relationEditStep = .pickTask(task, kind)
                     }
+                    .vikuNativeSheetAppearance()
                 case let .pickTask(task, kind):
                     RelationTaskPickerSheet(
                         kind: kind,
@@ -116,15 +170,17 @@ struct TodayView: View {
                             relationEditStep = nil
                         },
                     )
+                    .vikuNativeSheetAppearance()
                 }
             }
     }
 
     private var content: some View {
         List {
-            switch viewModel.displayLoadState {
+            switch loadingPresentation.isVisible ? .loading : viewModel.displayLoadState {
             case .idle, .loading:
                 ProgressView()
+                    .opacity(loadingPresentation.isVisible ? 1 : 0)
                     .frame(maxWidth: .infinity)
                     .padding(.top, VikuSpacing.xxl)
                     .listRowSeparator(.hidden)
@@ -160,11 +216,13 @@ struct TodayView: View {
     /// due date never appear — only inside their own project.
     @ViewBuilder
     private var todayDigestContent: some View {
+        let digest = todayDigest
+        let pending = digest.pendingCount
         // `.plain` list style (see `todayListStyle()`) so every row here is
         // flush with `.navigationTitle` by default — see `ProjectOverviewView`
         // for the same reasoning.
         VStack(alignment: .leading, spacing: VikuSpacing.md) {
-            Text(viewModel.pendingSubtitle)
+            Text("\(pending) tasks pending", bundle: .module)
                 .font(VikuFont.subheadline)
                 .fontWeight(.medium)
                 .foregroundStyle(palette.textSecondary)
@@ -178,15 +236,19 @@ struct TodayView: View {
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
 
-        let visible = TodaySection.sections(from: filteredTasks, filter: filter)
+        let visible = todaySections(from: digest)
         if visible.isEmpty {
+            let nothingDue = digest.allTasks.isEmpty
             VikuStatusView(
                 systemImage: "checkmark.circle",
-                title: viewModel.datedTaskCount == 0
+                title: nothingDue
                     ? String(localized: "Nothing due", bundle: .module)
                     : String(localized: "Nothing here", bundle: .module),
-                message: viewModel.datedTaskCount == 0
-                    ? String(localized: "Tasks with a due date will show up here.", bundle: .module)
+                message: nothingDue
+                    ? String(
+                        localized: "Overdue tasks and tasks due in the next seven days appear here.",
+                        bundle: .module,
+                    )
                     : String(localized: "No tasks match this filter.", bundle: .module),
                 iconSize: 28,
             )
@@ -196,7 +258,7 @@ struct TodayView: View {
             .listRowBackground(Color.clear)
         } else {
             ForEach(visible) { section in
-                sectionHeader(section.title, count: section.tasks.count)
+                sectionHeader(section.title, count: section.tasks.count, overdueTasks: section.overdueTasks)
                 ForEach(Array(section.tasks.enumerated()), id: \.element.id) { index, task in
                     taskRow(task, index: index, count: section.tasks.count)
                 }
@@ -210,7 +272,7 @@ struct TodayView: View {
     /// restriction, since those are specific to the Today digest above.
     @ViewBuilder
     private var pinnedContent: some View {
-        let sections = PinnedTaskSection.sections(from: filteredTasks)
+        let sections = pinnedSections
         if sections.isEmpty {
             VikuStatusView(
                 systemImage: "checkmark.circle",
@@ -224,7 +286,7 @@ struct TodayView: View {
             .listRowBackground(Color.clear)
         } else {
             ForEach(sections) { section in
-                sectionHeader(section.title, count: section.tasks.count)
+                sectionHeader(section.title, count: section.tasks.count, overdueTasks: section.overdueTasks)
                 ForEach(Array(section.tasks.enumerated()), id: \.element.id) { index, task in
                     taskRow(task, index: index, count: section.tasks.count)
                 }
@@ -240,14 +302,54 @@ struct TodayView: View {
         return viewModel.tasks.filter { $0.title.localizedStandardContains(searchText) }
     }
 
-    private func sectionHeader(_ title: String, count: Int) -> some View {
-        HStack(spacing: VikuSpacing.xs) {
-            Text(verbatim: title)
-                .fontWeight(.bold)
-            Text(verbatim: "\(count)")
-                .fontWeight(.regular)
+    private var now: Date {
+        referenceDate ?? Date()
+    }
+
+    private var todayDigest: TodayDigest {
+        TodayDigest(tasks: viewModel.tasks, now: referenceDate ?? digestDate, calendar: calendar)
+    }
+
+    private func todaySections(from digest: TodayDigest) -> [TodaySection] {
+        let matching = searchText.isEmpty ? digest : TodayDigest(
+            tasks: filteredTasks, now: referenceDate ?? digestDate, calendar: calendar,
+        )
+        return TodaySection.sections(from: matching, filter: filter)
+    }
+
+    private var pinnedSections: [PinnedTaskSection] {
+        PinnedTaskSection.sections(from: filteredTasks, now: now)
+    }
+
+    private var visibleTasks: [VikunjaTask] {
+        if viewModel.pinnedSelection != nil {
+            pinnedSections.flatMap(\.tasks)
+        } else {
+            todaySections(from: todayDigest).flatMap(\.tasks)
         }
-        .vikuSectionHeader()
+    }
+
+    /// `overdueTasks` is non-nil only for an Overdue section, which then
+    /// offers to reschedule those tasks.
+    private func sectionHeader(_ title: String, count: Int, overdueTasks: [VikunjaTask]?) -> some View {
+        HStack(spacing: VikuSpacing.sm) {
+            HStack(spacing: VikuSpacing.xs) {
+                Text(verbatim: title)
+                    .fontWeight(.bold)
+                Text(verbatim: "\(count)")
+                    .fontWeight(.regular)
+            }
+            .vikuSectionHeader()
+            if let overdueTasks, !viewModel.bulkSelection.isSelecting {
+                Spacer(minLength: 0)
+                RescheduleOverdueMenu { shortcut in
+                    Task { await viewModel.rescheduleOverdue(overdueTasks, to: shortcut) }
+                }
+                .disabled(
+                    viewModel.overdueRescheduler.isRescheduling || viewModel.hasPendingCompletionWrites,
+                )
+            }
+        }
         .padding(.horizontal, VikuSpacing.md)
         .padding(.top, VikuSpacing.md + VikuSpacing.xs)
         .padding(.bottom, VikuSpacing.sm)
@@ -266,15 +368,22 @@ struct TodayView: View {
         VikuTaskRow(
             task: task,
             project: project,
+            isSelected: viewModel.bulkSelection.isSelecting
+                ? viewModel.bulkSelection.selectedIDs.contains(task.id) : nil,
             onToggle: { Task { await viewModel.toggleDone(task) } },
             onOpen: {
-                if let project {
+                if viewModel.bulkSelection.isSelecting {
+                    viewModel.bulkSelection.toggle(task.id)
+                } else if let project {
                     router.push(.taskDetail(task, project))
                 }
             },
             contextMenu: { taskContextMenu(task) },
         )
-        .vikuCardRow(index: index, count: count)
+        .vikuCardRow(
+            index: index, count: count,
+            isSelected: viewModel.bulkSelection.selectedIDs.contains(task.id),
+        )
     }
 
     @ViewBuilder
@@ -336,7 +445,7 @@ struct TodayView: View {
 }
 
 /// Status filter for the Today screen's due-date buckets.
-enum TodayFilter: CaseIterable {
+enum TodayFilter: String, CaseIterable {
     case all
     case overdue
     case today
@@ -362,6 +471,7 @@ private struct TodayFilterRow: View {
                     TodayFilterChip(title: option.title, isSelected: selection == option) {
                         selection = option
                     }
+                    .accessibilityIdentifier("home.filter.\(option.rawValue)")
                 }
             }
         }
@@ -399,38 +509,33 @@ private struct TodayFilterChip: View {
 struct TodaySection: Identifiable {
     let title: String
     let tasks: [VikunjaTask]
+    var isOverdue = false
     var id: String {
         title
     }
 
-    static func sections(
-        from tasks: [VikunjaTask],
-        filter: TodayFilter,
-        now: Date = Date(),
-    ) -> [TodaySection] {
-        // Bucketing/sorting lives in `VikunjaCore.TodayDigest` so the Today
-        // widget shares the exact same rule; this just maps the buckets the
-        // current filter keeps onto titled sections.
-        let digest = TodayDigest(tasks: tasks, now: now)
+    /// The tasks a reschedule applies to, or nil for a non-overdue section.
+    var overdueTasks: [VikunjaTask]? {
+        isOverdue ? tasks : nil
+    }
 
+    static func sections(from digest: TodayDigest, filter: TodayFilter) -> [TodaySection] {
         let overdueTitle = String(localized: "Overdue", bundle: .module)
         let todayTitle = String(localized: "Today", bundle: .module)
         let upcomingTitle = String(localized: "Upcoming", bundle: .module)
 
-        let buckets: [(String, [VikunjaTask])] = switch filter {
-        case .all:
-            [(overdueTitle, digest.overdue), (todayTitle, digest.today), (upcomingTitle, digest.upcoming)]
-        case .overdue:
-            [(overdueTitle, digest.overdue)]
-        case .today:
-            [(todayTitle, digest.today)]
-        case .upcoming:
-            [(upcomingTitle, digest.upcoming)]
+        let overdue = TodaySection(title: overdueTitle, tasks: digest.overdue, isOverdue: true)
+        let today = TodaySection(title: todayTitle, tasks: digest.today)
+        let upcoming = TodaySection(title: upcomingTitle, tasks: digest.upcoming)
+
+        let sections = switch filter {
+        case .all: [overdue, today, upcoming]
+        case .overdue: [overdue]
+        case .today: [today]
+        case .upcoming: [upcoming]
         }
 
-        return buckets.compactMap { title, tasks in
-            tasks.isEmpty ? nil : TodaySection(title: title, tasks: tasks)
-        }
+        return sections.filter { !$0.tasks.isEmpty }
     }
 }
 
@@ -444,8 +549,14 @@ struct TodaySection: Identifiable {
 struct PinnedTaskSection: Identifiable {
     let title: String
     let tasks: [VikunjaTask]
+    var isOverdue = false
     var id: String {
         title
+    }
+
+    /// The tasks a reschedule applies to, or nil for a non-overdue section.
+    var overdueTasks: [VikunjaTask]? {
+        isOverdue ? tasks : nil
     }
 
     static func sections(from tasks: [VikunjaTask], now: Date = Date()) -> [PinnedTaskSection] {
@@ -463,12 +574,10 @@ struct PinnedTaskSection: Identifiable {
         let completedTitle = String(localized: "Completed", bundle: .module)
 
         return [
-            (overdueTitle, overdue),
-            (pendingTitle, pending),
-            (completedTitle, completed),
-        ].compactMap { title, bucket in
-            bucket.isEmpty ? nil : PinnedTaskSection(title: title, tasks: TaskSort.default.sorted(bucket))
-        }
+            PinnedTaskSection(title: overdueTitle, tasks: TaskSort.default.sorted(overdue), isOverdue: true),
+            PinnedTaskSection(title: pendingTitle, tasks: TaskSort.default.sorted(pending)),
+            PinnedTaskSection(title: completedTitle, tasks: TaskSort.default.sorted(completed)),
+        ].filter { !$0.tasks.isEmpty }
     }
 }
 
@@ -499,7 +608,6 @@ private extension View {
     /// varied with row content instead of always being exactly that padding.
     /// `listRowSpacing` is iOS-only; this package also builds for macOS to
     /// run its tests.
-    @ViewBuilder
     func todayListStyle() -> some View {
         #if os(iOS)
         listStyle(.plain)

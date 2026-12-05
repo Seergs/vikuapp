@@ -35,6 +35,42 @@ struct DatabaseMigrationsTests {
     }
 
     @Test
+    func `incoming relation index migration preserves existing relations`() throws {
+        let database = try DatabaseQueue()
+        var migrator = DatabaseMigrator()
+        DatabaseMigrations.registerAll(on: &migrator)
+        try migrator.migrate(database, upTo: "createTaskCommentSync")
+        let accountID = UUID()
+        let projectID = UUID()
+        let taskID = UUID()
+        let relation = TaskRelationRecord(
+            localID: UUID(), accountID: accountID, taskLocalID: taskID,
+            kind: .related, otherTaskRemoteID: 6, otherProjectRemoteID: 1, title: "Other", isDone: false,
+        )
+        try database.write { db in
+            try db.execute(sql: """
+            INSERT INTO project (localID, accountID, remoteID, title, isArchived, isFavorite, position, hexColor)
+            VALUES (?, ?, 1, 'Project', 0, 0, 70, '')
+            """, arguments: [projectID, accountID])
+            try TaskRecord(
+                localID: taskID, accountID: accountID, remoteID: 5, title: "Task", description: nil,
+                isDone: false, dueDate: nil, priority: 0, projectLocalID: projectID, serverUpdatedAt: nil,
+            ).insert(db)
+            try relation.insert(db)
+        }
+        try migrator.migrate(database)
+        let project = try #require(database.read { try ProjectRecord.fetchOne($0, key: projectID) })
+        #expect(project.position == 70)
+        #expect(project.pendingOnlineCreationAt == nil)
+        #expect(try database.read { try TaskRelationRecord.fetchOne($0) } == relation)
+        let columns = try database.read { db in
+            try db.indexes(on: "taskRelation")
+                .first { $0.name == "taskRelation_on_accountID_otherTaskRemoteID" }?.columns
+        }
+        #expect(columns == ["accountID", "otherTaskRemoteID"])
+    }
+
+    @Test
     func `migrating twice is a no op`() throws {
         let dbQueue = try migratedDatabase()
         var migrator = DatabaseMigrator()

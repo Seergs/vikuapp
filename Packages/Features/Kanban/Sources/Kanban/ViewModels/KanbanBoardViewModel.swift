@@ -15,31 +15,39 @@ public final class KanbanBoardViewModel {
     public private(set) var supportsTaskCreation = false
     public private(set) var requiresConnection = false
     public private(set) var isRefreshing = false
+    public private(set) var isReordering = false
+    public private(set) var boardCatalog: [KanbanViewSummary]?
+    public private(set) var viewID: Int?
     public var isLoading: Bool {
         loadState == .loading
     }
 
     public private(set) var needsProjectSync = false
 
-    private var viewID: Int?
+    private(set) var preferredViewID: Int?
+    private var selectionVersion = 0
     private let repository: KanbanBoardRepositoryProtocol
+    private let orderingRepository: KanbanTaskOrderingProtocol?
     private let trigger: SyncTriggering
     private let synchronization: LocalScreenSync
     private let toastPresenter: ToastPresenting
     private let hapticPresenter: HapticFeedbackPresenting
+    // Local cache reads must not settle an in-flight download.
+    private var missingSnapshotState: ScreenLoadState<Void>?
     private var loadVersion = 0
-    private var isStarting = false
     private var isObserving = false
     private var pendingActions: Set<EntityID> = []
 
     public init(
         project: Project, repository: KanbanBoardRepositoryProtocol,
+        orderingRepository: KanbanTaskOrderingProtocol? = nil,
         syncTrigger: SyncTriggering, localData: LocalDataObserving,
         toastPresenter: ToastPresenting,
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
     ) {
         self.project = project
         self.repository = repository
+        self.orderingRepository = orderingRepository
         self.trigger = syncTrigger
         self.synchronization = LocalScreenSync(
             trigger: syncTrigger, localData: localData, toastPresenter: toastPresenter,
@@ -48,12 +56,20 @@ public final class KanbanBoardViewModel {
         self.hapticPresenter = hapticPresenter
     }
 
-    public func start() async {
-        guard !isStarting else { return }
-        isStarting = true
-        defer { isStarting = false }
+    public func start(preferredViewID: Int? = nil) async {
+        if self.preferredViewID != preferredViewID {
+            self.preferredViewID = preferredViewID
+            selectionVersion += 1
+            loadVersion += 1
+            isRefreshing = false
+            missingSnapshotState = nil
+            viewID = nil
+            clearSnapshot()
+            loadState = .loading
+        }
+        let selection = selectionVersion
         await load()
-        guard !Task.isCancelled, !needsProjectSync else { return }
+        guard selection == selectionVersion, !Task.isCancelled, !needsProjectSync else { return }
         await refresh()
     }
 
@@ -67,21 +83,29 @@ public final class KanbanBoardViewModel {
     public func load() async {
         loadVersion += 1
         let version = loadVersion
-        if !hasSnapshot, loadState.failureMessage == nil {
+        if !hasSnapshot, missingSnapshotState == nil {
             loadState = .loading
         }
         do {
-            let snapshot = try await repository.fetchBoard(projectID: project.id, viewID: viewID)
+            let catalog = try await repository.fetchBoardCatalog(projectID: project.id)
             guard version == loadVersion, !Task.isCancelled else { return }
+            let requested = if let views = catalog {
+                views.first { $0.id == preferredViewID }?.id ?? views.first?.id
+            } else {
+                preferredViewID ?? viewID
+            }
+            let snapshot = try await repository.fetchBoard(projectID: project.id, viewID: requested)
+            guard version == loadVersion, !Task.isCancelled else { return }
+            boardCatalog = catalog
             switch snapshot {
             case .waitingForProject, .unavailable:
                 needsProjectSync = snapshot == .waitingForProject
-                hasSnapshot = false
-                supportsWrites = false
-                supportsTaskCreation = false
-                buckets = []
-                if loadState.failureMessage == nil {
+                viewID = requested
+                clearSnapshot()
+                if needsProjectSync || catalog?.isEmpty == true {
                     loadState = .loaded
+                } else {
+                    loadState = isRefreshing ? .loading : (missingSnapshotState ?? .loading)
                 }
             case let .available(board):
                 needsProjectSync = false
@@ -98,79 +122,217 @@ public final class KanbanBoardViewModel {
             if hasSnapshot {
                 show(error)
             } else {
-                loadState = .failure(message(error))
+                let failure: ScreenLoadState<Void> = .failure(message(error))
+                missingSnapshotState = failure
+                loadState = failure
             }
         }
     }
 
     public func refresh() async {
         guard !isRefreshing, !needsProjectSync else { return }
+        let selection = selectionVersion
         isRefreshing = true
         if !hasSnapshot {
             loadState = .loading
         }
-        defer { isRefreshing = false }
+        defer { finishRefresh(selection: selection) }
         do {
-            try await trigger.refresh(scope: .kanban(projectID: project.id))
-            guard !Task.isCancelled else { return }
-            // Permit recovery from an initial failure even when the downloaded board is empty.
-            if !hasSnapshot {
-                loadState = .idle
-            }
+            try await trigger.refresh(scope: .kanban(projectID: project.id, viewID: preferredViewID))
+            guard selection == selectionVersion, !Task.isCancelled else { return }
+            // An online response without a board is not an offline-cache miss.
+            missingSnapshotState = .failure(message(VikunjaError.notFound))
             await load()
         } catch is CancellationError {
         } catch {
-            guard !Task.isCancelled else { return }
+            guard selection == selectionVersion, !Task.isCancelled else { return }
             await load()
+            guard selection == selectionVersion, !Task.isCancelled else { return }
             if hasSnapshot {
                 show(error)
-            } else {
-                loadState = .failure(message(error))
+            } else if boardCatalog?.isEmpty != true {
+                missingSnapshotState = (error as? VikunjaError) == .offline
+                    ? .loaded : .failure(message(error))
+                loadState = missingSnapshotState ?? .idle
             }
         }
     }
 
-    public func moveTask(_ task: VikunjaTask, to bucket: KanbanBucket) async {
-        await moveTask(taskID: task.id, to: bucket)
+    private func finishRefresh(selection: Int) {
+        guard selection == selectionVersion else { return }
+        isRefreshing = false
+        if !hasSnapshot, !needsProjectSync, loadState == .loading {
+            let settledState = missingSnapshotState ?? .idle
+            missingSnapshotState = settledState
+            loadState = settledState
+        }
     }
 
-    func moveTask(taskID: EntityID, to bucket: KanbanBucket) async {
-        let source = buckets.first { $0.tasks.contains { $0.id == taskID } }
-        let previousDone = source?.tasks.first { $0.id == taskID }?.isDone
-        guard supportsWrites, let viewID, source?.id != bucket.id,
-              buckets.contains(where: { $0.id == bucket.id }), pendingActions.insert(taskID).inserted else { return }
+    private func clearSnapshot() {
+        hasSnapshot = false
+        supportsWrites = false
+        supportsTaskCreation = false
+        requiresConnection = false
+        buckets = []
+    }
+
+    public func moveTask(_ task: VikunjaTask, to bucket: KanbanBucket) async {
+        _ = await moveTask(taskID: task.id, to: bucket)
+    }
+
+    public func moveOptions(for task: VikunjaTask) -> KanbanTaskMoveOptions? {
+        guard supportsWrites, let viewID, !pendingActions.contains(task.id),
+              let source = buckets.first(where: { $0.tasks.contains { $0.id == task.id } })
+        else { return nil }
+
+        return KanbanTaskMoveOptions(
+            taskID: task.id, viewID: viewID, sourceBucketID: source.id,
+            destinations: buckets.map { bucket in
+                .init(id: bucket.id, title: bucket.title, isFull: bucket.isFull)
+            },
+        )
+    }
+
+    public func moveTask(_ options: KanbanTaskMoveOptions, to bucketID: Int) async {
+        guard options.destinations.contains(where: { $0.id == bucketID && !$0.isFull }) else { return }
+        await moveTask(taskID: options.taskID, toBucketID: bucketID, from: options)
+    }
+
+    /// Returns whether the visible snapshot no longer contains the source card.
+    @discardableResult
+    func moveTask(taskID: EntityID, to bucket: KanbanBucket) async -> Bool {
+        await moveTask(taskID: taskID, toBucketID: bucket.id)
+    }
+
+    @discardableResult
+    private func moveTask(taskID: EntityID, toBucketID: Int, from options: KanbanTaskMoveOptions? = nil) async -> Bool {
+        guard !Task.isCancelled, supportsWrites, let viewID,
+              let source = buckets.first(where: { $0.tasks.contains { $0.id == taskID } }),
+              source.id != toBucketID,
+              let current = buckets.first(where: { $0.id == toBucketID })
+        else { return false }
+        if let options, options.viewID != viewID || options.sourceBucketID != source.id {
+            return false
+        }
+        guard !current.isFull else {
+            show(VikunjaError.bucketCapacity(column: current.title, project: project.title))
+            return false
+        }
+        guard pendingActions.insert(taskID).inserted else { return false }
         defer { pendingActions.remove(taskID) }
+        let previousDone = source.tasks.first { $0.id == taskID }?.isDone
         do {
             let moved = try await repository.moveTask(
                 taskID: taskID,
                 projectID: project.id,
                 viewID: viewID,
-                bucketID: bucket.id,
+                bucketID: toBucketID,
             )
             if previousDone == false, moved.isDone {
                 hapticPresenter.play(.success)
             }
             await load()
-        } catch { show(error) }
+            return buckets.first(where: { $0.id == source.id })?.tasks.contains { $0.id == taskID } != true
+        } catch is CancellationError {
+            return false
+        } catch {
+            show(error)
+            return false
+        }
+    }
+
+    /// Uses the complete bucket, including cards hidden by the board's search.
+    public func orderingOptions(for task: VikunjaTask) -> KanbanTaskOrderingOptions? {
+        guard supportsWrites, orderingRepository != nil, !isReordering, let viewID,
+              !pendingActions.contains(task.id),
+              let bucket = buckets.first(where: { $0.tasks.contains { $0.id == task.id } }) else { return nil }
+        var placements: [KanbanTaskPlacement] = []
+        if bucket.tasks.first?.id != task.id {
+            placements.append(.top)
+        }
+        if bucket.tasks.last?.id != task.id {
+            placements.append(.bottom)
+        }
+        return KanbanTaskOrderingOptions(taskID: task.id, viewID: viewID, bucketID: bucket.id, placements: placements)
+    }
+
+    public func reorderTask(_ options: KanbanTaskOrderingOptions, to placement: KanbanTaskPlacement) async {
+        guard !Task.isCancelled, supportsWrites, !isReordering, let orderingRepository,
+              viewID == options.viewID, options.placements.contains(placement),
+              let bucket = buckets.first(where: { $0.tasks.contains { $0.id == options.taskID } }),
+              bucket.id == options.bucketID, pendingActions.insert(options.taskID).inserted else { return }
+        isReordering = true
+        defer {
+            isReordering = false
+            pendingActions.remove(options.taskID)
+        }
+        do {
+            try await orderingRepository.reorderTask(
+                taskID: options.taskID, projectID: project.id, viewID: options.viewID,
+                bucketID: options.bucketID, placement: placement,
+            )
+            await load()
+        } catch is CancellationError {
+        } catch {
+            show(error)
+        }
     }
 
     public func toggleDone(_ task: VikunjaTask) async {
         guard let current = buckets.flatMap(\.tasks).first(where: { $0.id == task.id }) else { return }
-        let target = current.isDone ? buckets.first { !$0.isDoneBucket } : buckets.first { $0.isDoneBucket }
-        guard let target else { return }
-        await moveTask(current, to: target)
+        await setCompletion(current, isDone: !current.isDone)
     }
 
-    public func createTask(title: String, in bucket: KanbanBucket) async {
+    /// Menus carry an explicit target state. If sync already applied that state
+    /// while the menu was open, its command must not accidentally toggle it back.
+    public func setCompletion(_ task: VikunjaTask, isDone: Bool) async {
+        guard supportsWrites, let viewID, let current = self.task(id: task.id), current.isDone != isDone,
+              pendingActions.insert(task.id).inserted else { return }
+        defer { pendingActions.remove(task.id) }
+        do {
+            let updated = try await repository.setCompletion(
+                taskID: task.id, projectID: project.id, viewID: viewID, isDone: isDone,
+            )
+            if !current.isDone, updated.isDone {
+                hapticPresenter.play(.success)
+            }
+            await load()
+        } catch is CancellationError {
+        } catch {
+            if let error = error as? VikunjaError {
+                toastPresenter.show(error.completionFailureMessage(isDone: isDone), style: .error)
+            } else {
+                show(error)
+            }
+        }
+    }
+
+    /// Resolves live card fields for sheets that remain open during local updates.
+    public func task(id: EntityID) -> VikunjaTask? {
+        buckets.lazy.flatMap(\.tasks).first { $0.id == id }
+    }
+
+    /// Success means the repository accepted the task, including an offline local creation.
+    @discardableResult
+    public func createTask(title: String, in bucket: KanbanBucket) async -> Bool {
         guard supportsWrites, supportsTaskCreation, let viewID,
-              let current = buckets.first(where: { $0.id == bucket.id }) else { return }
-        guard !current.isFull else { show(VikunjaError.bucketFull); return }
+              let current = buckets.first(where: { $0.id == bucket.id }) else { return false }
+        guard !current.isFull else {
+            show(VikunjaError.bucketCapacity(column: current.title, project: project.title))
+            return false
+        }
         do {
             _ = try await repository.createTask(
                 title: title, projectID: project.id, viewID: viewID, bucketID: bucket.id,
             )
             await load()
-        } catch { show(error) }
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            show(error)
+            return false
+        }
     }
 
     private func message(_ error: any Error) -> String {

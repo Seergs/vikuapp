@@ -8,7 +8,8 @@ import VikunjaCore
 /// detection machinery, unlike `OfflineLabelRepository`: Vikunja's task API
 /// exposes `updated`, so `drainTaskUpdate` has a real baseline to compare a
 /// queued edit against.
-public actor OfflineTaskRepository: TaskRepositoryProtocol {
+public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepositoryProtocol,
+    TaskSearchRepositoryProtocol {
     private let localStore: LocalStore
     private let accountID: UUID
     private let syncRequester: SyncRequesting
@@ -61,7 +62,7 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
 
     public func create(_ task: VikunjaTask) async throws -> VikunjaTask {
         let localID = UUID()
-        try await localStore.write { db in
+        let created = try await localStore.write { db in
             let projectRows = try Self.projectRows(self.accountID, db: db)
             guard let projectLocalID = Self.resolveProjectLocalID(matching: task.projectID, in: projectRows) else {
                 throw VikunjaError.notFound
@@ -78,9 +79,8 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
                 projectLocalID: projectLocalID,
                 serverUpdatedAt: nil,
             ).insert(db)
-            if let row = try TaskRecord.fetchOne(db, key: localID) {
-                try KanbanLocalMutations.applyCompletion(row, db: db)
-            }
+            guard let row = try TaskRecord.fetchOne(db, key: localID) else { throw VikunjaError.notFound }
+            try KanbanLocalMutations.applyCompletion(row, db: db)
             try TaskReminderRecord.replace(
                 for: localID, accountID: self.accountID, reminders: task.reminders, db: db,
             )
@@ -101,15 +101,20 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
                 payload: payload,
                 baseUpdatedAt: nil,
             ), db: db)
+            let context = try Self.makeAssemblyContext(accountID: self.accountID, projectRows: projectRows, db: db)
+            return Self.task(from: row, context: context)
         }
         await triggerDrainIfOnline()
-        return try await readTask(id: .local(localID))
+        // Sync may already have assigned a remote ID. A read interrupted after
+        // commit should still report the durable local save to the caller.
+        return await (try? readTask(id: created.id)) ?? created
     }
 
     public func update(_ task: VikunjaTask) async throws -> VikunjaTask {
         try await localStore.write { db in
             let rows = try Self.accountRows(self.accountID, db: db)
             guard var row = Self.findRow(matching: task.id, in: rows) else { throw VikunjaError.notFound }
+            let baseline = try TaskEditBaseline.capture(row, db: db)
             let projectRows = try Self.projectRows(self.accountID, db: db)
             guard let projectLocalID = Self.resolveProjectLocalID(matching: task.projectID, in: projectRows) else {
                 throw VikunjaError.notFound
@@ -117,10 +122,12 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
             let projectChanged = row.projectLocalID != projectLocalID
             if projectChanged {
                 try MutationQueueRecord.filter(Column("targetLocalID") == row.localID)
-                    .filter(Column("operation") == MutationOperation.moveBucket.rawValue)
+                    .filter([MutationOperation.moveBucket.rawValue, MutationOperation.setTaskPosition.rawValue]
+                        .contains(Column("operation")))
                     .filter(Column("status") != MutationStatus.inFlight.rawValue).deleteAll(db)
             }
             let completionChanged = row.isDone != task.isDone
+            try Self.dropSupersededBulkIntents(for: row, editedTo: task, db: db)
             row.title = task.title
             row.description = task.description
             row.isDone = task.isDone
@@ -142,7 +149,8 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
                 dueDate: task.dueDate,
                 priority: task.priority.rawValue,
                 projectLocalID: projectLocalID,
-                baseUpdatedAt: row.serverUpdatedAt,
+                baseUpdatedAt: baseline.updatedAt,
+                baseFields: baseline.fields,
                 reminders: task.reminders,
             )
             // A row that's never synced still has its original `create`
@@ -154,11 +162,101 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
                 targetLocalID: row.localID,
                 accountID: self.accountID,
                 payload: payload,
-                baseUpdatedAt: row.serverUpdatedAt,
+                baseUpdatedAt: baseline.updatedAt,
             ), db: db)
         }
         await triggerDrainIfOnline()
         return try await readTask(id: task.id)
+    }
+
+    /// A full edit carries the newest value of each changed field, so a
+    /// pending bulk intent for that field is obsolete. In-flight intent stays
+    /// until its acknowledgement.
+    private static func dropSupersededBulkIntents(
+        for row: TaskRecord, editedTo task: VikunjaTask, db: Database,
+    ) throws {
+        var superseded: [MutationOperation] = []
+        if row.isDone != task.isDone {
+            superseded.append(.setCompletion)
+        }
+        if row.dueDate != task.dueDate {
+            superseded.append(.setDueDate)
+        }
+        guard !superseded.isEmpty else { return }
+        try MutationQueueRecord.filter(Column("accountID") == row.accountID)
+            .filter(Column("targetLocalID") == row.localID)
+            .filter(superseded.map(\.rawValue).contains(Column("operation")))
+            .filter(Column("status") != MutationStatus.inFlight.rawValue).deleteAll(db)
+    }
+
+    /// Persist the whole selection atomically without waiting for connectivity.
+    /// Separate bulk intents leave pending title/date edits intact.
+    public func apply(_ change: TaskBulkChange, toTaskIDs taskIDs: [EntityID]) async throws -> [VikunjaTask] {
+        guard !taskIDs.isEmpty else { return [] }
+        let batchID = UUID()
+        let operation = MutationOperation(bulkChange: change)
+        let result = try await localStore.write { db in
+            let rows = try Self.accountRows(self.accountID, db: db)
+            let hidden = try Self.pendingDeleteTargetLocalIDs(accountID: self.accountID, db: db)
+            var seen: Set<UUID> = []
+            var selected: [TaskRecord] = []
+            for id in taskIDs {
+                guard let row = Self.findRow(matching: id, in: rows), !hidden.contains(row.localID) else {
+                    throw VikunjaError.notFound
+                }
+                if seen.insert(row.localID).inserted {
+                    selected.append(row)
+                }
+            }
+            let createdAt = Date()
+            for var row in selected {
+                let baseline = try TaskEditBaseline.capture(row, db: db)
+                try Self.applyLocally(change, to: &row, db: db)
+                // A newer intent of the same kind replaces a pending one.
+                try MutationQueueRecord.filter(Column("accountID") == self.accountID)
+                    .filter(Column("targetLocalID") == row.localID)
+                    .filter(Column("operation") == operation.rawValue)
+                    .filter(Column("status") != MutationStatus.inFlight.rawValue).deleteAll(db)
+                let intent = TaskBulkIntent(
+                    batchID: batchID, change: change,
+                    baseUpdatedAt: baseline.updatedAt, baseFields: baseline.fields,
+                )
+                var item = try MutationQueueRecord(
+                    id: nil, accountID: self.accountID, entityType: .task, operation: operation,
+                    targetLocalID: row.localID,
+                    payload: intent.encodedPayload(),
+                    createdAt: createdAt, retryCount: 0, lastError: nil, status: .pending,
+                    needsConflictResolution: false, baseUpdatedAt: baseline.updatedAt,
+                )
+                try item.insert(db)
+            }
+            let context = try Self.makeAssemblyContext(accountID: self.accountID, db: db)
+            return try selected.map { row in
+                let updated = try TaskRecord.fetchOne(db, key: row.localID) ?? row
+                return Self.task(from: updated, context: context)
+            }
+        }
+        await triggerDrainIfOnline()
+        return result
+    }
+
+    /// Changes only the field the bulk change names, plus the cached board
+    /// placement that follows from a completion change.
+    private static func applyLocally(_ change: TaskBulkChange, to row: inout TaskRecord, db: Database) throws {
+        switch change {
+        case let .completion(isDone):
+            let completionChanged = row.isDone != isDone
+            row.isDone = isDone
+            try row.save(db)
+            if completionChanged {
+                try KanbanLocalMutations.applyCompletion(row, db: db)
+            }
+        case let .dueDate(dueDate):
+            // Relative reminders stay as cached until the server's response
+            // replaces them; the server recomputes them from the new date.
+            row.dueDate = dueDate
+            try row.save(db)
+        }
     }
 
     public func delete(id: EntityID) async throws {
@@ -186,6 +284,7 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
 
             guard let remoteID = row.remoteID else {
                 // Never synced - nothing server-side to delete.
+                try TaskRelationDeletion.removeReferences(to: row, db: db)
                 try row.delete(db)
                 return
             }
@@ -219,6 +318,33 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
         }
     }
 
+    public func searchTasks(matching query: TaskSearchQuery) async throws -> [VikunjaTask] {
+        try await localStore.read { db in
+            let rows = try Self.accountRows(self.accountID, db: db)
+            let hiddenTasks = try Self.pendingDeleteTargetLocalIDs(accountID: self.accountID, db: db)
+            let hiddenEntities = try MutationQueueRecord.fetchAll(db).filter {
+                $0.accountID == self.accountID && $0.operation == .delete
+                    && ($0.status == .pending || $0.status == .failed)
+            }
+            let hiddenProjects = Set(hiddenEntities.filter { $0.entityType == .project }.map(\.targetLocalID))
+            let hiddenLabels = Set(hiddenEntities.filter { $0.entityType == .label }.map(\.targetLocalID))
+            let context = try Self.makeAssemblyContext(accountID: self.accountID, db: db)
+            let projects = context.projectsByLocalID.values.filter { !hiddenProjects.contains($0.localID) }.map {
+                Project(id: $0.remoteID.map(EntityID.remote) ?? .local($0.localID), title: $0.title)
+            }
+            let labels = context.labelsByLocalID.values.filter { !hiddenLabels.contains($0.localID) }.map {
+                Label(
+                    id: $0.remoteID.map(EntityID.remote) ?? .local($0.localID), title: $0.title, hexColor: $0.hexColor,
+                )
+            }
+            let tasks = rows.filter {
+                !hiddenTasks.contains($0.localID) && !hiddenProjects.contains($0.projectLocalID)
+                    && (query.text.isEmpty || $0.title.localizedCaseInsensitiveContains(query.text))
+            }.map { Self.task(from: $0, context: context) }
+            return query.filter(tasks: tasks, projects: projects, labels: labels)
+        }
+    }
+
     private func triggerDrainIfOnline() async {
         await syncRequester.requestSync()
     }
@@ -243,6 +369,7 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
         let labelsByRemoteID: [Int: LabelRecord]
         let labelsByLocalID: [UUID: LabelRecord]
         let pendingLabelMutations: [UUID: [(operation: MutationOperation, labelLocalID: UUID)]]
+        let hiddenRelationTaskIDs: Set<EntityID>
         let relationsByTaskLocalID: [UUID: [TaskRelationRecord]]
         let remindersByTaskLocalID: [UUID: [TaskReminder]]
         let pendingRelationMutations: [UUID: [PendingRelationMutation]]
@@ -267,6 +394,10 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
         let relationRows = try TaskRelationRecord.fetchAll(db).filter { $0.accountID == accountID }
         let remindersByTaskLocalID = try TaskReminderRecord.remindersByTaskLocalID(accountID: accountID, db: db)
         let pendingRelationMutations = try Self.pendingRelationMutations(accountID: accountID, db: db)
+        let hiddenLocalIDs = try Self.pendingDeleteTargetLocalIDs(accountID: accountID, db: db)
+        let hiddenRelationTaskIDs = Set(taskRows.filter { hiddenLocalIDs.contains($0.localID) }.flatMap { row in
+            [EntityID.local(row.localID)] + (row.remoteID.map { [EntityID.remote($0)] } ?? [])
+        })
         return try TaskAssemblyContext(
             projectsByLocalID: Self.projectsByLocalID(projectRows),
             labelsByRemoteID: Dictionary(uniqueKeysWithValues: labelRows.compactMap { row in
@@ -274,6 +405,7 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
             }),
             labelsByLocalID: Dictionary(uniqueKeysWithValues: labelRows.map { ($0.localID, $0) }),
             pendingLabelMutations: Self.pendingLabelMutations(accountID: accountID, db: db),
+            hiddenRelationTaskIDs: hiddenRelationTaskIDs,
             relationsByTaskLocalID: Dictionary(grouping: relationRows, by: \.taskLocalID),
             remindersByTaskLocalID: remindersByTaskLocalID,
             pendingRelationMutations: pendingRelationMutations,
@@ -390,12 +522,11 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
     /// Target ids to hide from a read — a delete the user asked for stays
     /// hidden whether it's still pending its first attempt or failed and
     /// waiting to be retried; either way it's not coming back.
-    private static func pendingDeleteTargetLocalIDs(accountID: UUID, db: Database) throws -> Set<UUID> {
+    static func pendingDeleteTargetLocalIDs(accountID: UUID, db: Database) throws -> Set<UUID> {
         try Set(
             MutationQueueRecord.fetchAll(db)
                 .filter {
                     $0.accountID == accountID && $0.entityType == .task && $0.operation == .delete
-                        && ($0.status == .pending || $0.status == .failed)
                 }
                 .map(\.targetLocalID),
         )
@@ -442,7 +573,8 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
                 }
             case .removeLabel:
                 labels.removeAll { $0.id == labelID }
-            case .create, .update, .delete, .addRelation, .removeRelation, .moveBucket:
+            case .create, .update, .delete, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
+                 .setCompletion, .setDueDate:
                 break
             }
         }
@@ -454,6 +586,9 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
             to: &relationsByKind, mutations: context.pendingMirrorRelationMutations[row.localID] ?? [],
             context: context,
         )
+        relationsByKind = relationsByKind.mapValues { relations in
+            relations.filter { !context.hiddenRelationTaskIDs.contains($0.id) }
+        }.filter { !$0.value.isEmpty }
         return VikunjaTask(
             id: row.remoteID.map(EntityID.remote) ?? .local(row.localID),
             title: row.title,
@@ -530,7 +665,8 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol {
                 relationsByKind[mutation.kind] = relations
             case .removeRelation:
                 relationsByKind[mutation.kind]?.removeAll { $0.id == otherID }
-            case .create, .update, .delete, .addLabel, .removeLabel, .moveBucket:
+            case .create, .update, .delete, .addLabel, .removeLabel, .moveBucket, .setTaskPosition,
+                 .setCompletion, .setDueDate:
                 break
             }
         }

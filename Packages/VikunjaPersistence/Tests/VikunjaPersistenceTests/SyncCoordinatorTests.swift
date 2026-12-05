@@ -20,7 +20,37 @@ actor FakeAccountStore: AccountStoreProtocol {
         tokensByAccountID[account.id] = token
     }
 
-    func updateAccount(_ account: InstanceAccount, token: String?) async throws {}
+    func updateAccount(_ account: InstanceAccount, token: String?) async throws {
+        guard let index = accounts.firstIndex(where: { $0.id == account.id }) else { throw VikunjaError.notFound }
+        try accounts[index].validateIdentity(of: account)
+        accounts[index] = account
+        if let token {
+            tokensByAccountID[account.id] = token
+        }
+    }
+
+    func replaceSession(
+        _ account: InstanceAccount, token: String, expected: InstanceAccount, matchingToken: String?,
+    ) async throws {
+        guard try await fetchAccounts().contains(expected),
+              try await self.token(forAccountID: expected.id) == matchingToken else {
+            throw ConnectionIdentityError.sessionChanged
+        }
+        try expected.validateIdentity(of: account)
+        try await updateAccount(account, token: token)
+    }
+
+    func updateSession(
+        for account: InstanceAccount, matchingToken: String, token: String?, needsReauthentication: Bool,
+    ) throws -> Bool {
+        guard let index = accounts.firstIndex(where: { $0 == account }),
+              tokensByAccountID[account.id] == matchingToken else { return false }
+        accounts[index].needsReauthentication = needsReauthentication
+        if let token {
+            tokensByAccountID[account.id] = token
+        }
+        return true
+    }
 
     func removeAccount(id: InstanceAccount.ID) async throws {
         accounts.removeAll { $0.id == id }
@@ -100,6 +130,13 @@ final class FakeInstanceClientFactory: InstanceClientFactoryProtocol, @unchecked
         taskRepository(for: baseURL)
     }
 
+    func makeTaskBulkUpdateRepository(
+        baseURL: URL,
+        tokenProvider: @escaping @Sendable () async throws -> String?,
+    ) -> TaskBulkUpdateRepositoryProtocol {
+        taskRepository(for: baseURL)
+    }
+
     func makeLabelRepository(
         baseURL: URL,
         tokenProvider: @escaping @Sendable () async throws -> String?,
@@ -134,11 +171,22 @@ final class FakeInstanceClientFactory: InstanceClientFactoryProtocol, @unchecked
         fatalError("not used by SyncCoordinatorTests")
     }
 
+    private var usersByBaseURL: [URL: MagicTestUserRepository] = [:]
+
+    func userRepository(for baseURL: URL) -> MagicTestUserRepository {
+        if let existing = usersByBaseURL[baseURL] {
+            return existing
+        }
+        let repository = MagicTestUserRepository()
+        usersByBaseURL[baseURL] = repository
+        return repository
+    }
+
     func makeUserRepository(
         baseURL: URL,
         tokenProvider: @escaping @Sendable () async throws -> String?,
     ) -> UserRepositoryProtocol {
-        fatalError("not used by SyncCoordinatorTests")
+        userRepository(for: baseURL)
     }
 
     func makeBucketRepository(
@@ -174,15 +222,12 @@ final class FakeInstanceClientFactory: InstanceClientFactoryProtocol, @unchecked
 actor CoordinatorReachabilityMonitor: ReachabilityMonitoring {
     private var reachable: Bool
     private var hasInitialReport: Bool
-    private var hasReadStatus = false
-    private var hasStatusSubscriber = false
+    private var onNextReachabilityCheck: (@Sendable () -> Void)?
     var isReachable: Bool {
-        hasReadStatus = true
+        let onCheck = onNextReachabilityCheck
+        onNextReachabilityCheck = nil
+        onCheck?()
         return reachable
-    }
-
-    var readyForFirstReport: Bool {
-        hasReadStatus || hasStatusSubscriber
     }
 
     init(isReachable: Bool = true, hasInitialReport: Bool = true) {
@@ -190,10 +235,15 @@ actor CoordinatorReachabilityMonitor: ReachabilityMonitoring {
         self.hasInitialReport = hasInitialReport
     }
 
+    func onNextCheck(_ action: @escaping @Sendable () -> Void) {
+        onNextReachabilityCheck = action
+    }
+
     /// Set once `SyncCoordinator`'s observation loop has actually
     /// subscribed, so a test can wait for that instead of racing a signal
     /// against a background task that hasn't started yet.
     private(set) var hasSubscriber = false
+    private let subscriptionReady = AsyncStream<Void>.makeStream()
     private var continuation: AsyncStream<Void>.Continuation?
     private var statusContinuation: AsyncStream<Bool>.Continuation?
 
@@ -201,6 +251,7 @@ actor CoordinatorReachabilityMonitor: ReachabilityMonitoring {
         AsyncStream { continuation in
             self.continuation = continuation
             self.hasSubscriber = true
+            self.subscriptionReady.continuation.finish()
         }
     }
 
@@ -208,11 +259,15 @@ actor CoordinatorReachabilityMonitor: ReachabilityMonitoring {
         AsyncStream { continuation in
             statusContinuation = continuation
             hasSubscriber = true
-            hasStatusSubscriber = true
+            subscriptionReady.continuation.finish()
             if hasInitialReport {
                 continuation.yield(reachable)
             }
         }
+    }
+
+    func waitForSubscription() async {
+        for await _ in subscriptionReady.stream {}
     }
 
     func setReachable(_ value: Bool) {
@@ -266,6 +321,135 @@ struct SyncCoordinatorTests {
         await waitUntil { await reachability.hasSubscriber }
         await reachability.finish()
         await coordinator.stop()
+    }
+
+    @Test func `connectivity restoration uploads the durable account Magic choice automatically`() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try LocalStore(directory: directory)
+        let accounts = FakeAccountStore()
+        let factory = FakeInstanceClientFactory()
+        let reachability = CoordinatorReachabilityMonitor(isReachable: false)
+        let account = try makeAccount(host: "magic.example.com")
+        try await accounts.addAccount(account, token: "token")
+        let remote = factory.userRepository(for: account.baseURL)
+        let coordinator = SyncCoordinator(
+            localStore: store, accountStore: accounts, clientFactory: factory,
+            reachability: reachability, tokenProvider: { _ in { "token" } },
+        )
+        let local = OfflineQuickAddSettingsRepository(
+            localStore: store, accountID: account.id,
+            syncRequester: AccountSync(accountID: account.id, coordinator: coordinator, localStore: store),
+        )
+        await coordinator.start()
+        await reachability.waitForSubscription()
+        try await local.setMode(.todoist)
+        #expect(await remote.updates.isEmpty)
+        #expect(try await local.settings().syncStatus == .pending)
+        await reachability.setReachable(true)
+        await waitUntil { await remote.updates == [.todoist] }
+        await coordinator.waitForCurrentWork()
+        #expect(await remote.updates == [.todoist])
+        #expect(try await local.settings() == QuickAddMagicSettings(mode: .todoist))
+        await stopObserving(coordinator, reachability)
+    }
+
+    @Test func `reconnection uploads bulk completion through the account transport factory`() async throws {
+        let store = try LocalStore(directory: temporaryDirectory())
+        let accountStore = FakeAccountStore()
+        let factory = FakeInstanceClientFactory()
+        let reachability = CoordinatorReachabilityMonitor()
+        let account = try makeAccount(host: "bulk.example.com")
+        try await accountStore.addAccount(account, token: "token")
+        factory.projectRepository(for: account.baseURL).projects = [Project(id: 1, title: "Work")]
+        let remote = factory.taskRepository(for: account.baseURL)
+        remote.tasks = [VikunjaTask(id: 100, title: "Task", projectID: 1, updated: Date())]
+        let coordinator = SyncCoordinator(
+            localStore: store, accountStore: accountStore, clientFactory: factory,
+            reachability: reachability, tokenProvider: { _ in { "token" } },
+        )
+        try await coordinator.refresh(accountID: account.id, scope: .account)
+        await reachability.setReachable(false)
+        let local = OfflineTaskRepository(
+            localStore: store, accountID: account.id, syncRequester: NoopKanbanSyncRequester(),
+        )
+        _ = try await local.setCompletion(taskIDs: [100], isDone: true)
+        #expect(remote.completionCalls.isEmpty)
+        await reachability.setReachable(true)
+        try await coordinator.refresh(accountID: account.id, scope: .account)
+        #expect(remote.completionCalls.count == 1)
+        #expect(remote.tasks.first?.isDone == true)
+        #expect(try await store.pendingSyncOperations(accountID: account.id).isEmpty)
+    }
+
+    @Test func `reconnection confirms completion and retries a failed automatic membership refresh`() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try LocalStore(directory: directory)
+        let accountStore = FakeAccountStore()
+        let factory = FakeInstanceClientFactory()
+        let reachability = CoordinatorReachabilityMonitor()
+        let account = try makeAccount(host: "automatic-board.example.com")
+        try await accountStore.addAccount(account, token: "token")
+        factory.projectRepository(for: account.baseURL).projects = [Project(id: 1, title: "Work")]
+        let task = VikunjaTask(id: 100, title: "High priority", projectID: 1, updated: Date())
+        let remoteTasks = factory.taskRepository(for: account.baseURL)
+        remoteTasks.tasks = [task]
+        let remoteBoard = factory.boardRepository
+        await remoteBoard.set(automaticCompletionBoard(task))
+        let coordinator = SyncCoordinator(
+            localStore: store, accountStore: accountStore, clientFactory: factory,
+            reachability: reachability, tokenProvider: { _ in { "token" } },
+        )
+        let board = OfflineKanbanBoardRepository(
+            localStore: store, accountID: account.id, syncRequester: NoopKanbanSyncRequester(),
+        )
+        try await coordinator.refresh(accountID: account.id, scope: .account)
+        try await coordinator.refresh(accountID: account.id, scope: .kanban(projectID: 1, viewID: 10))
+        await reachability.setReachable(false)
+        let local = OfflineTaskRepository(
+            localStore: store, accountID: account.id, syncRequester: NoopKanbanSyncRequester(),
+        )
+        _ = try await local.setCompletion(taskIDs: [100], isDone: true)
+        #expect(remoteTasks.completionCalls.isEmpty)
+        await remoteBoard.fail()
+        await coordinator.start()
+        await reachability.waitForSubscription()
+        await reachability.setReachable(true)
+        await waitUntil { await remoteBoard.calls == 2 }
+        await coordinator.waitForCurrentWork()
+        await stopObserving(coordinator, reachability)
+
+        #expect(await remoteBoard.calls == 2)
+        #expect(remoteTasks.completionCalls.count == 1)
+        #expect(try await store.pendingSyncOperations(accountID: account.id).isEmpty)
+        guard case let .available(cached) = try await board.fetchBoard(projectID: 1, viewID: 10) else {
+            Issue.record("Expected the last complete board after the failed pull"); return
+        }
+        #expect(cached.buckets.map { $0.tasks.map(\.id) } == [[100], [100], []])
+        #expect(cached.buckets[0].tasks.first?.isDone == true)
+
+        let confirmed = try #require(remoteTasks.tasks.first)
+        await remoteBoard.set(automaticCompletionBoard(confirmed))
+        try await coordinator.refresh(accountID: account.id, scope: .account)
+        guard case let .available(refreshed) = try await board.fetchBoard(projectID: 1, viewID: 10) else {
+            Issue.record("Expected reconciled membership"); return
+        }
+        #expect(refreshed.buckets.map { $0.tasks.map(\.id) } == [[], [100], [100]])
+        try await coordinator.refresh(accountID: account.id, scope: .account)
+        #expect(await remoteBoard.calls == 3)
+        #expect(remoteTasks.completionCalls.count == 1)
+    }
+
+    private func automaticCompletionBoard(_ task: VikunjaTask) -> KanbanDownload {
+        KanbanDownload(
+            viewID: 10, mode: "filter", filterQuery: "", defaultBucketID: nil, doneBucketID: nil,
+            buckets: [
+                KanbanBucket(id: 0, title: "Open", tasks: task.isDone ? [] : [task]),
+                KanbanBucket(id: 1, title: "High Priority", tasks: [task]),
+                KanbanBucket(id: 2, title: "Done", tasks: task.isDone ? [task] : []),
+            ],
+        )
     }
 
     @Test(arguments: [SyncScope.account, .task(.remote(5)), .comments(.remote(5))])
@@ -344,6 +528,47 @@ struct SyncCoordinatorTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func `overlapping refreshes for two boards keep their results separate`() async throws {
+        let store = try LocalStore(directory: temporaryDirectory())
+        let accountStore = FakeAccountStore()
+        let factory = FakeInstanceClientFactory()
+        let account = try makeAccount(host: "multiboard.example.com")
+        try await accountStore.addAccount(account, token: "test")
+        factory.projectRepository(for: account.baseURL).projects = [Project(id: 1, title: "Work")]
+        await factory.boardRepository.setCatalog([
+            KanbanViewSummary(id: 10, title: "Sprint"), KanbanViewSummary(id: 11, title: "Support"),
+        ])
+        await factory.boardRepository.failBoard(11, error: .unauthorized)
+        let downloadStarted = AsyncStream<Void>.makeStream()
+        let releaseDownload = AsyncStream<Void>.makeStream()
+        defer { releaseDownload.continuation.finish() }
+        await factory.boardRepository.beforeRespondingToDownload { viewID in
+            guard viewID == 10 else { return }
+            downloadStarted.continuation.yield()
+            for await _ in releaseDownload.stream {}
+        }
+        let reachability = CoordinatorReachabilityMonitor()
+        let coordinator = SyncCoordinator(
+            localStore: store, accountStore: accountStore, clientFactory: factory,
+            reachability: reachability, tokenProvider: { _ in { nil } },
+        )
+        let first = Task {
+            defer { downloadStarted.continuation.finish() }
+            try await coordinator.refresh(accountID: account.id, scope: .kanban(projectID: 1, viewID: 10))
+        }
+        var downloads = downloadStarted.stream.makeAsyncIterator()
+        try #require(await downloads.next() != nil)
+        // Keep the first response pending until the second caller starts its refresh.
+        await reachability.onNextCheck { releaseDownload.continuation.finish() }
+        await #expect(throws: VikunjaError.unauthorized) {
+            try await coordinator.refresh(accountID: account.id, scope: .kanban(projectID: 1, viewID: 11))
+        }
+        try await first.value
+        let requests = await factory.boardRepository.requestedViews
+        #expect(requests == [10, 11])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func `start syncs every saved account once reachability is already up`() async throws {
         let store = try LocalStore(directory: temporaryDirectory())
         let accountStore = FakeAccountStore()
@@ -378,7 +603,7 @@ struct SyncCoordinatorTests {
         await stopObserving(coordinator, reachability)
     }
 
-    @Test
+    @Test(.timeLimit(.minutes(1)))
     func `start syncs again every time reachability is regained`() async throws {
         let store = try LocalStore(directory: temporaryDirectory())
         let accountStore = FakeAccountStore()
@@ -387,20 +612,24 @@ struct SyncCoordinatorTests {
         let account = try makeAccount(host: "a.example.com")
         try await accountStore.addAccount(account, token: "token-a")
         let repository = factory.projectRepository(for: account.baseURL)
+        let fetchStarted = AsyncStream<Void>.makeStream()
+        defer { fetchStarted.continuation.finish() }
+        repository.onFetchProjects = { fetchStarted.continuation.yield() }
+        var fetches = fetchStarted.stream.makeAsyncIterator()
         let coordinator = SyncCoordinator(
             localStore: store, accountStore: accountStore, clientFactory: factory, reachability: reachability,
             tokenProvider: { account in { try await accountStore.token(forAccountID: account.id) } },
         )
 
         await coordinator.start()
-        await waitUntil { await reachability.hasSubscriber }
+        await reachability.waitForSubscription()
         await reachability.signalRegained()
 
-        await waitUntil { repository.fetchProjectsCallCount > 0 }
+        #expect(await fetches.next() != nil)
         #expect(repository.fetchProjectsCallCount == 1)
 
         await reachability.signalRegained()
-        await waitUntil { repository.fetchProjectsCallCount > 1 }
+        #expect(await fetches.next() != nil)
         #expect(repository.fetchProjectsCallCount == 2)
         await stopObserving(coordinator, reachability)
     }
@@ -635,7 +864,13 @@ struct SyncCoordinatorTests {
         try await accounts.addAccount(account, token: "token")
         let factory = FakeInstanceClientFactory()
         let remote = factory.projectRepository(for: account.baseURL)
-        remote.fetchDelay = .milliseconds(150)
+        let fetchStarted = AsyncStream<Void>.makeStream()
+        let releaseFetch = AsyncStream<Void>.makeStream()
+        remote.beforeFetchResponse = {
+            fetchStarted.continuation.yield()
+            for await _ in releaseFetch.stream {}
+        }
+        defer { fetchStarted.continuation.finish() }
         let reachability = CoordinatorReachabilityMonitor()
         await reachability.setReachable(true)
         let coordinator = SyncCoordinator(
@@ -645,10 +880,18 @@ struct SyncCoordinatorTests {
         let sync = AccountSync(accountID: account.id, coordinator: coordinator, localStore: store)
         let repository = OfflineProjectRepository(localStore: store, accountID: account.id, syncRequester: sync)
         async let automatic: Void = coordinator.syncAllAccounts()
-        await waitUntil { remote.fetchProjectsCallCount == 1 }
-        let created = try await repository.create(Project(id: .local(UUID()), title: "Saved immediately"))
+        var fetchEvents = fetchStarted.stream.makeAsyncIterator()
+        _ = await fetchEvents.next()
+        let created: Project
+        do {
+            created = try await repository.create(Project(id: .local(UUID()), title: "Saved immediately"))
+        } catch {
+            releaseFetch.continuation.finish()
+            throw error
+        }
         #expect(created.id.remoteValue == nil)
         #expect(remote.createdProjects.isEmpty)
+        releaseFetch.continuation.finish()
         await automatic
         #expect(remote.fetchProjectsCallCount == 2)
         #expect(remote.createdProjects.count == 1)
@@ -761,7 +1004,8 @@ struct SyncCoordinatorTests {
         }
     }
 
-    @Test func `a stalled account cannot prevent another account from synchronizing`() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func `a stalled account cannot prevent another account from synchronizing`() async throws {
         let store = try LocalStore(directory: temporaryDirectory())
         let accountStore = FakeAccountStore()
         let factory = FakeInstanceClientFactory()
@@ -773,18 +1017,25 @@ struct SyncCoordinatorTests {
         defer { continuation.finish() }
         factory.projectRepository(for: first.baseURL).beforeFetchResponse = { for await _ in release {} }
         let healthy = factory.projectRepository(for: second.baseURL)
+        let fetchStarted = AsyncStream<Void>.makeStream()
+        defer { fetchStarted.continuation.finish() }
+        healthy.beforeFetchResponse = { fetchStarted.continuation.yield() }
         let coordinator = SyncCoordinator(
             localStore: store, accountStore: accountStore, clientFactory: factory,
             reachability: CoordinatorReachabilityMonitor(), tokenProvider: { _ in { "token" } },
         )
         let pass = Task { await coordinator.syncAllAccounts() }
-        await waitUntil { healthy.fetchProjectsCallCount == 1 }
+        // Observe the healthy request while the first account is still blocked.
+        // A busy runner must not turn scheduling latency into a test failure.
+        var fetchEvents = fetchStarted.stream.makeAsyncIterator()
+        #expect(await fetchEvents.next() != nil)
         #expect(healthy.fetchProjectsCallCount == 1)
         continuation.finish()
         await pass.value
     }
 
-    @Test func `reconnection is processed while another account still has an unfinished request`() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func `reconnection is processed while another account still has an unfinished request`() async throws {
         let store = try LocalStore(directory: temporaryDirectory())
         let accountStore = FakeAccountStore()
         let factory = FakeInstanceClientFactory()
@@ -797,28 +1048,41 @@ struct SyncCoordinatorTests {
         defer { continuation.finish() }
         factory.projectRepository(for: first.baseURL).beforeFetchResponse = { for await _ in release {} }
         let healthy = factory.projectRepository(for: second.baseURL)
+        let fetchStarted = AsyncStream<Void>.makeStream()
+        let projectCreated = AsyncStream<Void>.makeStream()
+        defer {
+            fetchStarted.continuation.finish()
+            projectCreated.continuation.finish()
+        }
+        healthy.onFetchProjects = { fetchStarted.continuation.yield() }
+        healthy.beforeCreateResponse = { projectCreated.continuation.yield() }
         let coordinator = SyncCoordinator(
             localStore: store, accountStore: accountStore, clientFactory: factory,
             reachability: reachability, tokenProvider: { _ in { "token" } },
         )
         await coordinator.start()
-        await waitUntil { await reachability.hasSubscriber }
+        await reachability.waitForSubscription()
         await reachability.signalRegained()
-        await waitUntil { healthy.fetchProjectsCallCount == 1 }
+        var fetchEvents = fetchStarted.stream.makeAsyncIterator()
+        try #require(await fetchEvents.next() != nil)
         await reachability.setReachable(false)
         let projects = OfflineProjectRepository(
             localStore: store, accountID: second.id, syncRequester: NoopKanbanSyncRequester(),
         )
         _ = try await projects.create(Project(id: .local(UUID()), title: "Offline"))
         await reachability.signalRegained()
-        await waitUntil { healthy.createdProjects.count == 1 }
+        // Observe the upload before releasing the stalled account. Scheduler
+        // latency under parallel CI load must not masquerade as blocked sync.
+        var creationEvents = projectCreated.stream.makeAsyncIterator()
+        try #require(await creationEvents.next() != nil)
         #expect(healthy.createdProjects.count == 1)
         continuation.finish()
         await coordinator.syncAllAccounts()
         await stopObserving(coordinator, reachability)
     }
 
-    @Test func `the initial online report starts synchronization even when startup had no path yet`() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func `the initial online report starts synchronization even when startup had no path yet`() async throws {
         let store = try LocalStore(directory: temporaryDirectory())
         let accountStore = FakeAccountStore()
         let factory = FakeInstanceClientFactory()
@@ -826,16 +1090,116 @@ struct SyncCoordinatorTests {
         let account = try makeAccount(host: "first-path.example.com")
         try await accountStore.addAccount(account, token: "token")
         let remote = factory.projectRepository(for: account.baseURL)
+        let fetchStarted = AsyncStream<Void>.makeStream()
+        defer { fetchStarted.continuation.finish() }
+        remote.onFetchProjects = { fetchStarted.continuation.yield() }
         let coordinator = SyncCoordinator(
             localStore: store, accountStore: accountStore, clientFactory: factory,
             reachability: reachability, tokenProvider: { _ in { "token" } },
         )
         await coordinator.start()
-        await waitUntil { await reachability.readyForFirstReport }
+        await reachability.waitForSubscription()
+        #expect(remote.fetchProjectsCallCount == 0)
         // This is an initial status, not a transition from a previously known offline path.
         await reachability.setReachable(true)
-        await waitUntil { remote.fetchProjectsCallCount == 1 }
+        var fetchEvents = fetchStarted.stream.makeAsyncIterator()
+        #expect(await fetchEvents.next() != nil)
         #expect(remote.fetchProjectsCallCount == 1)
         await stopObserving(coordinator, reachability)
+    }
+}
+
+extension SyncCoordinatorTests {
+    @Test(.timeLimit(.minutes(1)))
+    func `extension cancellation stops the owner before another coordinator sends requests`() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let appStore = try LocalStore(directory: directory)
+        let widgetStore = try LocalStore(directory: directory)
+        let accounts = FakeAccountStore()
+        let account = try makeAccount(host: "shared.example.com")
+        try await accounts.addAccount(account, token: "token")
+        let factory = FakeInstanceClientFactory()
+        let remote = factory.projectRepository(for: account.baseURL)
+        let started = AsyncStream<Void>.makeStream()
+        let blocked = AsyncStream<Void>.makeStream()
+        defer { started.continuation.finish(); blocked.continuation.finish() }
+        remote.beforeFetchResponse = {
+            started.continuation.yield()
+            for await _ in blocked.stream {}
+        }
+        let app = SyncCoordinator(
+            localStore: appStore,
+            accountStore: accounts,
+            clientFactory: factory,
+            reachability: CoordinatorReachabilityMonitor(),
+            tokenProvider: { _ in { "token" } },
+        )
+        let widget = SyncCoordinator(
+            localStore: widgetStore,
+            accountStore: accounts,
+            clientFactory: factory,
+            reachability: CoordinatorReachabilityMonitor(),
+            tokenProvider: { _ in { "token" } },
+        )
+        let request = Task {
+            try await app.refresh(accountID: account.id, scope: .account, cancelWorkerOnCancellation: true)
+        }
+        var signals = started.stream.makeAsyncIterator()
+        _ = await signals.next()
+        await #expect(throws: SyncOwnershipError.self) {
+            try await widget.refresh(accountID: account.id, scope: .account)
+        }
+        #expect(remote.fetchProjectsCallCount == 1)
+        request.cancel()
+        await #expect(throws: CancellationError.self) { try await request.value }
+        remote.beforeFetchResponse = nil
+        try await widget.refresh(accountID: account.id, scope: .account)
+        #expect(remote.fetchProjectsCallCount == 2)
+    }
+
+    @Test func `widget completion uploads without waiting for unrelated account downloads`() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try LocalStore(directory: directory)
+        let accounts = FakeAccountStore()
+        let account = try makeAccount(host: "priority.example.com")
+        try await accounts.addAccount(account, token: "token")
+        let factory = FakeInstanceClientFactory()
+        let projects = factory.projectRepository(for: account.baseURL)
+        let tasks = factory.taskRepository(for: account.baseURL)
+        projects.projects = [Project(id: 1, title: "Work")]
+        let now = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
+        tasks.tasks = [VikunjaTask(id: 10, title: "Task", dueDate: now, projectID: 1)]
+        let coordinator = SyncCoordinator(
+            localStore: store,
+            accountStore: accounts,
+            clientFactory: factory,
+            reachability: CoordinatorReachabilityMonitor(),
+            tokenProvider: { _ in { "token" } },
+        )
+        try await coordinator.refresh(accountID: account.id, scope: .account)
+        let repository = OfflineTaskRepository(
+            localStore: store, accountID: account.id,
+            syncRequester: NoopKanbanSyncRequester(),
+        )
+        projects.fetchError = VikunjaError.network("Project download unavailable")
+        let downloadsBeforeUpload = projects.fetchProjectsCallCount
+        let widgetConnection = try LocalStore(directory: directory)
+        let snapshotReader = LocalTaskSnapshotReader(localStore: widgetConnection)
+        for isDone in [true, false, true, false] {
+            _ = try await repository.setCompletion(taskIDs: [.remote(10)], isDone: isDone)
+            try await coordinator.refresh(accountID: account.id, scope: .taskUpload(.remote(10)))
+            #expect(projects.fetchProjectsCallCount == downloadsBeforeUpload)
+            #expect(tasks.tasks.first?.isDone == isDone)
+            let snapshot = try #require(try await snapshotReader.loadSnapshot(accountID: account.id))
+            #expect(snapshot.tasks.first?.isDone == isDone)
+            let digest = TodayDigest(tasks: snapshot.tasks, now: now)
+            let pendingToday = digest.today.filter { !$0.isDone }.count
+            #expect(pendingToday == (isDone ? 0 : 1))
+            #expect(!snapshot.hasPendingChanges)
+        }
+        #expect(tasks.completionCalls.count == 4)
+        #expect(try await store.pendingSyncOperations(accountID: account.id).isEmpty)
     }
 }

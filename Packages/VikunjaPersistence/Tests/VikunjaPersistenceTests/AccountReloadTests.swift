@@ -57,6 +57,21 @@ struct AccountReloadTests {
         }
     }
 
+    @Test func `reload downloads and preserves coverage of previously empty conversations`() async throws {
+        let fixture = try await Fixture()
+        try await fixture.coordinator.refresh(accountID: fixture.account.id, scope: .comments(.remote(1)))
+        let before = try await fixture.snapshot()
+        #expect(before.comments.isEmpty)
+        #expect(before.commentSyncStates.count == 1)
+        try await fixture.coordinator.reloadFromServer(accountID: fixture.account.id)
+        let after = try await fixture.snapshot()
+        #expect(after.comments.isEmpty)
+        #expect(after.commentSyncStates.count == 1)
+        #expect(after.commentSyncStates.first?.taskLocalID == before.commentSyncStates.first?.taskLocalID)
+        let fetchedIDs = fixture.factory.commentRepository(for: fixture.account.baseURL).fetchedTaskIDs
+        #expect(fetchedIDs == [.remote(1), .remote(1)])
+    }
+
     @Test func `successful reload restores server truth without uploading pending changes`() async throws {
         let fixture = try await Fixture()
         let projects = OfflineProjectRepository(
@@ -187,10 +202,18 @@ struct AccountReloadTests {
             relationRepository: FakeTaskRelationRepository(), accountID: fixture.account.id,
             bucketRepository: fixture.factory.boardRepository, capabilityProvider: KanbanCapabilities(),
         )
-        try await engine.pullKanban(projectID: .remote(1))
+        let first = KanbanViewSummary(id: 10, title: "Sprint")
+        let second = KanbanViewSummary(id: 11, title: "Support")
+        let undisplayed = KanbanViewSummary(id: 12, title: "Backlog")
+        let secondBoard = KanbanDownload(
+            viewID: 11, mode: "manual", filterQuery: "", defaultBucketID: nil, doneBucketID: nil, buckets: [],
+        )
+        await fixture.factory.boardRepository.setCatalog([second, first, undisplayed], extraBoards: [secondBoard])
+        try await engine.refreshKanban(projectID: 1, viewID: first.id)
+        try await engine.refreshKanban(projectID: 1, viewID: second.id)
         let before = try await fixture.snapshot()
         #expect(before.comments.isEmpty)
-        #expect(before.kanbanViews.count == 1)
+        #expect(Set(before.kanbanViews.map(\.remoteID)) == [10, 11])
         await fixture.factory.boardRepository.fail()
         await #expect(throws: VikunjaError.offline) {
             try await fixture.coordinator.reloadFromServer(accountID: fixture.account.id)
@@ -202,9 +225,16 @@ struct AccountReloadTests {
         try await fixture.coordinator.reloadFromServer(accountID: fixture.account.id)
         let after = try await fixture.snapshot()
         #expect(after.comments.map(\.comment) == ["Server comment"])
-        #expect(after.kanbanViews.count == 1)
-        #expect(after.kanbanViews.first?.lastCompletePullAt != nil)
+        #expect(Set(after.kanbanViews.map(\.remoteID)) == [10, 11])
+        #expect(after.kanbanViews.allSatisfy { $0.lastCompletePullAt != nil })
+        #expect(after.kanbanCatalogs.first?.views == [second, first, undisplayed])
         #expect(after.mutations.isEmpty)
+
+        await fixture.factory.boardRepository.setCatalog([first, undisplayed])
+        try await fixture.coordinator.reloadFromServer(accountID: fixture.account.id)
+        let afterDeletion = try await fixture.snapshot()
+        #expect(afterDeletion.kanbanViews.map(\.remoteID) == [10])
+        #expect(afterDeletion.kanbanCatalogs.first?.views == [first, undisplayed])
     }
 
     @Test func `reload cancels an existing sync before it can upload the queue`() async throws {

@@ -5,6 +5,46 @@ import VikunjaCore
 
 @MainActor
 struct TodayViewModelTests {
+    @Test func `bulk deletion removes accepted tasks retains failures and preserves hidden tasks`() async {
+        let repository = FakeTaskRepository()
+        repository.tasks = [
+            VikunjaTask(id: 1, title: "First", projectID: 1),
+            VikunjaTask(id: 2, title: "Rejected", projectID: 1),
+            VikunjaTask(id: 3, title: "Hidden", projectID: 1),
+        ]
+        repository.failingDeleteIDs = [2]
+        let projects = FakeProjectRepository()
+        projects.projects = [Project(id: 1, title: "Work")]
+        let toast = FakeToastPresenter()
+        let viewModel = TodayViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            taskRepository: repository, bulkUpdateRepository: repository,
+            projectRepository: projects,
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            toastPresenter: toast,
+        )
+        await viewModel.load()
+        viewModel.bulkSelection.begin()
+        viewModel.bulkSelection.selectAll(viewModel.tasks)
+        let visible = Array(viewModel.tasks.prefix(2))
+
+        await viewModel.deleteSelectedTasks(visibleTasks: visible)
+
+        #expect(viewModel.tasks.map(\.id) == [2, 3])
+        #expect(viewModel.bulkSelection.selectedIDs == [2])
+        #expect(toast.shownMessages.count == 1)
+        #expect(toast.shownMessages.last?.style == .error)
+
+        repository.failingDeleteIDs = []
+        await viewModel.deleteSelectedTasks(visibleTasks: viewModel.tasks)
+
+        #expect(viewModel.tasks.map(\.id) == [3])
+        #expect(repository.deletedTaskIDs == [1, 2])
+        #expect(!viewModel.bulkSelection.isSelecting)
+        #expect(toast.shownMessages.count == 2)
+    }
+
     @Test
     func `load merges tasks across every project`() async {
         let projectRepository = FakeProjectRepository()
@@ -19,7 +59,7 @@ struct TodayViewModelTests {
         ]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -44,7 +84,7 @@ struct TodayViewModelTests {
         taskRepository.tasks = [task]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -72,7 +112,7 @@ struct TodayViewModelTests {
         taskRepository.failingProjectIDs = [2]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -91,7 +131,7 @@ struct TodayViewModelTests {
         projectRepository.fetchError = .network("offline")
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: FakeTaskRepository(),
+            taskRepository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -112,7 +152,7 @@ struct TodayViewModelTests {
         taskRepository.tasks = [VikunjaTask(id: 1, title: "Write report", isDone: false, projectID: 1)]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -133,7 +173,7 @@ struct TodayViewModelTests {
         taskRepository.tasks = [VikunjaTask(id: 1, title: "Write report", isDone: false, projectID: 1)]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -155,7 +195,7 @@ struct TodayViewModelTests {
         taskRepository.tasks = [VikunjaTask(id: 1, title: "Write report", priority: .low, projectID: 1)]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -176,7 +216,7 @@ struct TodayViewModelTests {
         taskRepository.tasks = [VikunjaTask(id: 1, title: "Write report", priority: .low, projectID: 1)]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -198,7 +238,7 @@ struct TodayViewModelTests {
         taskRepository.tasks = [VikunjaTask(id: 1, title: "Write report", projectID: 1)]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -221,7 +261,7 @@ struct TodayViewModelTests {
         taskRepository.tasks = [original]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -244,7 +284,7 @@ struct TodayViewModelTests {
         let labelRepository = FakeLabelRepository()
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: labelRepository,
             relationRepository: FakeTaskRelationRepository(),
@@ -269,7 +309,7 @@ struct TodayViewModelTests {
         let labelRepository = FakeLabelRepository()
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: labelRepository,
             relationRepository: FakeTaskRelationRepository(),
@@ -293,7 +333,7 @@ struct TodayViewModelTests {
         labelRepository.addError = .network("offline")
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: labelRepository,
             relationRepository: FakeTaskRelationRepository(),
@@ -316,7 +356,7 @@ struct TodayViewModelTests {
         let labelRepository = FakeLabelRepository()
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: labelRepository,
             relationRepository: FakeTaskRelationRepository(),
@@ -324,7 +364,9 @@ struct TodayViewModelTests {
         )
         await viewModel.load()
 
-        await viewModel.createAndAddLabel(viewModel.tasks[0], title: "Urgent", hexColor: "ff0000")
+        let created = await viewModel.createAndAddLabel(viewModel.tasks[0], title: "Urgent", hexColor: "ff0000")
+        #expect(created == viewModel.allLabels.last)
+        #expect(created != nil)
 
         #expect(viewModel.allLabels.map(\.title) == ["Urgent"])
         #expect(viewModel.tasks[0].labels.map(\.title) == ["Urgent"])
@@ -341,7 +383,7 @@ struct TodayViewModelTests {
         let toastPresenter = FakeToastPresenter()
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: relationRepository,
@@ -371,7 +413,7 @@ struct TodayViewModelTests {
         let toastPresenter = FakeToastPresenter()
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: relationRepository,
@@ -402,7 +444,7 @@ struct TodayViewModelTests {
         ]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -428,7 +470,7 @@ struct TodayViewModelTests {
         ]
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -451,7 +493,7 @@ struct TodayViewModelTests {
         let haptics = FakeHapticPresenter()
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -473,7 +515,7 @@ struct TodayViewModelTests {
     func `title is Today when nothing is pinned`() {
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: FakeTaskRepository(),
+            taskRepository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -489,7 +531,7 @@ struct TodayViewModelTests {
         let cached = CachedHomeSelection(id: 7, title: "Work", hexColor: "00ff00", kind: .project)
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: FakeTaskRepository(),
+            taskRepository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: FakeProjectRepository(),
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -514,7 +556,7 @@ struct TodayViewModelTests {
         )
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -541,7 +583,7 @@ struct TodayViewModelTests {
         )
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -563,7 +605,7 @@ struct TodayViewModelTests {
         )
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: FakeTaskRepository(),
+            taskRepository: FakeTaskRepository(), bulkUpdateRepository: FakeTaskRepository(),
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),
@@ -590,7 +632,7 @@ struct TodayViewModelTests {
         let toastPresenter = FakeToastPresenter()
         let viewModel = TodayViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            taskRepository: taskRepository,
+            taskRepository: taskRepository, bulkUpdateRepository: taskRepository,
             projectRepository: projectRepository,
             labelRepository: FakeLabelRepository(),
             relationRepository: FakeTaskRelationRepository(),

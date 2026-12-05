@@ -8,8 +8,11 @@ public final class VikunjaProjectRepository: ProjectRepositoryProtocol {
     }
 
     public func fetchProjects() async throws -> [Project] {
-        let dtos: [ProjectDTO] = try await client.send(VikunjaEndpoints.projects())
-        return dtos.map(ProjectMapper.toDomain)
+        let dtos: [ProjectDTO] = try await client.sendAllPagesV1(
+            countedItem: { $0.id >= 0 },
+            endpoint: { VikunjaEndpoints.projects(page: $0) },
+        )
+        return ProjectMapper.catalogToDomain(dtos)
     }
 
     public func fetchProject(id: EntityID) async throws -> Project {
@@ -30,7 +33,7 @@ public final class VikunjaProjectRepository: ProjectRepositoryProtocol {
         guard let id = project.id.remoteValue else {
             preconditionFailure("VikunjaProjectRepository.update: project must be synced before it can be updated")
         }
-        let endpoint = try VikunjaEndpoints.updateProject(id: id, dto: ProjectMapper.toDTO(project))
+        let endpoint = try VikunjaEndpoints.updateProject(id: id, dto: ProjectMapper.toDTO(project, forUpdate: true))
         let dto: ProjectDTO = try await client.send(endpoint)
         return ProjectMapper.toDomain(dto)
     }

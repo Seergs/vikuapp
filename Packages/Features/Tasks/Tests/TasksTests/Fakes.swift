@@ -12,7 +12,8 @@ final class FakeTaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
     var searchResults: [VikunjaTask] = []
     var updatedTasks: [VikunjaTask] = []
     var beforeUpdateReturns: (@Sendable () async throws -> Void)?
-    var beforeFetchTaskReturns: (@Sendable () async -> Void)?
+    var beforeCreateReturns: (@Sendable () async throws -> Void)?
+    var beforeFetchTaskReturns: (@Sendable () async throws -> Void)?
     var afterDelete: (@Sendable () async -> Void)?
     /// Artificial delay before `fetchTask(id:)` returns — lets tests simulate
     /// a slower, earlier-issued `load()` that resolves after a faster edit
@@ -40,7 +41,7 @@ final class FakeTaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
         if let fetchTaskDelay {
             try? await Task.sleep(for: fetchTaskDelay)
         }
-        await beforeFetchTaskReturns?()
+        try await beforeFetchTaskReturns?()
         if let snapshotError {
             throw snapshotError
         }
@@ -54,6 +55,7 @@ final class FakeTaskRepository: TaskRepositoryProtocol, @unchecked Sendable {
         if let createError {
             throw createError
         }
+        try await beforeCreateReturns?()
         // Mirrors the real API: the server assigns the id. Relations/labels
         // aren't accepted in the create body, so they're dropped here too —
         // reminders, unlike those, ride along in the create body (see
@@ -137,28 +139,6 @@ final class FakeProjectRepository: ProjectRepositoryProtocol, @unchecked Sendabl
 }
 
 @MainActor
-final class FakeQuickAddContext: QuickAddContextTracking {
-    private(set) var scopes: [Project] = []
-    var preselectedProjectID: EntityID? {
-        scopes.last?.id
-    }
-
-    var preselectedProject: Project? {
-        scopes.last
-    }
-
-    func enterProjectScope(_ project: Project) {
-        scopes.append(project)
-    }
-
-    func exitProjectScope(_ project: Project) {
-        if let index = scopes.lastIndex(where: { $0.id == project.id }) {
-            scopes.remove(at: index)
-        }
-    }
-}
-
-@MainActor
 final class FakeTaskChangeBroadcaster: TaskChangeBroadcasting {
     private(set) var lastCreatedTask: TaskCreatedEvent?
 
@@ -176,6 +156,8 @@ final class FakeLabelRepository: LabelRepositoryProtocol, @unchecked Sendable {
     var addError: VikunjaError?
     var removeError: VikunjaError?
     var createdLabelID: EntityID?
+    var labelAfterAttachment: Label?
+    var aliases: [EntityID: EntityID] = [:]
     private var nextID = 100
 
     func fetchLabels() async throws -> [Label] {
@@ -183,6 +165,10 @@ final class FakeLabelRepository: LabelRepositoryProtocol, @unchecked Sendable {
             throw fetchError
         }
         return labels
+    }
+
+    func fetchLabelCatalog() async throws -> LabelCatalog {
+        try await LabelCatalog(labels: fetchLabels(), aliases: aliases)
     }
 
     func create(_ label: Label) async throws -> Label {
@@ -208,6 +194,11 @@ final class FakeLabelRepository: LabelRepositoryProtocol, @unchecked Sendable {
             throw addError
         }
         addedLabelIDs.append((labelID, taskID))
+        if let labelAfterAttachment {
+            aliases[labelID] = labelAfterAttachment.id
+            labels.removeAll { $0.id == labelID }
+            labels.append(labelAfterAttachment)
+        }
     }
 
     func removeLabel(_ labelID: EntityID, fromTask taskID: EntityID) async throws {
@@ -247,6 +238,15 @@ final class FakeTaskRelationRepository: TaskRelationRepositoryProtocol, @uncheck
 
 final class FakeTaskCommentRepository: TaskCommentRepositoryProtocol, @unchecked Sendable {
     var comments: [TaskComment] = []
+    var isLocalOnly = false
+    var lastSuccessfulDownloadAt: Date? = Date(timeIntervalSince1970: 1_700_000_000)
+
+    func fetchCommentSnapshot(taskID: EntityID) async throws -> TaskCommentSnapshot {
+        let downloadedAt = lastSuccessfulDownloadAt
+        let comments = try await fetchComments(taskID: taskID)
+        return TaskCommentSnapshot(comments: comments, lastSuccessfulDownloadAt: downloadedAt, isLocalOnly: isLocalOnly)
+    }
+
     var fetchError: VikunjaError?
     var addError: VikunjaError?
     var updateError: VikunjaError?
@@ -309,10 +309,15 @@ final class FakeTaskCommentRepository: TaskCommentRepositoryProtocol, @unchecked
 }
 
 final class FakeTaskAttachmentRepository: TaskAttachmentRepositoryProtocol, @unchecked Sendable {
+    var cachedSnapshot: TaskAttachmentSnapshot?
+    var cacheError: (any Error)?
+    var onFetch: (@Sendable () async -> Void)?
+    var onDownload: (@Sendable () async -> Void)?
     var attachments: [TaskAttachment] = []
     var downloadData: [Int: Data] = [:]
-    var fetchError: VikunjaError?
-    var uploadError: VikunjaError?
+    var fetchError: (any Error)?
+    var uploadError: (any Error)?
+    var confirmsUpload = true
     var downloadError: VikunjaError?
     var deleteError: VikunjaError?
     struct RecordedUpload: Sendable {
@@ -326,11 +331,20 @@ final class FakeTaskAttachmentRepository: TaskAttachmentRepositoryProtocol, @unc
     private(set) var downloadedPreviewSizes: [AttachmentPreviewSize?] = []
     private var nextID = 100
 
+    func cachedAttachmentSnapshot(taskID: Int) async throws -> TaskAttachmentSnapshot? {
+        if let cacheError {
+            throw cacheError
+        }
+        return cachedSnapshot
+    }
+
     func fetchAttachments(taskID _: Int) async throws -> [TaskAttachment] {
+        let response = attachments
+        await onFetch?()
         if let fetchError {
             throw fetchError
         }
-        return attachments
+        return response
     }
 
     func uploadAttachment(
@@ -343,6 +357,7 @@ final class FakeTaskAttachmentRepository: TaskAttachmentRepositoryProtocol, @unc
             throw uploadError
         }
         uploaded.append(RecordedUpload(fileName: fileName, mimeType: mimeType, size: data.count, taskID: taskID))
+        guard confirmsUpload else { return [] }
         let created = TaskAttachment(
             id: nextID,
             taskID: taskID,
@@ -363,6 +378,7 @@ final class FakeTaskAttachmentRepository: TaskAttachmentRepositoryProtocol, @unc
         previewSize: AttachmentPreviewSize?,
     ) async throws -> Data {
         downloadedPreviewSizes.append(previewSize)
+        await onDownload?()
         if let downloadError {
             throw downloadError
         }

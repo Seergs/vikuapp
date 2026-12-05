@@ -2,24 +2,88 @@ import Kanban
 import Projects
 import SwiftUI
 import Tasks
+import VikuDesignSystem
 import VikuNavigation
 import VikunjaCore
 
-/// The single place that maps an `AppRoute` to a concrete screen. Applied once
-/// per tab `NavigationStack` in `MainTabView`, this is the app target's job
-/// because it's the only module allowed to import every feature package and
-/// know about the concrete `VikunjaNetworking`/`VikuAuth` types behind each
-/// `make...ViewModel` factory.
+/// Tab routers present the first task above the tabs. Routes opened from there
+/// stay in the cover's stack, except for projects, which open in their tab.
+@Observable
+final class TaskDetailPresentation {
+    struct Flow: Identifiable {
+        let id = UUID()
+        let root: AppRoute
+        let router: AppRouter
+    }
+
+    var flow: Flow?
+    var projectAfterDismissal: Project?
+
+    func handleTabRoute(_ route: AppRoute) -> Bool {
+        guard case .taskDetail = route else { return false }
+        if let flow {
+            flow.router.push(route)
+        } else {
+            flow = Flow(root: route, router: AppRouter { [weak self] route in
+                guard let self, case let .projectOverview(project) = route else { return false }
+                projectAfterDismissal = project
+                flow = nil
+                return true
+            })
+        }
+        return true
+    }
+}
+
+/// Resolves cross-feature navigation in the tab stacks and task detail cover.
 extension View {
     func appDestinations(container: AppContainer, account: InstanceAccount) -> some View {
         navigationDestination(for: AppRoute.self) { route in
-            switch route {
-            case let .taskDetail(task, project):
-                TaskDetailDestination(container: container, account: account, task: task, project: project)
-            case let .projectOverview(project):
-                ProjectOverviewDestination(container: container, account: account, project: project)
-            }
+            appDestination(route, container: container, account: account)
         }
+    }
+}
+
+@ViewBuilder
+private func appDestination(_ route: AppRoute, container: AppContainer, account: InstanceAccount) -> some View {
+    switch route {
+    case .documentationIndex:
+        DocumentationIndexView()
+    case let .documentationArticle(id):
+        BundledDocumentationArticleView(articleID: id)
+    case let .taskDetail(task, project):
+        TaskDetailDestination(container: container, account: account, task: task, project: project)
+    case let .projectOverview(project):
+        ProjectOverviewDestination(container: container, account: account, project: project)
+    }
+}
+
+struct TaskDetailCover: View {
+    let flow: TaskDetailPresentation.Flow
+    let container: AppContainer
+    let account: InstanceAccount
+    let onClose: () -> Void
+    @Environment(\.vikuPalette) private var palette
+
+    var body: some View {
+        @Bindable var router = flow.router
+        NavigationStack(path: $router.path) {
+            appDestination(flow.root, container: container, account: account)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(action: onClose) {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel(Text("Close"))
+                        .accessibilityIdentifier("taskDetail.close")
+                    }
+                }
+                .appDestinations(container: container, account: account)
+        }
+        .environment(router)
+        // Presented above the tab view, so it doesn't inherit its brand tint.
+        .tint(palette.brand)
+        .toastHost(container.toastCenter)
     }
 }
 

@@ -18,12 +18,37 @@ private struct OfflineSync: SyncTriggering {
 @MainActor
 struct TaskDetailViewModelTests {
     @Test
+    func `cancelled attachment load stays retryable without showing an error`() async {
+        let attachments = FakeTaskAttachmentRepository()
+        attachments.fetchError = CancellationError()
+        let toast = FakeToastPresenter()
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Cached", projectID: 1),
+            project: Project(id: 1, title: "Work"), repository: FakeTaskRepository(),
+            labelRepository: FakeLabelRepository(), relationRepository: FakeTaskRelationRepository(),
+            commentRepository: FakeTaskCommentRepository(), attachmentRepository: attachments,
+            projectRepository: FakeProjectRepository(), toastPresenter: toast,
+        )
+        await viewModel.loadAttachments()
+        #expect(viewModel.attachmentsLoadState == .idle)
+        #expect(toast.shownMessages.isEmpty)
+        attachments.fetchError = VikunjaError.offline
+        await viewModel.loadAttachments()
+        #expect(viewModel.attachmentsLoadState.failureMessage != nil)
+        attachments.fetchError = nil
+        await viewModel.loadAttachments()
+        #expect(viewModel.attachmentsLoadState == .loaded)
+        #expect(viewModel.attachments.isEmpty)
+    }
+
+    @Test
     func `offline refresh keeps the task and avoids a second attachment error`() async {
         let repository = FakeTaskRepository()
         let task = VikunjaTask(id: 1, title: "Cached", projectID: 1)
         repository.tasks = [task]
         let attachments = FakeTaskAttachmentRepository()
-        attachments.fetchError = .network("Attachment fetch should not run")
+        attachments.fetchError = VikunjaError.network("Attachment fetch should not run")
         let toast = FakeToastPresenter()
         let viewModel = TaskDetailViewModel(
             syncTrigger: OfflineSync(), localData: TestScreenSync(), task: task,
@@ -60,30 +85,6 @@ struct TaskDetailViewModelTests {
 
         #expect(viewModel.task == task)
         #expect(viewModel.loadState == .idle)
-    }
-
-    @Test
-    func `mark visible selects the tasks project for quick add and mark hidden releases it`() {
-        let context = FakeQuickAddContext()
-        let viewModel = TaskDetailViewModel(
-            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            task: VikunjaTask(id: 1, title: "Write report", projectID: 4),
-            project: Project(id: 4, title: "Work"),
-            repository: FakeTaskRepository(),
-            labelRepository: FakeLabelRepository(),
-            relationRepository: FakeTaskRelationRepository(),
-            commentRepository: FakeTaskCommentRepository(),
-            attachmentRepository: FakeTaskAttachmentRepository(),
-            projectRepository: FakeProjectRepository(),
-            toastPresenter: FakeToastPresenter(),
-            quickAddContext: context,
-        )
-
-        viewModel.markVisible()
-        #expect(context.preselectedProjectID == 4)
-
-        viewModel.markHidden()
-        #expect(context.preselectedProjectID == nil)
     }
 
     @Test
@@ -267,6 +268,34 @@ struct TaskDetailViewModelTests {
         await viewModel.toggleDone()
 
         #expect(viewModel.task.isDone == false)
+    }
+
+    @Test
+    func `reopening a task rejected for capacity reverts and shows one error toast`() async {
+        let repository = FakeTaskRepository()
+        repository.updateError = .bucketCapacity(column: "Por hacer", project: "Trabajo")
+        let toast = FakeToastPresenter()
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Write report", isDone: true, projectID: 1),
+            project: Project(id: 1, title: "Work"),
+            repository: repository,
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            commentRepository: FakeTaskCommentRepository(),
+            attachmentRepository: FakeTaskAttachmentRepository(),
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: toast,
+        )
+
+        await viewModel.toggleDone()
+
+        #expect(viewModel.task.isDone)
+        #expect(toast.shownMessages.count == 1)
+        let capacityError = VikunjaError.bucketCapacity(column: "Por hacer", project: "Trabajo")
+        #expect(toast.shownMessages.first?.message == capacityError
+            .completionFailureMessage(isDone: false))
+        #expect(toast.shownMessages.first?.style == .error)
     }
 
     @Test
@@ -483,15 +512,19 @@ struct TaskDetailViewModelTests {
         )
         let reminder = TaskReminder(reminder: Date(timeIntervalSince1970: 1_700_000_000))
 
-        await viewModel.addReminder(reminder)
+        let error = await viewModel.addReminder(reminder)
 
+        #expect(error == nil)
         #expect(viewModel.task.reminders == [reminder])
+        #expect(repository.updatedTasks.last?.reminders == [reminder])
     }
 
-    @Test
-    func `add reminder reverts when the server rejects the update`() async {
+    @Test(arguments: [false, true])
+    func `add reminder reports a failure and rolls back`(fromDetail: Bool) async {
         let repository = FakeTaskRepository()
-        repository.updateError = .network("offline")
+        let toast = FakeToastPresenter()
+        let updateError = VikunjaError.network("offline")
+        repository.updateError = updateError
         let viewModel = TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             task: VikunjaTask(id: 1, title: "Write report", projectID: 1),
@@ -502,10 +535,19 @@ struct TaskDetailViewModelTests {
             commentRepository: FakeTaskCommentRepository(),
             attachmentRepository: FakeTaskAttachmentRepository(),
             projectRepository: FakeProjectRepository(),
-            toastPresenter: FakeToastPresenter(),
+            toastPresenter: toast,
         )
 
-        await viewModel.addReminder(TaskReminder(reminder: Date()))
+        let reminder = TaskReminder(reminder: Date())
+        if fromDetail {
+            await viewModel.addReminderFromDetail(reminder)
+            #expect(toast.shownMessages.map(\.message) == [updateError.displayMessage])
+            #expect(toast.shownMessages.first?.style == .error)
+        } else {
+            let error = await viewModel.addReminder(reminder)
+            #expect(error == updateError.displayMessage)
+            #expect(toast.shownMessages.isEmpty)
+        }
 
         #expect(viewModel.task.reminders.isEmpty)
     }
@@ -528,8 +570,9 @@ struct TaskDetailViewModelTests {
         )
         let replacement = TaskReminder(reminder: Date(timeIntervalSince1970: 1_800_000_000))
 
-        await viewModel.updateReminder(at: 0, to: replacement)
+        let error = await viewModel.updateReminder(at: 0, matching: original, to: replacement)
 
+        #expect(error == nil)
         #expect(viewModel.task.reminders == [replacement])
     }
 
@@ -537,9 +580,10 @@ struct TaskDetailViewModelTests {
     func `remove reminder deletes the entry at the given index`() async {
         let repository = FakeTaskRepository()
         let reminder = TaskReminder(reminder: Date(timeIntervalSince1970: 1_700_000_000))
+        let other = TaskReminder(reminder: Date(timeIntervalSince1970: 1_800_000_000))
         let viewModel = TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
-            task: VikunjaTask(id: 1, title: "Write report", projectID: 1, reminders: [reminder]),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 1, reminders: [reminder, other]),
             project: Project(id: 1, title: "Work"),
             repository: repository,
             labelRepository: FakeLabelRepository(),
@@ -550,9 +594,39 @@ struct TaskDetailViewModelTests {
             toastPresenter: FakeToastPresenter(),
         )
 
-        await viewModel.removeReminder(at: 0)
+        let error = await viewModel.removeReminder(at: 0, matching: reminder)
 
-        #expect(viewModel.task.reminders.isEmpty)
+        #expect(error == nil)
+        #expect(viewModel.task.reminders == [other])
+        #expect(repository.updatedTasks.last?.reminders == [other])
+    }
+
+    @Test
+    func `stale reminder selections cannot edit or delete a different reminder`() async {
+        let repository = FakeTaskRepository()
+        let original = TaskReminder(reminder: Date(timeIntervalSince1970: 1_700_000_000))
+        let remaining = TaskReminder(reminder: Date(timeIntervalSince1970: 1_800_000_000))
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 1, reminders: [original, remaining]),
+            project: Project(id: 1, title: "Work"),
+            repository: repository,
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            commentRepository: FakeTaskCommentRepository(),
+            attachmentRepository: FakeTaskAttachmentRepository(),
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: FakeToastPresenter(),
+        )
+        let removal = await viewModel.removeReminder(at: 0, matching: original)
+        let staleEdit = await viewModel.updateReminder(at: 0, matching: original, to: original)
+        let staleRemoval = await viewModel.removeReminder(at: 0, matching: original)
+
+        #expect(removal == nil)
+        #expect(staleEdit != nil)
+        #expect(staleRemoval != nil)
+        #expect(viewModel.task.reminders == [remaining])
+        #expect(repository.updatedTasks.count == 1)
     }
 
     @Test
@@ -662,7 +736,9 @@ struct TaskDetailViewModelTests {
             toastPresenter: FakeToastPresenter(),
         )
 
-        await viewModel.createAndAddLabel(title: "Urgent", hexColor: "EF4444")
+        let created = await viewModel.createAndAddLabel(title: "Urgent", hexColor: "EF4444")
+        #expect(created == viewModel.allLabels.last)
+        #expect(created != nil)
 
         #expect(viewModel.task.labels.map(\.title) == ["Urgent"])
         #expect(viewModel.allLabels.map(\.title) == ["Urgent"])
@@ -686,7 +762,8 @@ struct TaskDetailViewModelTests {
             toastPresenter: FakeToastPresenter(),
         )
 
-        await viewModel.createAndAddLabel(title: "Urgent", hexColor: "EF4444")
+        let created = await viewModel.createAndAddLabel(title: "Urgent", hexColor: "EF4444")
+        #expect(created == nil)
 
         #expect(viewModel.task.labels.isEmpty)
         #expect(viewModel.allLabels.isEmpty)
@@ -832,6 +909,106 @@ struct TaskDetailViewModelTests {
         await viewModel.addRelation(TaskRelation(id: 2, title: "Outline", projectID: 1), kind: .subtask)
 
         #expect(toastPresenter.shownMessages.isEmpty)
+    }
+
+    @Test
+    func `make quick add task view model preselects the tasks project and prefills the title`() {
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 4),
+            project: Project(id: 4, title: "Work"),
+            repository: FakeTaskRepository(),
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            commentRepository: FakeTaskCommentRepository(),
+            attachmentRepository: FakeTaskAttachmentRepository(),
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: FakeToastPresenter(),
+        )
+
+        let quickAddViewModel = viewModel.makeQuickAddTaskViewModel(prefilledTitle: "Buy milk", relationKind: .subtask)
+
+        #expect(quickAddViewModel.input == "Buy milk")
+        #expect(quickAddViewModel.displayProject?.id == 4)
+        #expect(quickAddViewModel.relationContext?.kind == .subtask)
+    }
+
+    @Test
+    func `make quick add task view model wires the syntax store so shortcuts still parse`() {
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 4),
+            project: Project(id: 4, title: "Work"),
+            repository: FakeTaskRepository(),
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            commentRepository: FakeTaskCommentRepository(),
+            attachmentRepository: FakeTaskAttachmentRepository(),
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: FakeToastPresenter(),
+            syntaxStore: FakeQuickAddSyntaxStore(syntax: .vikunja),
+        )
+        let quickAddViewModel = viewModel.makeQuickAddTaskViewModel(prefilledTitle: "Buy milk", relationKind: .subtask)
+
+        quickAddViewModel.input = "Buy milk !4"
+
+        #expect(quickAddViewModel.priority == .urgent)
+        #expect(quickAddViewModel.parsed.title == "Buy milk")
+    }
+
+    @Test
+    func `make quick add task view model links the created task on save`() async {
+        let relationRepository = FakeTaskRelationRepository()
+        let toastPresenter = FakeToastPresenter()
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 4),
+            project: Project(id: 4, title: "Work"),
+            repository: FakeTaskRepository(),
+            labelRepository: FakeLabelRepository(),
+            relationRepository: relationRepository,
+            commentRepository: FakeTaskCommentRepository(),
+            attachmentRepository: FakeTaskAttachmentRepository(),
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: toastPresenter,
+        )
+        let quickAddViewModel = viewModel.makeQuickAddTaskViewModel(prefilledTitle: "Buy milk", relationKind: .subtask)
+
+        await quickAddViewModel.load()
+        let created = await quickAddViewModel.save()
+
+        #expect(created?.title == "Buy milk")
+        #expect(viewModel.task.subtasks.map(\.title) == ["Buy milk"])
+        #expect(relationRepository.addedRelations.map(\.kind) == [.subtask])
+        #expect(toastPresenter.shownMessages.map(\.message) == ["Task created in Work and linked"])
+    }
+
+    @Test
+    func `make quick add task view model shows A failure toast when linking fails`() async {
+        let relationRepository = FakeTaskRelationRepository()
+        relationRepository.addError = .network("offline")
+        let toastPresenter = FakeToastPresenter()
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 4),
+            project: Project(id: 4, title: "Work"),
+            repository: FakeTaskRepository(),
+            labelRepository: FakeLabelRepository(),
+            relationRepository: relationRepository,
+            commentRepository: FakeTaskCommentRepository(),
+            attachmentRepository: FakeTaskAttachmentRepository(),
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: toastPresenter,
+        )
+        let quickAddViewModel = viewModel.makeQuickAddTaskViewModel(prefilledTitle: "Buy milk", relationKind: .subtask)
+
+        await quickAddViewModel.load()
+        let created = await quickAddViewModel.save()
+
+        #expect(created?.title == "Buy milk")
+        #expect(viewModel.task.subtasks.isEmpty)
+        #expect(toastPresenter.shownMessages.map(\.message) == ["Task created in Work, but couldn't be linked"])
+        #expect(toastPresenter.shownMessages.map(\.style) == [.error])
     }
 
     @Test
@@ -1184,10 +1361,42 @@ struct TaskDetailViewModelTests {
         #expect(viewModel.attachmentsLoadState == .loaded)
     }
 
+    @Test(arguments: [false, true])
+    func `failed or cancelled attachment refresh preserves the displayed list`(cancelled: Bool) async {
+        let attachmentRepository = FakeTaskAttachmentRepository()
+        let existing = TaskAttachment(
+            id: 1, taskID: 1, fileName: "spec.pdf", mimeType: "application/pdf",
+            sizeBytes: 2048, created: Date(), createdBy: User(id: 2, username: "sam"),
+        )
+        attachmentRepository.attachments = [existing]
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: VikunjaTask(id: 1, title: "Write report", projectID: 1),
+            project: Project(id: 1, title: "Work"), repository: FakeTaskRepository(),
+            labelRepository: FakeLabelRepository(), relationRepository: FakeTaskRelationRepository(),
+            commentRepository: FakeTaskCommentRepository(), attachmentRepository: attachmentRepository,
+            projectRepository: FakeProjectRepository(), toastPresenter: FakeToastPresenter(),
+        )
+        await viewModel.loadAttachments()
+        #expect(viewModel.attachments == [existing])
+
+        attachmentRepository.attachments = []
+        if cancelled {
+            attachmentRepository.fetchError = CancellationError()
+        } else {
+            attachmentRepository.fetchError = VikunjaError.network("Later page failed")
+        }
+        await viewModel.loadAttachments()
+
+        #expect(viewModel.attachments == [existing])
+        #expect(viewModel.attachmentsLoadState == .loaded)
+        #expect(attachmentRepository.downloadedPreviewSizes.isEmpty)
+    }
+
     @Test
     func `load attachments surfaces A friendly message on failure`() async {
         let attachmentRepository = FakeTaskAttachmentRepository()
-        attachmentRepository.fetchError = .network("offline")
+        attachmentRepository.fetchError = VikunjaError.network("offline")
         let viewModel = TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             task: VikunjaTask(id: 1, title: "Write report", projectID: 1),
@@ -1235,10 +1444,16 @@ struct TaskDetailViewModelTests {
         #expect(toastPresenter.shownMessages.contains { $0.style == .success })
     }
 
-    @Test
-    func `upload attachment surfaces an error toast on failure`() async {
+    @Test(arguments: [
+        (TaskAttachmentUploadError.tooLarge as (any Error)?, "The file is too large."),
+        (nil, "Couldn't add the attachment."),
+    ])
+    func `upload attachment surfaces the applicable error toast without confirming the upload`(
+        error: (any Error)?, message: String,
+    ) async {
         let attachmentRepository = FakeTaskAttachmentRepository()
-        attachmentRepository.uploadError = .network("offline")
+        attachmentRepository.uploadError = error
+        attachmentRepository.confirmsUpload = error != nil
         let toastPresenter = FakeToastPresenter()
         let viewModel = TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
@@ -1257,7 +1472,9 @@ struct TaskDetailViewModelTests {
 
         #expect(viewModel.attachments.isEmpty)
         #expect(viewModel.isUploadingAttachment == false)
-        #expect(toastPresenter.shownMessages.contains { $0.style == .error })
+        #expect(toastPresenter.shownMessages.count == 1)
+        #expect(toastPresenter.shownMessages.first?.style == .error)
+        #expect(toastPresenter.shownMessages.first?.message == message)
     }
 
     @Test
@@ -1433,7 +1650,7 @@ struct TaskDetailViewModelTests {
             toastPresenter: FakeToastPresenter(),
         )
 
-        await viewModel.addComment("Sounds good")
+        #expect(await (viewModel.addComment("Sounds good")))
 
         #expect(viewModel.comments.map(\.comment) == ["Sounds good"])
     }
@@ -1454,7 +1671,7 @@ struct TaskDetailViewModelTests {
             toastPresenter: FakeToastPresenter(),
         )
 
-        await viewModel.addComment("   ")
+        #expect(await !(viewModel.addComment("   ")))
 
         #expect(viewModel.comments.isEmpty)
     }
@@ -1477,7 +1694,7 @@ struct TaskDetailViewModelTests {
             toastPresenter: toastPresenter,
         )
 
-        await viewModel.addComment("Sounds good")
+        #expect(await !(viewModel.addComment("Sounds good")))
 
         #expect(viewModel.comments.isEmpty)
         #expect(toastPresenter.shownMessages.map(\.style) == [.error])
@@ -1718,7 +1935,7 @@ struct TaskDetailViewModelTests {
         await viewModel.loadComments()
         await viewModel.loadAttachments()
         comments.fetchError = .notFound
-        attachments.fetchError = .notFound
+        attachments.fetchError = VikunjaError.notFound
         // Mimic the database observation firing before delete returns and the
         // view's task being cancelled only after the dismissal transition.
         repository.afterDelete = {

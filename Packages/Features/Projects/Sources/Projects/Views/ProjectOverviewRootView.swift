@@ -49,9 +49,8 @@ public struct ProjectOverviewRootView: View {
             viewModel: viewModel,
             kanbanViewModel: kanbanViewModel,
             onSelectSubproject: { router.push(.projectOverview($0.project)) },
-            onSelectTask: { router.push(.taskDetail($0, viewModel.project)) },
+            onSelectTask: { router.push(.taskDetail($0, viewModel.taskProject(for: $0))) },
             onEditProject: { editingProject = $0 },
-            onDuplicated: { router.push(.taskDetail($0, $1)) },
             makeCreateProjectViewModel: makeCreateProjectViewModel,
         )
         // Pushed from a `.inline`-titled screen (Tasks' `TaskDetailView`), a
@@ -69,9 +68,11 @@ public struct ProjectOverviewRootView: View {
         }, content: { project in
             if project.kind == .savedFilter {
                 RenameFilterSheetView(makeViewModel: { makeRenameFilterViewModel(project) })
+                    .vikuNativeSheetAppearance()
                     .presentationCompactAdaptation(.sheet)
             } else {
                 EditProjectSheetView(makeViewModel: { makeEditProjectViewModel(project) })
+                    .vikuNativeSheetAppearance()
                     .presentationCompactAdaptation(.sheet)
             }
         })

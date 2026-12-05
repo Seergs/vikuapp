@@ -52,11 +52,56 @@ struct LocalizationTests {
         return unit["value"] as? String
     }
 
+    @Test
+    func `duplication toast has a Spanish translation`() {
+        #expect(Self.es("Task duplicated") == "Tarea duplicada")
+    }
+
     @Test(arguments: [
+        "%lld selected", "Delete %lld tasks?", "Delete %lld tasks",
+        "%lld tasks deleted", "%lld tasks were not deleted. Try again.",
+        "%lld tasks marked as completed", "%lld tasks marked as pending",
+        "%lld tasks moved to today", "%lld tasks moved to tomorrow",
+    ])
+    func `bulk task copy includes English and Spanish plurals`(key: String) {
+        for locale in ["en", "es"] {
+            for category in ["one", "other"] {
+                #expect(Self.pluralVariant(key, locale: locale, category: category) != nil)
+            }
+        }
+    }
+
+    @Test(arguments: [
+        ("Complete", "Completar"),
+        ("%lld min before", "%lld min antes"),
+        ("%lld min after", "%lld min después"),
+        ("%lld h before", "%lld h antes"),
+        ("%lld h after", "%lld h después"),
+        ("%lld wk before", "%lld sem antes"),
+        ("%lld wk after", "%lld sem después"),
+        ("At due date", "Al vencer"),
+        ("Search labels...", "Buscar etiquetas..."),
+        ("No labels found", "No se encontraron etiquetas"),
+        ("Reschedule", "Reprogramar"),
+        ("Move overdue tasks to", "Mover tareas vencidas a"),
+        ("Couldn’t reschedule overdue tasks. Try again.", "No se pudieron reprogramar las tareas vencidas. Inténtalo de nuevo."),
+        ("Reopen", "Reabrir"),
+        ("Status", "Estado"),
+        ("Mark as Completed", "Marcar como completadas"),
+        ("Mark as Pending", "Marcar como pendientes"),
+        ("Updating…", "Actualizando…"),
+        ("Couldn’t update selected tasks. Try again.", "No se pudieron actualizar las tareas seleccionadas. Inténtalo de nuevo."),
+        ("Select Tasks", "Seleccionar tareas"),
+        ("Select All", "Seleccionar todas"),
+        ("Delete", "Eliminar"),
+        ("Deleting…", "Eliminando…"),
+        ("This action cannot be undone.", "Esta acción no se puede deshacer."),
         ("Try Again", "Reintentar"),
         ("Relation Type", "Tipo de relación"),
         ("Cancel", "Cancelar"),
         ("Search tasks...", "Buscar tareas..."),
+        ("Search or create task...", "Buscar o crear tarea..."),
+        ("Completed", "Completada"),
         ("No results", "Sin resultados"),
         ("No other tasks in this project", "No hay otras tareas en este proyecto"),
         ("Subtasks", "Subtareas"),
@@ -71,9 +116,26 @@ struct LocalizationTests {
         ("Copied From", "Copiado de"),
         ("Copied To", "Copiado a"),
         ("Labels", "Etiquetas"),
+        ("On this task", "En esta tarea"),
+        ("Other labels", "Otras etiquetas"),
+        ("Available labels", "Etiquetas disponibles"),
+        ("Creating label...", "Creando etiqueta..."),
+        ("Search or create label...", "Buscar o crear etiqueta..."),
+
         ("Done", "Listo"),
         ("Create New Label", "Crear nueva etiqueta"),
         ("Create and Add", "Crear y agregar"),
+        ("Choose Project", "Elegir proyecto"),
+        ("Copy labels", "Copiar etiquetas"),
+        ("Copy relations", "Copiar relaciones"),
+        ("High", "Alta"),
+        ("Low", "Baja"),
+        ("Medium", "Media"),
+        ("Priority", "Prioridad"),
+        ("Remove Priority", "Quitar prioridad"),
+        ("Retry", "Reintentar"),
+        ("Task title", "Título de la tarea"),
+        ("Urgent", "Urgente"),
         ("Duplicate Task", "Duplicar tarea"),
         ("Duplicate", "Duplicar"),
         ("Remove Due Date", "Quitar fecha límite"),
@@ -117,6 +179,7 @@ struct LocalizationTests {
         ("Next Weekend", "Próximo fin de semana"),
         ("Next Week", "Próxima semana"),
         ("Custom...", "Personalizado..."),
+        ("Create \"%@\" as new task", "Crear \"%@\" como tarea nueva"),
     ])
     func `key resolves to its Spanish translation`(key: String, expected: String) {
         #expect(Self.es(key) == expected)
@@ -131,6 +194,14 @@ struct LocalizationTests {
         ("en", "other", "%lld hours after %@", "%lld hours after %@"),
         ("es", "one", "%lld hours after %@", "%lld hora después de %@"),
         ("es", "other", "%lld hours after %@", "%lld horas después de %@"),
+        ("en", "one", "%lld days before", "%lld day before"),
+        ("en", "other", "%lld days before", "%lld days before"),
+        ("es", "one", "%lld days before", "%lld día antes"),
+        ("es", "other", "%lld days before", "%lld días antes"),
+        ("en", "one", "%lld days after", "%lld day after"),
+        ("en", "other", "%lld days after", "%lld days after"),
+        ("es", "one", "%lld days after", "%lld día después"),
+        ("es", "other", "%lld days after", "%lld días después"),
         ("en", "one", "%lld days before %@", "%lld day before %@"),
         ("en", "other", "%lld days before %@", "%lld days before %@"),
         ("es", "one", "%lld days before %@", "%lld día antes de %@"),

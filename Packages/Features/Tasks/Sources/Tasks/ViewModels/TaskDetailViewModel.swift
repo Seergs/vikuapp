@@ -16,8 +16,13 @@ public final class TaskDetailViewModel {
     /// Every label on the instance, for the label picker sheet to offer —
     /// loaded lazily via `loadAllLabels()` rather than alongside `load()`,
     /// since most task views are never opened.
-    public private(set) var allLabels: [Label] = []
+    public private(set) var labelCatalog = LabelCatalog(labels: [])
+    public var allLabels: [Label] {
+        labelCatalog.labels
+    }
+
     private var hasRequestedLabels = false
+    private var labelCatalogVersion = 0
     /// Candidates for the "add relation" task picker, from the most recent
     /// `searchTasksForRelation(query:)` call.
     public private(set) var relationSearchResults: [VikunjaTask] = []
@@ -31,16 +36,80 @@ public final class TaskDetailViewModel {
     /// kicks both off together, but keeping them separate means a comments
     /// failure doesn't block the rest of the screen from showing.
     public private(set) var comments: [TaskComment] = []
+    public private(set) var commentsLastSuccessfulDownloadAt: Date?
+    private var commentsAreLocalOnly = false
+
+    /// Download coverage and transient refresh state are independent of local comments.
+    public var commentsNotice: String? {
+        if commentsAreLocalOnly {
+            return nil
+        }
+        if synchronization.isRefreshing || commentsLoadState == .loading {
+            return commentsLastSuccessfulDownloadAt == nil
+                ? String(localized: "Loading comments…", bundle: .module) : nil
+        }
+        if case let .failure(message) = commentsLoadState {
+            return message
+        }
+        if synchronization.isOffline {
+            return commentsLastSuccessfulDownloadAt == nil
+                ? String(localized: "Connect to download this task's comments.", bundle: .module)
+                : String(
+                    localized: "You're offline. There may be comments you haven't downloaded yet.", bundle: .module,
+                )
+        }
+        if synchronization.lastRefreshFailureMessage != nil {
+            return String(localized: "Couldn't update comments. Try again.", bundle: .module)
+        }
+        if commentsLastSuccessfulDownloadAt == nil {
+            return String(localized: "This task's comments haven't been downloaded yet.", bundle: .module)
+        }
+        return nil
+    }
+
+    public var canRetryCommentsDownload: Bool {
+        guard !commentsAreLocalOnly, !synchronization.isRefreshing, commentsLoadState != .loading else { return false }
+        if case .failure = commentsLoadState {
+            return true
+        }
+        return commentsLastSuccessfulDownloadAt == nil || synchronization.lastRefreshFailureMessage != nil
+    }
+
+    var isLoadingComments: Bool {
+        commentsLoadState == .idle || commentsLoadState == .loading
+            || (synchronization.isRefreshing && commentsLastSuccessfulDownloadAt == nil)
+    }
+
     public private(set) var commentsLoadState: ScreenLoadState<Void> = .idle
     /// This task's file attachments, in Vikunja's order (oldest first).
     /// Loaded via `loadAttachments()` on its own load state — same reasoning
     /// as `comments`: a failure here shouldn't blank the rest of the screen.
     public private(set) var attachments: [TaskAttachment] = []
     public private(set) var attachmentsLoadState: ScreenLoadState<Void> = .idle
-    /// `true` while an upload request is in flight — the view disables the
-    /// add affordance and shows a progress row.
+    public private(set) var isRefreshingAttachments = false
+    public private(set) var attachmentsRefreshFailed = false
+    public private(set) var isRetryingAttachments = false
+    public private(set) var openingAttachmentID: Int?
+    private var attachmentsAreOffline = false
+
+    public var attachmentsNotice: String? {
+        // Catalog failures own their notice. A comment sync failure is not
+        // evidence that a later attachment request is still offline.
+        guard attachmentsLoadState == .loaded, attachmentsRefreshFailed else { return nil }
+        if attachmentsAreOffline {
+            return String(localized: "You're offline. Connect to update attachments or open files.", bundle: .module)
+        }
+        return String(localized: "Couldn't update attachments. Showing saved information.", bundle: .module)
+    }
+
+    private var isPreparingAttachment = false
     public private(set) var isUploadingAttachment = false
+    var isAddingAttachment: Bool {
+        isPreparingAttachment || isUploadingAttachment
+    }
+
     public private(set) var isUpdatingDescriptionCheckbox = false
+    private(set) var isUpdatingReminders = false
 
     public var isLoading: Bool {
         loadState == .loading
@@ -84,16 +153,23 @@ public final class TaskDetailViewModel {
     private let projectRepository: ProjectRepositoryProtocol
     private let toastPresenter: ToastPresenting
     private let hapticPresenter: HapticFeedbackPresenting
-    /// Set by `AppContainer` so a quick-add opened while this task is on
-    /// screen defaults to the task's project. Optional so tests and any
-    /// caller that doesn't care can skip it.
-    private let quickAddContext: QuickAddContextTracking?
     /// Backs `reminderDeliveryWarning`. Optional, alongside `accountID`, so
     /// tests and any caller that doesn't care about the warning can skip
     /// both — in which case it always reads `nil`.
     private let notificationSettingsStore: NotificationSettingsStore?
     private let accountID: InstanceAccount.ID?
+    /// Loads images embedded in the description and comments. The view hands
+    /// it to `RichTextView` through the environment; `nil` shows them as
+    /// unavailable.
+    public let inlineImageLoader: (any InlineImageLoading)?
     private var cachedRelatedTaskIDs: Set<EntityID> = []
+    /// Passed through to `makeQuickAddTaskViewModel`'s `QuickAddTaskViewModel`
+    /// so an inline-created relation gets the same `#Project`/`p1` shortcut
+    /// parsing and live project-screen refresh as the tab bar's own
+    /// quick-add. Optional so tests and any caller that doesn't care can
+    /// skip both — in which case the inline sheet just has shortcuts off.
+    private let syntaxStore: QuickAddSyntaxStore?
+    private let taskChangeBroadcaster: TaskChangeBroadcasting?
 
     /// Bumped at the start of every operation that will eventually write
     /// `task` back — `load()`, `persist(previous:)`, `toggleLabel(_:)`,
@@ -152,9 +228,11 @@ public final class TaskDetailViewModel {
         projectRepository: ProjectRepositoryProtocol,
         toastPresenter: ToastPresenting,
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
-        quickAddContext: QuickAddContextTracking? = nil,
         notificationSettingsStore: NotificationSettingsStore? = nil,
         accountID: InstanceAccount.ID? = nil,
+        inlineImageLoader: (any InlineImageLoading)? = nil,
+        syntaxStore: QuickAddSyntaxStore? = nil,
+        taskChangeBroadcaster: TaskChangeBroadcasting? = nil,
     ) {
         self.synchronization = LocalScreenSync(
             trigger: syncTrigger, localData: localData, toastPresenter: toastPresenter,
@@ -169,25 +247,16 @@ public final class TaskDetailViewModel {
         self.projectRepository = projectRepository
         self.toastPresenter = toastPresenter
         self.hapticPresenter = hapticPresenter
-        self.quickAddContext = quickAddContext
         self.notificationSettingsStore = notificationSettingsStore
         self.accountID = accountID
+        self.inlineImageLoader = inlineImageLoader
+        self.syntaxStore = syntaxStore
+        self.taskChangeBroadcaster = taskChangeBroadcaster
         updateRelatedTaskIDsCache()
     }
 
-    /// Call from the view's `onAppear`/`onDisappear`: while this task is the
-    /// visible screen, a quick-add from the tab-bar FAB defaults to the
-    /// task's project instead of the account default.
-    public func markVisible() {
-        quickAddContext?.enterProjectScope(project)
-    }
-
-    public func markHidden() {
-        quickAddContext?.exitProjectScope(project)
-    }
-
     public func load() async {
-        guard !isDeletingOrDeleted else { return }
+        guard !isDeletingOrDeleted, !Task.isCancelled else { return }
         taskWriteToken += 1
         let token = taskWriteToken
         let hadContent = loadState == .loaded
@@ -195,27 +264,27 @@ public final class TaskDetailViewModel {
             loadState = .loading
         }
         do {
+            try Task.checkCancellation()
             let fetched = try await repository.fetchTask(id: task.id)
+            try Task.checkCancellation()
+            guard token == taskWriteToken else { return }
+            await loadRequestedLabels()
+            try Task.checkCancellation()
             guard token == taskWriteToken else { return }
             task = fetched
             updateRelatedTaskIDsCache()
             loadState = .loaded
-            if hasRequestedLabels {
-                await loadAllLabels()
-            }
-        } catch let error as VikunjaError {
-            guard token == taskWriteToken else { return }
-            if hadContent {
-                toastPresenter.show(error.displayMessage, style: .error)
-            } else {
-                loadState = .failure(error.displayMessage)
-            }
         } catch {
             guard token == taskWriteToken else { return }
+            if error is CancellationError || Task.isCancelled {
+                loadState = hadContent ? .loaded : .idle
+                return
+            }
+            let message = (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
             if hadContent {
-                toastPresenter.show(error.localizedDescription, style: .error)
+                toastPresenter.show(message, style: .error)
             } else {
-                loadState = .failure(error.localizedDescription)
+                loadState = .failure(message)
             }
         }
     }
@@ -226,10 +295,11 @@ public final class TaskDetailViewModel {
     public func toggleDone() async {
         let previous = task
         task.isDone.toggle()
-        if task.isDone {
+        if let message = await persist(previous: previous, completionTarget: !previous.isDone) {
+            toastPresenter.show(message, style: .error)
+        } else if task.isDone {
             hapticPresenter.play(.success)
         }
-        await persist(previous: previous)
     }
 
     /// Sets (or clears, via `nil`) the due date and persists it, rolling back
@@ -281,31 +351,41 @@ public final class TaskDetailViewModel {
         }
     }
 
-    /// Appends a new reminder and persists it, rolling back on failure the
-    /// same way `toggleDone()` does.
-    public func addReminder(_ reminder: TaskReminder) async {
-        let previous = task
-        task.reminders.append(reminder)
-        await persist(previous: previous)
+    func addReminder(_ reminder: TaskReminder) async -> String? {
+        await saveReminders(task.reminders + [reminder])
     }
 
-    /// Replaces the reminder at `index` and persists it, rolling back on
-    /// failure the same way `toggleDone()` does. A no-op if `index` is stale
-    /// (the reminder list changed underneath the caller).
-    public func updateReminder(at index: Int, to reminder: TaskReminder) async {
-        guard task.reminders.indices.contains(index) else { return }
-        let previous = task
-        task.reminders[index] = reminder
-        await persist(previous: previous)
+    func addReminderFromDetail(_ reminder: TaskReminder) async {
+        if let message = await addReminder(reminder), !Task.isCancelled {
+            toastPresenter.show(message, style: .error)
+        }
     }
 
-    /// Removes the reminder at `index` and persists it, rolling back on
-    /// failure the same way `toggleDone()` does. A no-op if `index` is stale.
-    public func removeReminder(at index: Int) async {
-        guard task.reminders.indices.contains(index) else { return }
+    func updateReminder(at index: Int, matching original: TaskReminder, to reminder: TaskReminder) async -> String? {
+        guard task.reminders.indices.contains(index), task.reminders[index] == original else {
+            return String(localized: "This reminder has changed. Try again.", bundle: .module)
+        }
+        var reminders = task.reminders
+        reminders[index] = reminder
+        return await saveReminders(reminders)
+    }
+
+    func removeReminder(at index: Int, matching original: TaskReminder) async -> String? {
+        guard task.reminders.indices.contains(index), task.reminders[index] == original else {
+            return String(localized: "This reminder has changed. Try again.", bundle: .module)
+        }
+        var reminders = task.reminders
+        reminders.remove(at: index)
+        return await saveReminders(reminders)
+    }
+
+    private func saveReminders(_ reminders: [TaskReminder]) async -> String? {
+        guard !isUpdatingReminders, !isDeletingOrDeleted, !Task.isCancelled else { return nil }
+        isUpdatingReminders = true
+        defer { isUpdatingReminders = false }
         let previous = task
-        task.reminders.remove(at: index)
-        await persist(previous: previous)
+        task.reminders = reminders
+        return await persist(previous: previous)
     }
 
     /// Loads every label on the instance, for the label picker sheet. Failures
@@ -314,17 +394,22 @@ public final class TaskDetailViewModel {
     /// suggestions to pick from.
     public func loadAllLabels() async {
         hasRequestedLabels = true
-        allLabels = await (try? labelRepository.fetchLabels()) ?? allLabels
+        labelCatalogVersion += 1
+        let version = labelCatalogVersion
+        if let catalog = try? await labelRepository.fetchLabelCatalog(), version == labelCatalogVersion {
+            labelCatalog = catalog
+        }
     }
 
     /// Adds or removes `label` from the task, optimistically, rolling back if
     /// the server rejects it — mirrors `toggleDone()`.
     public func toggleLabel(_ label: Label) async {
+        let label = labelCatalog.canonicalLabel(label)
         let previous = task
         taskWriteToken += 1
         let token = taskWriteToken
-        if task.labels.contains(where: { $0.id == label.id }) {
-            task.labels.removeAll { $0.id == label.id }
+        if task.labels.contains(where: { labelCatalog.canonicalID(for: $0.id) == label.id }) {
+            task.labels.removeAll { labelCatalog.canonicalID(for: $0.id) == label.id }
             do {
                 try await labelRepository.removeLabel(label.id, fromTask: task.id)
             } catch {
@@ -342,16 +427,28 @@ public final class TaskDetailViewModel {
         }
     }
 
+    private func loadRequestedLabels() async {
+        if hasRequestedLabels {
+            await loadAllLabels()
+        }
+    }
+
     /// Creates a new label on the instance and attaches it to the task.
     /// If attachment fails, the created label remains available in the picker
     /// for retry, but is not selected on the task.
-    public func createAndAddLabel(title: String, hexColor: String) async {
+    @discardableResult
+    public func createAndAddLabel(title: String, hexColor: String) async -> Label? {
         guard let created = try? await labelRepository.create(Label(id: 0, title: title, hexColor: hexColor)) else {
-            return
+            return nil
         }
         hasRequestedLabels = true
-        allLabels.append(created)
+        labelCatalogVersion += 1
+        labelCatalog.labels.append(created)
         await toggleLabel(created)
+        await loadAllLabels()
+        let canonical = labelCatalog.canonicalLabel(created)
+        let attached = task.labels.contains { labelCatalog.canonicalID(for: $0.id) == canonical.id }
+        return attached ? canonical : nil
     }
 
     /// Adds `relation` under `kind` to the task, optimistically, rolling back
@@ -359,17 +456,27 @@ public final class TaskDetailViewModel {
     /// display fields (title/isDone/projectID) come from wherever the caller
     /// found the other task (e.g. a search/picker), since Vikunja's
     /// create-relation response only echoes ids, not those fields.
-    public func addRelation(_ relation: TaskRelation, kind: RelationKind) async {
+    /// `showsToast` is `false` for the inline-create flow
+    /// (`makeQuickAddTaskViewModel`), which shows its own combined
+    /// creation+linking toast instead. Returns whether the link stuck, so
+    /// that caller can tell its own toast apart; every other caller ignores it.
+    @discardableResult
+    public func addRelation(_ relation: TaskRelation, kind: RelationKind, showsToast: Bool = true) async -> Bool {
         let previous = task
         taskWriteToken += 1
         let token = taskWriteToken
         insertRelation(relation, kind: kind)
         do {
             try await relationRepository.addRelation(kind: kind, otherTaskID: relation.id, toTask: task.id)
-            toastPresenter.show(String(localized: "Relation added", bundle: .module), style: .success)
+            if showsToast {
+                toastPresenter.show(String(localized: "Relation added", bundle: .module), style: .success)
+            }
+            return true
         } catch {
-            guard token == taskWriteToken else { return }
-            task = previous
+            if token == taskWriteToken {
+                task = previous
+            }
+            return false
         }
     }
 
@@ -558,10 +665,42 @@ public final class TaskDetailViewModel {
         )
     }
 
-    /// Loads this task's comments. Failures surface into `commentsLoadState`
-    /// (mirroring `load()`) rather than being swallowed like `allLabels`'s
-    /// lazy load — comments are always-visible content on this screen, not a
-    /// picker's suggestions, so a failure here is worth showing.
+    /// Builds a `QuickAddTaskViewModel` for creating the other side of a
+    /// relation inline, from the "add relation"/"add subtask" picker, reusing
+    /// this view model's own repositories — same reasoning as
+    /// `makeDuplicateTaskViewModel()`. `prefilledTitle` is whatever the user
+    /// had already typed into the picker's search field; `relationKind` is
+    /// `.subtask` from the Subtasks section's own "Add" button, or whichever
+    /// kind `RelationKindPickerSheet` returned for the generic Relations
+    /// flow. The returned view model's `onTaskCreated` links the newly
+    /// created task back to this one via `addRelation`, suppressing that
+    /// call's own toast since the quick-add sheet shows one combined message.
+    public func makeQuickAddTaskViewModel(prefilledTitle: String, relationKind: RelationKind) -> QuickAddTaskViewModel {
+        let viewModel = QuickAddTaskViewModel(
+            preselectedProjectID: project.id,
+            preselectedProject: project,
+            taskRepository: repository,
+            projectRepository: projectRepository,
+            toastPresenter: toastPresenter,
+            taskChangeBroadcaster: taskChangeBroadcaster,
+            syntaxStore: syntaxStore,
+            labelRepository: labelRepository,
+            relationContext: QuickAddRelationContext(kind: relationKind, parentTaskTitle: task.title),
+            onTaskCreated: { [weak self] created in
+                guard let self else { return false }
+                let relation = TaskRelation(
+                    id: created.id, title: created.title,
+                    isDone: created.isDone, projectID: created.projectID,
+                )
+                return await addRelation(relation, kind: relationKind, showsToast: false)
+            },
+        )
+        viewModel.input = prefilledTitle
+        return viewModel
+    }
+
+    /// Loads this task's comments and exposes initial failures so the detail
+    /// screen can provide a retry action.
     public func loadComments() async {
         guard !isDeletingOrDeleted else { return }
         commentsWriteToken += 1
@@ -571,33 +710,31 @@ public final class TaskDetailViewModel {
             commentsLoadState = .loading
         }
         do {
-            let fetched = try await commentRepository.fetchComments(taskID: task.id)
+            let snapshot = try await commentRepository.fetchCommentSnapshot(taskID: task.id)
+            try Task.checkCancellation()
             guard token == commentsWriteToken else { return }
-            comments = fetched
+            comments = snapshot.comments
+            commentsLastSuccessfulDownloadAt = snapshot.lastSuccessfulDownloadAt
+            commentsAreLocalOnly = snapshot.isLocalOnly
             commentsLoadState = .loaded
-        } catch let error as VikunjaError {
+        } catch is CancellationError {
             guard token == commentsWriteToken else { return }
-            if hadContent {
-                toastPresenter.show(error.displayMessage, style: .error)
-            } else {
-                commentsLoadState = .failure(error.displayMessage)
-            }
+            commentsLoadState = hadContent ? .loaded : .idle
         } catch {
             guard token == commentsWriteToken else { return }
+            let message = (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
             if hadContent {
-                toastPresenter.show(error.localizedDescription, style: .error)
+                toastPresenter.show(message, style: .error)
             } else {
-                commentsLoadState = .failure(error.localizedDescription)
+                commentsLoadState = .failure(message)
             }
         }
     }
 
-    /// Loads this task's attachments. Failures surface into
-    /// `attachmentsLoadState`, the same as `loadComments()`.
+    /// Shows saved metadata before requesting a complete server catalog.
+    /// Background failures preserve the list and use an inline notice.
     public func loadAttachments() async {
         guard !isDeletingOrDeleted else { return }
-        // Same reasoning as `loadComments()`'s early exit - no attachments
-        // can exist server-side before the task itself does.
         guard let taskID else {
             attachments = []
             attachmentsLoadState = .loaded
@@ -605,30 +742,63 @@ public final class TaskDetailViewModel {
         }
         attachmentsWriteToken += 1
         let token = attachmentsWriteToken
-        let hadContent = attachmentsLoadState == .loaded
+        var hadContent = attachmentsLoadState == .loaded || !attachments.isEmpty
+        attachmentsRefreshFailed = false
+        attachmentsAreOffline = false
+        isRefreshingAttachments = true
+        defer {
+            if token == attachmentsWriteToken {
+                isRefreshingAttachments = false
+            }
+        }
         if !hadContent {
             attachmentsLoadState = .loading
         }
         do {
+            if !hadContent {
+                hadContent = await restoreCachedAttachments(taskID: taskID, token: token)
+            }
+            try Task.checkCancellation()
+            guard token == attachmentsWriteToken else { return }
             let fetched = try await attachmentRepository.fetchAttachments(taskID: taskID)
+            try Task.checkCancellation()
             guard token == attachmentsWriteToken else { return }
             attachments = fetched
             attachmentsLoadState = .loaded
-        } catch let error as VikunjaError {
-            guard token == attachmentsWriteToken else { return }
-            if hadContent {
-                toastPresenter.show(error.displayMessage, style: .error)
-            } else {
-                attachmentsLoadState = .failure(error.displayMessage)
-            }
         } catch {
             guard token == attachmentsWriteToken else { return }
-            if hadContent {
-                toastPresenter.show(error.localizedDescription, style: .error)
-            } else {
-                attachmentsLoadState = .failure(error.localizedDescription)
-            }
+            handleAttachmentLoadFailure(error, hadContent: hadContent)
         }
+    }
+
+    public func retryAttachmentsDownload() async {
+        guard !isRetryingAttachments, !isRefreshingAttachments else { return }
+        isRetryingAttachments = true
+        defer { isRetryingAttachments = false }
+        await loadAttachments()
+    }
+
+    private func handleAttachmentLoadFailure(_ error: any Error, hadContent: Bool) {
+        if error is CancellationError {
+            attachmentsLoadState = hadContent ? .loaded : .idle
+        } else if hadContent {
+            attachmentsAreOffline = (error as? VikunjaError) == .offline
+            attachmentsRefreshFailed = true
+        } else {
+            let message = (error as? VikunjaError) == .offline
+                ? String(localized: "Connect to download this task's attachment list.", bundle: .module)
+                : (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
+            attachmentsLoadState = .failure(message)
+        }
+    }
+
+    private func restoreCachedAttachments(taskID: Int, token: Int) async -> Bool {
+        // Cache read failures must not prevent trying the server.
+        guard let snapshot = try? await attachmentRepository.cachedAttachmentSnapshot(taskID: taskID),
+              !Task.isCancelled, token == attachmentsWriteToken else { return false }
+        attachments = snapshot.attachments
+        attachmentsLoadState = .loaded
+        return true
     }
 
     /// Reads the file the user picked through `.fileImporter` off disk and
@@ -636,11 +806,42 @@ public final class TaskDetailViewModel {
     /// keeps the view passive — a read failure surfaces the same toast as any
     /// other unreadable pick, and the upload never starts.
     public func attachFile(at url: URL) async {
-        guard let picked = PickedFile(contentsOf: url) else {
-            reportAttachmentReadFailure()
-            return
+        await prepareAttachment {
+            await Task.detached { PickedFile(contentsOf: url) }.value
         }
-        await uploadAttachment(data: picked.data, fileName: picked.fileName, mimeType: picked.mimeType)
+    }
+
+    func canStartAddingAttachment() async -> Bool {
+        guard !isAddingAttachment, requireSyncedTaskID() != nil else { return false }
+        do {
+            try await attachmentRepository.checkAttachmentConnection()
+            return !Task.isCancelled
+        } catch {
+            reportAttachmentUploadFailure(error)
+            return false
+        }
+    }
+
+    func prepareAttachment(_ load: () async throws -> PickedFile?) async {
+        guard !isAddingAttachment else { return }
+        isPreparingAttachment = true
+        defer { isPreparingAttachment = false }
+        do {
+            let picked = try await load()
+            try Task.checkCancellation()
+            guard let picked else {
+                reportAttachmentReadFailure()
+                return
+            }
+            isPreparingAttachment = false
+            await uploadAttachment(data: picked.data, fileName: picked.fileName, mimeType: picked.mimeType)
+        } catch is CancellationError {
+            return
+        } catch {
+            if !Task.isCancelled {
+                reportAttachmentReadFailure()
+            }
+        }
     }
 
     /// Uploads one file and appends the server's created attachment(s) to
@@ -648,10 +849,12 @@ public final class TaskDetailViewModel {
     /// there's no optimistic placeholder — same reasoning as `addComment(_:)`).
     /// Surfaces a toast either way.
     public func uploadAttachment(data: Data, fileName: String, mimeType: String) async {
-        guard let taskID = requireSyncedTaskID() else { return }
+        guard !isAddingAttachment, !Task.isCancelled, let taskID = requireSyncedTaskID() else { return }
         isUploadingAttachment = true
+        let needsCatalog = attachmentsLoadState != .loaded
         defer { isUploadingAttachment = false }
         attachmentsWriteToken += 1
+        isRefreshingAttachments = false
         do {
             let created = try await attachmentRepository.uploadAttachment(
                 data: data,
@@ -659,32 +862,58 @@ public final class TaskDetailViewModel {
                 mimeType: mimeType,
                 toTask: taskID,
             )
+            guard !created.isEmpty else { throw TaskAttachmentUploadError.unconfirmed }
             // Guards against a slower, in-flight `loadAttachments()` having
             // already landed this same attachment by the time the upload
             // response comes back.
             let newAttachments = created.filter { new in !attachments.contains { $0.id == new.id } }
+            attachmentsWriteToken += 1
+            isRefreshingAttachments = false
             attachments.append(contentsOf: newAttachments)
+            attachmentsLoadState = .loaded
             toastPresenter.show(String(localized: "Attachment added", bundle: .module), style: .success)
-        } catch let error as VikunjaError {
-            toastPresenter.show(error.displayMessage, style: .error)
         } catch {
-            toastPresenter.show(error.localizedDescription, style: .error)
+            reportAttachmentUploadFailure(error)
         }
+        if needsCatalog {
+            await loadAttachments()
+        }
+    }
+
+    private func reportAttachmentUploadFailure(_ error: any Error) {
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
+        let message = switch error {
+        case VikunjaError.offline:
+            String(localized: "Connect to add attachments.", bundle: .module)
+        case let vikunjaError as VikunjaError:
+            vikunjaError.displayMessage
+        default:
+            error.localizedDescription
+        }
+        toastPresenter.show(message, style: .error)
     }
 
     /// Downloads an attachment's bytes for preview or sharing. Returns `nil`
     /// and surfaces a toast on failure — the caller shows nothing rather than
     /// a broken preview.
     public func attachmentData(for attachment: TaskAttachment) async -> Data? {
-        guard let taskID = requireSyncedTaskID() else { return nil }
+        guard let taskID = requireSyncedTaskID(), openingAttachmentID == nil else { return nil }
+        openingAttachmentID = attachment.id
+        defer { openingAttachmentID = nil }
         do {
-            return try await attachmentRepository.downloadAttachment(
+            let data = try await attachmentRepository.downloadAttachment(
                 attachment.id,
                 fromTask: taskID,
                 previewSize: nil,
             )
+            try Task.checkCancellation()
+            return data
+        } catch is CancellationError {
+            return nil
         } catch let error as VikunjaError {
-            toastPresenter.show(error.displayMessage, style: .error)
+            let message = error == .offline
+                ? String(localized: "Connect to open this file.", bundle: .module) : error.displayMessage
+            toastPresenter.show(message, style: .error)
             return nil
         } catch {
             toastPresenter.show(error.localizedDescription, style: .error)
@@ -702,6 +931,26 @@ public final class TaskDetailViewModel {
         return AttachmentPreviewFile.write(data, named: attachment.fileName)
     }
 
+    /// Downloads the original of an image embedded in the description or a
+    /// comment and stages it for QuickLook, the same way
+    /// `attachmentPreviewURL(for:)` does for the attachment list. Returns
+    /// `nil` (with a toast) when it can't be loaded.
+    public func inlineImagePreviewURL(for image: RichTextImage) async -> URL? {
+        guard let inlineImageLoader else { return nil }
+        do {
+            let data = try await inlineImageLoader.imageData(for: image.source, variant: .original)
+            // Shared downloads may finish after this screen's request was cancelled.
+            try Task.checkCancellation()
+            let baseName = image.alt ?? String(localized: "Image", bundle: .module)
+            return AttachmentPreviewFile.write(data, named: AttachmentPreviewFile.imageFileName(baseName, for: data))
+        } catch is CancellationError {
+            return nil
+        } catch {
+            toastPresenter.show(String(localized: "Couldn't open the image", bundle: .module), style: .error)
+            return nil
+        }
+    }
+
     /// Deletes `attachment`, optimistically removing it and restoring the
     /// whole list if the server rejects it — mirrors `deleteComment(_:)`.
     public func deleteAttachment(_ attachment: TaskAttachment) async {
@@ -709,9 +958,13 @@ public final class TaskDetailViewModel {
         let previous = attachments
         attachmentsWriteToken += 1
         let token = attachmentsWriteToken
+        isRefreshingAttachments = false
         attachments.removeAll { $0.id == attachment.id }
         do {
             try await attachmentRepository.deleteAttachment(attachment.id, fromTask: taskID)
+            attachmentsWriteToken += 1
+            isRefreshingAttachments = false
+            attachments.removeAll { $0.id == attachment.id }
             toastPresenter.show(String(localized: "Attachment deleted", bundle: .module), style: .success)
         } catch {
             guard token == attachmentsWriteToken else { return }
@@ -732,9 +985,10 @@ public final class TaskDetailViewModel {
     /// a local id and the cached current user as author), so this appends
     /// straight away; the queued create later rewrites it with the server's
     /// id/author/timestamps.
-    public func addComment(_ text: String) async {
+    @discardableResult
+    public func addComment(_ text: String) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return false }
         commentsWriteToken += 1
         do {
             let created = try await commentRepository.addComment(trimmed, toTask: task.id)
@@ -746,8 +1000,10 @@ public final class TaskDetailViewModel {
             if !comments.contains(where: { $0.id == created.id }) {
                 comments.append(created)
             }
+            return true
         } catch {
             toastPresenter.show(String(localized: "Couldn't post comment", bundle: .module), style: .error)
+            return false
         }
     }
 
@@ -759,8 +1015,7 @@ public final class TaskDetailViewModel {
     /// blank text or an unknown comment id.
     public func editComment(_ comment: TaskComment, newText: String) async {
         let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        guard comments.contains(where: { $0.id == comment.id }) else { return }
+        guard !trimmed.isEmpty, comments.contains(where: { $0.id == comment.id }) else { return }
         commentsWriteToken += 1
         do {
             let updated = try await commentRepository.updateComment(comment.id, text: trimmed, onTask: task.id)
@@ -880,7 +1135,7 @@ public final class TaskDetailViewModel {
     /// response as-is is what keeps those sections from disappearing after an
     /// edit.
     @discardableResult
-    private func persist(previous: VikunjaTask) async -> String? {
+    private func persist(previous: VikunjaTask, completionTarget: Bool? = nil) async -> String? {
         taskWriteToken += 1
         let token = taskWriteToken
         do {
@@ -894,6 +1149,9 @@ public final class TaskDetailViewModel {
         } catch {
             guard token == taskWriteToken else { return nil }
             task = previous
+            if let completionTarget, let error = error as? VikunjaError {
+                return error.completionFailureMessage(isDone: completionTarget)
+            }
             return (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
         }
         return nil
@@ -909,6 +1167,11 @@ public final class TaskDetailViewModel {
 
     public func observeLocalChanges() async {
         await synchronization.observe { await load(); await loadComments() }
+    }
+
+    public func retryCommentsDownload() async {
+        guard canRetryCommentsDownload else { return }
+        await synchronization.refresh(scope: .comments(task.id), reload: { await loadComments() })
     }
 
     public func refresh() async {

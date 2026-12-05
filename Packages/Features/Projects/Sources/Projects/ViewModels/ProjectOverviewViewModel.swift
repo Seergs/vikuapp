@@ -12,6 +12,8 @@ import VikuUI
 @MainActor
 @Observable
 public final class ProjectOverviewViewModel {
+    public let bulkSelection: TaskBulkSelection
+    public let overdueRescheduler: OverdueRescheduler
     public private(set) var project: Project
     /// This project's direct children. Seeded at construction from the
     /// already-built tree (`ProjectsListViewModel.tree(from:)`) so the first
@@ -24,6 +26,21 @@ public final class ProjectOverviewViewModel {
     /// revisit to this screen correct, not just fast.
     public private(set) var subprojects: [ProjectNode]
     public private(set) var tasks: [VikunjaTask] = []
+    /// Account-local owners of tasks in a saved filter. Retained if a catalog read fails.
+    public private(set) var projectsByID: [EntityID: Project] = [:]
+
+    public func project(for task: VikunjaTask) -> Project? {
+        if project.kind == .project, project.id == task.projectID {
+            return project
+        }
+        return projectsByID[task.projectID]
+    }
+
+    /// Keep detail and duplication attached to the real owner even when its metadata is unavailable.
+    public func taskProject(for task: VikunjaTask) -> Project {
+        project(for: task) ?? Project(id: task.projectID, title: "")
+    }
+
     public private(set) var loadState: ScreenLoadState<Void> = .idle
     /// Reachability state drives the saved-filter snapshot notice. Regular
     /// projects and Favorites don't need to expose the filter-query caveat.
@@ -32,17 +49,33 @@ public final class ProjectOverviewViewModel {
     /// for projects and saved filters. Saved filters also require confirmed connectivity;
     /// Favorites have no Kanban view.
     public var supportsKanban: Bool {
-        hasKanbanSupport && (project.kind != .savedFilter || (hasReachability && !isOffline))
+        kanbanSupport == true && (project.kind != .savedFilter || (hasReachability && !isOffline))
     }
 
-    private var hasKanbanSupport = false
+    private(set) var kanbanSupport: Bool?
     private var hasReachability = false
-    /// This saved filter's raw query (e.g. `priority >= 3 && done = false`),
-    /// shown read-only under its badge. `nil` for a real project or
+
+    var rememberedView: ProjectViewSelection {
+        viewPreferences?.selection(for: project.id) ?? .list
+    }
+
+    func rememberView(_ selection: ProjectViewSelection) {
+        viewPreferences?.setSelection(selection, for: project.id)
+    }
+
+    /// This saved filter's raw query (e.g. `priority >= 3 && done = false`).
+    /// `nil` for a real project or
     /// Favorites, and also `nil` if the fetch fails or the filter has no
     /// query set - either way the query line just doesn't render, no error
     /// banner for what's a nice-to-have display. See `SavedFilterDetail`.
     public private(set) var savedFilterQuery: String?
+    /// Read-only presentation resolved from account-local catalogs. Missing
+    /// projects or labels retain their IDs; the raw query is never rewritten.
+    public var savedFilterDisplayQuery: String? {
+        savedFilterQuery == nil ? nil : savedFilterDisplaySegments.map(\.text).joined()
+    }
+
+    public private(set) var savedFilterDisplaySegments: [FilterQueryFormatter.Segment] = []
     /// Each subproject's own task completion count, keyed by project id, for
     /// the "Subprojects" cards. Fetched alongside this project's own tasks
     /// since `ProjectNode` only carries project metadata, not tasks.
@@ -53,7 +86,11 @@ public final class ProjectOverviewViewModel {
     public private(set) var allProjects: [Project] = []
     /// Every label on the instance, for the label picker sheet - loaded
     /// lazily via `loadAllLabels()`, mirroring `allProjects`.
-    public private(set) var allLabels: [Label] = []
+    public private(set) var labelCatalog = LabelCatalog(labels: [])
+    public var allLabels: [Label] {
+        labelCatalog.labels
+    }
+
     /// Candidates for the "add relation" task picker, from the most recent
     /// `searchTasksForRelation(for:query:)` call.
     public private(set) var relationSearchResults: [VikunjaTask] = []
@@ -87,7 +124,10 @@ public final class ProjectOverviewViewModel {
     }
 
     private let repository: TaskRepositoryProtocol
+    private let bulkUpdateRepository: TaskBulkUpdateRepositoryProtocol
     private let projectRepository: ProjectRepositoryProtocol
+    private var hasRequestedLabels = false
+    private var labelCatalogVersion = 0
     private let labelRepository: LabelRepositoryProtocol
     private let relationRepository: TaskRelationRepositoryProtocol
     /// Only consulted when `project.kind == .savedFilter` — its local-first
@@ -96,6 +136,7 @@ public final class ProjectOverviewViewModel {
     private let filterRepository: FilterRepositoryProtocol
     private let capabilityProvider: CapabilityProvider
     private let kanbanRepository: KanbanBoardRepositoryProtocol?
+    private let viewPreferences: ProjectViewPreferenceStoring?
     private let mutator: TaskListMutator
     private let taskSortStore: TaskSortStore
     private let toastPresenter: ToastPresenting
@@ -114,18 +155,25 @@ public final class ProjectOverviewViewModel {
     private var loadVersion = 0
     private var completionState = TaskCompletionState()
 
+    /// Finish an individual local write before allowing a bulk selection.
+    var hasPendingCompletionWrites: Bool {
+        completionState.hasPendingChanges
+    }
+
     public init(
         syncTrigger: SyncTriggering,
         localData: LocalDataObserving,
         project: Project,
         subprojects: [ProjectNode] = [],
         repository: TaskRepositoryProtocol,
+        bulkUpdateRepository: TaskBulkUpdateRepositoryProtocol,
         projectRepository: ProjectRepositoryProtocol,
         labelRepository: LabelRepositoryProtocol,
         relationRepository: TaskRelationRepositoryProtocol,
         filterRepository: FilterRepositoryProtocol,
         capabilityProvider: CapabilityProvider = NoopCapabilityProvider(),
         kanbanRepository: KanbanBoardRepositoryProtocol? = nil,
+        viewPreferences: ProjectViewPreferenceStoring? = nil,
         toastPresenter: ToastPresenting,
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
         taskSortStore: TaskSortStore,
@@ -138,18 +186,22 @@ public final class ProjectOverviewViewModel {
             }
         },
     ) {
+        self.bulkSelection = TaskBulkSelection(toastPresenter: toastPresenter)
+        self.overdueRescheduler = OverdueRescheduler(toastPresenter: toastPresenter)
         self.synchronization = LocalScreenSync(
             trigger: syncTrigger, localData: localData, toastPresenter: toastPresenter,
         )
         self.project = project
         self.subprojects = subprojects
         self.repository = repository
+        self.bulkUpdateRepository = bulkUpdateRepository
         self.projectRepository = projectRepository
         self.labelRepository = labelRepository
         self.relationRepository = relationRepository
         self.filterRepository = filterRepository
         self.capabilityProvider = capabilityProvider
         self.kanbanRepository = kanbanRepository
+        self.viewPreferences = viewPreferences
         self.taskSortStore = taskSortStore
         self.mutator = TaskListMutator(
             repository: repository,
@@ -194,10 +246,12 @@ public final class ProjectOverviewViewModel {
     /// Keeps the offline notice and saved-filter Kanban availability in step with connectivity while this screen
     /// is visible. The view owns the task so SwiftUI cancels the stream when
     /// the screen disappears.
-    public func observeReachability() async {
+    public func observeReachability(onUpdate: (Bool) -> Void = { _ in }) async {
         for await isReachable in await reachabilityUpdates() {
+            guard !Task.isCancelled else { return }
             isOffline = !isReachable
             hasReachability = true
+            onUpdate(isReachable)
         }
     }
 
@@ -220,49 +274,61 @@ public final class ProjectOverviewViewModel {
     /// app relaunches. A failed project re-fetch fails the whole load, same
     /// as a failed `tasks`/`subprojects` fetch already does.
     public func load() async {
+        guard !Task.isCancelled else { return }
         loadVersion += 1
         let version = loadVersion
         let hadContent = loadState == .loaded
         if !hadContent {
             loadState = .loading
         }
-        async let kanbanSupport = resolveKanbanSupport()
+        async let resolvedKanbanSupport = resolveKanbanSupport()
         do {
+            try Task.checkCancellation()
             let fetchedProject = try await projectRepository.fetchProject(id: project.id)
             let fetchedTasks = try await repository.fetchTasks(projectID: fetchedProject.id)
             let fetchedSubprojects = try await Self.fetchSubprojects(
-                parentID: fetchedProject.id, repository: projectRepository,
+                project: fetchedProject, repository: projectRepository,
             )
-            let summaries = await Self.fetchSubprojectSummaries(fetchedSubprojects, repository: repository)
-            var query: String?
-            if let filterID = fetchedProject.savedFilterID {
-                query = try? await filterRepository.fetchFilter(id: filterID).query
+            let summaries = try await Self.fetchSubprojectSummaries(fetchedSubprojects, repository: repository)
+            let catalog = fetchedProject.kind == .savedFilter
+                ? try? await projectRepository.fetchProjects() : nil
+            let owners = catalog.map { Dictionary(
+                $0.realProjectsOnly().map { ($0.id, $0) },
+                uniquingKeysWith: { _, latest in latest },
+            ) } ?? projectsByID
+            let query = await loadFilterQuery(for: fetchedProject, projects: Array(owners.values))
+            await loadRequestedLabels()
+            try Task.checkCancellation()
+            guard version == loadVersion, !Task.isCancelled else { return }
+            if project.id != fetchedProject.id,
+               viewPreferences?.selection(for: fetchedProject.id) == nil,
+               let selection = viewPreferences?.selection(for: project.id) {
+                viewPreferences?.setSelection(selection, for: fetchedProject.id)
             }
-            guard version == loadVersion else { return }
             project = fetchedProject
+            projectsByID = owners
             tasks = completionState.applying(to: fetchedTasks)
             subprojects = fetchedSubprojects
             subprojectTaskSummaries = summaries
-            savedFilterQuery = query?.isEmpty == false ? query : nil
+            savedFilterQuery = query.raw
+            savedFilterDisplaySegments = query.segments
             loadState = .loaded
-        } catch let error as VikunjaError {
-            guard version == loadVersion else { return }
-            if hadContent {
-                toastPresenter.show(error.displayMessage, style: .error)
-            } else {
-                loadState = .failure(error.displayMessage)
-            }
         } catch {
             guard version == loadVersion else { return }
+            if error is CancellationError || Task.isCancelled {
+                loadState = hadContent ? .loaded : .idle
+                return
+            }
+            let message = (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
             if hadContent {
-                toastPresenter.show(error.localizedDescription, style: .error)
+                toastPresenter.show(message, style: .error)
             } else {
-                loadState = .failure(error.localizedDescription)
+                loadState = .failure(message)
             }
         }
-        let serverSupportsKanban = await kanbanSupport
-        guard version == loadVersion else { return }
-        hasKanbanSupport = project.kind != .favorites && serverSupportsKanban
+        let serverSupportsKanban = await resolvedKanbanSupport
+        guard version == loadVersion, !Task.isCancelled else { return }
+        kanbanSupport = project.kind != .favorites && serverSupportsKanban
     }
 
     private func resolveKanbanSupport() async -> Bool {
@@ -273,17 +339,46 @@ public final class ProjectOverviewViewModel {
         return await capabilityProvider.supports(.apiV2)
     }
 
-    /// This project's current direct children, straight from the server —
+    private func loadFilterQuery(for project: Project, projects: [Project]) async -> (raw: String?, segments: [FilterQueryFormatter.Segment]) {
+        guard let filterID = project.savedFilterID,
+              let query = try? await filterRepository.fetchFilter(id: filterID).query,
+              !query.isEmpty else { return (nil, []) }
+        return await (query, resolveFilterNames(query, projects: projects))
+    }
+
+    /// Catalog reads use the injected offline repositories. Each catalog can
+    /// fail independently without hiding names available in the other one.
+    private func resolveFilterNames(_ query: String, projects: [Project]) async -> [FilterQueryFormatter.Segment] {
+        async let labels = try? labelRepository.fetchLabels()
+        let projectTitles = projects.reduce(into: [Int: String]()) { titles, project in
+            if let id = project.id.remoteValue {
+                titles[id] = project.title
+            }
+        }
+        let labelTitles = await (labels ?? []).reduce(into: [Int: String]()) { titles, label in
+            if let id = label.id.remoteValue {
+                titles[id] = label.title
+            }
+        }
+        return FilterQueryFormatter.displaySegments(
+            query, labelTitle: { labelTitles[$0] }, projectTitle: { projectTitles[$0] },
+        )
+    }
+
+    /// This project's current direct children from the project repository —
     /// mirrors `ProjectsListViewModel.tree(from:)`'s own filtering (drop
     /// archived, order by position) but only one level deep, since this
     /// screen only ever shows direct children as "Subprojects" cards.
     private static func fetchSubprojects(
-        parentID: EntityID,
+        project: Project,
         repository: ProjectRepositoryProtocol,
     ) async throws -> [ProjectNode] {
-        try await repository.fetchProjects()
-            .filter { !$0.isArchived && $0.parentProjectID == parentID }
-            .sorted { $0.position < $1.position }
+        // Virtual projects cannot have children. A filter's catalog is only
+        // needed for names, so its failure must not fail the whole screen.
+        guard project.kind == .project else { return [] }
+        return try await repository.fetchProjects()
+            .filter { !$0.isArchived && $0.parentProjectID == project.id }
+            .sorted(by: ProjectNode.precedesAmongSiblings)
             .map { ProjectNode(project: $0) }
     }
 
@@ -294,16 +389,25 @@ public final class ProjectOverviewViewModel {
     private static func fetchSubprojectSummaries(
         _ nodes: [ProjectNode],
         repository: TaskRepositoryProtocol,
-    ) async -> [EntityID: TaskSummary] {
-        await withTaskGroup(of: (EntityID, TaskSummary)?.self) { group in
+    ) async throws -> [EntityID: TaskSummary] {
+        try await withThrowingTaskGroup(of: (EntityID, TaskSummary)?.self) { group in
             for node in nodes {
                 group.addTask {
-                    guard let tasks = try? await repository.fetchTasks(projectID: node.id) else { return nil }
-                    return (node.id, TaskSummary(done: tasks.filter(\.isDone).count, total: tasks.count))
+                    do {
+                        try Task.checkCancellation()
+                        let tasks = try await repository.fetchTasks(projectID: node.id)
+                        try Task.checkCancellation()
+                        return (node.id, TaskSummary(done: tasks.filter(\.isDone).count, total: tasks.count))
+                    } catch {
+                        if error is CancellationError || Task.isCancelled {
+                            throw CancellationError()
+                        }
+                        return nil
+                    }
                 }
             }
             var summaries: [EntityID: TaskSummary] = [:]
-            for await result in group {
+            for try await result in group {
                 if let (id, summary) = result {
                     summaries[id] = summary
                 }
@@ -316,6 +420,7 @@ public final class ProjectOverviewViewModel {
     /// local flip back if the server rejects it — so a failed request never
     /// leaves the row showing a state the server doesn't actually have.
     public func toggleDone(_ task: VikunjaTask) async {
+        guard !bulkSelection.isSelecting, !bulkSelection.isPerformingAction else { return }
         guard let index = tasks.firstIndex(where: { $0.id == task.id }),
               tasks[index].isDone == task.isDone else { return }
         let original = tasks[index]
@@ -332,12 +437,12 @@ public final class ProjectOverviewViewModel {
     /// Sets a task's priority, persists the change, and rolls the local edit
     /// back if the server rejects it - mirrors `toggleDone(_:)`.
     public func setPriority(_ task: VikunjaTask, to priority: VikunjaTask.Priority) async {
+        guard let original = await taskForMutation(task) else { return }
         loadVersion += 1
-        guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return }
-        var updated = task
+        var updated = original
         updated.priority = priority
-        tasks[index] = updated
-        let result = await mutator.persistSetPriority(updated: updated, original: task)
+        replaceVisibleTask(updated)
+        let result = await mutator.persistSetPriority(updated: updated, original: original)
         acceptMutationResult(result, replacing: updated)
     }
 
@@ -345,12 +450,12 @@ public final class ProjectOverviewViewModel {
     /// and rolls the local edit back if the server rejects it - mirrors
     /// `setPriority(_:to:)`.
     public func setDueDate(_ task: VikunjaTask, to dueDate: Date?) async {
+        guard let original = await taskForMutation(task) else { return }
         loadVersion += 1
-        guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return }
-        var updated = task
+        var updated = original
         updated.dueDate = dueDate
-        tasks[index] = updated
-        let result = await mutator.persistSetDueDate(updated: updated, original: task)
+        replaceVisibleTask(updated)
+        let result = await mutator.persistSetDueDate(updated: updated, original: original)
         acceptMutationResult(result, replacing: updated)
     }
 
@@ -360,38 +465,62 @@ public final class ProjectOverviewViewModel {
     /// task update endpoint, so this routes through the label repository
     /// rather than `mutator.persistSetPriority`'s `repository.update(_:)`.
     public func toggleLabel(_ task: VikunjaTask, _ label: Label) async {
+        _ = await persistLabelToggle(task, label)
+    }
+
+    private func persistLabelToggle(_ task: VikunjaTask, _ label: Label) async -> VikunjaTask? {
+        guard let original = await taskForMutation(task) else { return nil }
+        let label = labelCatalog.canonicalLabel(label)
         loadVersion += 1
-        guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return }
-        let original = tasks[index]
         var updated = original
-        let isAdding = !updated.labels.contains(label)
+        let isAdding = !updated.labels.contains { labelCatalog.canonicalID(for: $0.id) == label.id }
         if isAdding {
             updated.labels.append(label)
         } else {
-            updated.labels.removeAll { $0.id == label.id }
+            updated.labels.removeAll { labelCatalog.canonicalID(for: $0.id) == label.id }
         }
-        tasks[index] = updated
+        replaceVisibleTask(updated)
         let result = await mutator.persistToggleLabel(
             updated: updated, original: original, label: label, isAdding: isAdding, labelRepository: labelRepository,
         )
         acceptMutationResult(result, replacing: updated)
+        return result
     }
 
     /// Loads every label on the instance, for the label picker sheet.
     /// Failures leave `allLabels` at whatever it already was, mirroring
     /// `loadMoveCandidates()`.
     public func loadAllLabels() async {
-        allLabels = await (try? labelRepository.fetchLabels()) ?? allLabels
+        hasRequestedLabels = true
+        labelCatalogVersion += 1
+        let version = labelCatalogVersion
+        if let catalog = try? await labelRepository.fetchLabelCatalog(), version == labelCatalogVersion {
+            labelCatalog = catalog
+        }
+    }
+
+    private func loadRequestedLabels() async {
+        if hasRequestedLabels {
+            await loadAllLabels()
+        }
     }
 
     /// Creates a new label on the instance and attaches it to `task` -
     /// mirrors `TaskDetailViewModel.createAndAddLabel(title:hexColor:)`.
-    public func createAndAddLabel(_ task: VikunjaTask, title: String, hexColor: String) async {
+    @discardableResult
+    public func createAndAddLabel(_ task: VikunjaTask, title: String, hexColor: String) async -> Label? {
         guard let created = try? await labelRepository.create(Label(id: 0, title: title, hexColor: hexColor)) else {
-            return
+            return nil
         }
-        allLabels.append(created)
-        await toggleLabel(task, created)
+        labelCatalogVersion += 1
+        labelCatalog.labels.append(created)
+        let result = await persistLabelToggle(task, created)
+        await loadAllLabels()
+        let canonical = labelCatalog.canonicalLabel(created)
+        let attached = result?.labels.contains {
+            labelCatalog.canonicalID(for: $0.id) == canonical.id
+        } ?? false
+        return attached ? canonical : nil
     }
 
     /// Searches every task the account can see for the "add relation" task
@@ -439,12 +568,11 @@ public final class ProjectOverviewViewModel {
     /// row (so its link glyph appears immediately) and rolling back if the
     /// server rejects it - mirrors `TaskDetailViewModel.addRelation(_:kind:)`.
     public func addRelation(_ relation: TaskRelation, kind: RelationKind, to task: VikunjaTask) async {
+        guard let original = await taskForMutation(task) else { return }
         loadVersion += 1
-        guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return }
-        let original = tasks[index]
         var updated = original
         updated.addRelation(relation, kind: kind)
-        tasks[index] = updated
+        replaceVisibleTask(updated)
         let result = await mutator.persistAddRelation(
             relation, kind: kind, updated: updated, original: original, relationRepository: relationRepository,
         )
@@ -459,6 +587,51 @@ public final class ProjectOverviewViewModel {
         loadVersion += 1
         if await mutator.delete(task) {
             tasks.removeAll { $0.id == task.id }
+        }
+    }
+
+    public func setSelectedCompletion(isDone: Bool, visibleTasks: [VikunjaTask]) async {
+        guard !completionState.hasPendingChanges else { return }
+        await bulkSelection.setCompletion(visibleTasks: visibleTasks, isDone: isDone) { selected in
+            loadVersion += 1
+            let updated = try await bulkUpdateRepository.setCompletion(taskIDs: selected.map(\.id), isDone: isDone)
+            loadVersion += 1
+            for task in updated {
+                guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { continue }
+                // Local observations may refresh other fields while the write is pending.
+                tasks[index].isDone = task.isDone
+            }
+            if isDone {
+                hapticPresenter.play(.success)
+            }
+        }
+    }
+
+    /// Moves every overdue task the list shows to the end of today or
+    /// tomorrow in one bulk write. Waits for pending individual completion
+    /// writes, like bulk completion, and is unavailable while selecting.
+    public func rescheduleOverdue(_ overdueTasks: [VikunjaTask], to shortcut: DueDateShortcut) async {
+        guard !completionState.hasPendingChanges, !bulkSelection.isSelecting else { return }
+        await overdueRescheduler.reschedule(overdueTasks, to: shortcut) { ids, dueDate in
+            loadVersion += 1
+            let updated = try await bulkUpdateRepository.setDueDate(taskIDs: ids, dueDate: dueDate)
+            loadVersion += 1
+            for task in updated {
+                guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { continue }
+                // Local observations may refresh other fields while the write is pending.
+                tasks[index].dueDate = task.dueDate
+            }
+        }
+    }
+
+    /// Accepted local deletions disappear immediately; rejected items remain selected.
+    public func deleteSelectedTasks(visibleTasks: [VikunjaTask]) async {
+        loadVersion += 1
+        await bulkSelection.delete(visibleTasks: visibleTasks) { task in
+            guard await mutator.delete(task, showsFeedback: false) else { return false }
+            loadVersion += 1
+            tasks.removeAll { $0.id == task.id }
+            return true
         }
     }
 
@@ -488,8 +661,9 @@ public final class ProjectOverviewViewModel {
     /// that round trip. Guards against double-adding in case `load()` already
     /// refreshed by the time this runs.
     public func addSubproject(_ project: Project) {
-        guard !subprojects.contains(where: { $0.id == project.id }) else { return }
+        guard !subprojects.contains(where: { $0.project.displayID == project.displayID }) else { return }
         subprojects.append(ProjectNode(project: project))
+        subprojects.sort { ProjectNode.precedesAmongSiblings($0.project, $1.project) }
         subprojectTaskSummaries[project.id] = TaskSummary(done: 0, total: 0)
     }
 
@@ -517,20 +691,44 @@ public final class ProjectOverviewViewModel {
         }
     }
 
-    /// Builds a `DuplicateTaskViewModel` for `task`, seeded with this
-    /// screen's own `project` — every task in `tasks` belongs to it, mirroring
-    /// `TaskDetailViewModel.makeDuplicateTaskViewModel()`.
+    /// Builds a duplicate using the task's owner rather than a saved filter's pseudo-project.
     public func makeDuplicateTaskViewModel(for task: VikunjaTask) -> DuplicateTaskViewModel {
         DuplicateTaskViewModel(
             source: task,
-            sourceProject: project,
+            sourceProject: taskProject(for: task),
             taskRepository: repository,
             labelRepository: labelRepository,
             relationRepository: relationRepository,
             projectRepository: projectRepository,
             toastPresenter: toastPresenter,
             hapticPresenter: hapticPresenter,
+            toastOpensTask: true,
         )
+    }
+
+    /// A board's server-side filter can include tasks absent from the local list.
+    /// Read those tasks through the canonical repository instead of silently ignoring
+    /// their actions or adding them to a list whose filter they may not satisfy.
+    private func taskForMutation(_ task: VikunjaTask) async -> VikunjaTask? {
+        guard !Task.isCancelled else { return nil }
+        if let current = tasks.first(where: { $0.id == task.id }) {
+            return current
+        }
+        do {
+            let fetched = try await repository.fetchTask(id: task.id)
+            guard !Task.isCancelled else { return nil }
+            return tasks.first(where: { $0.id == task.id }) ?? fetched
+        } catch is CancellationError {
+            return nil
+        } catch {
+            toastPresenter.show((error as? VikunjaError)?.displayMessage ?? error.localizedDescription, style: .error)
+            return nil
+        }
+    }
+
+    private func replaceVisibleTask(_ task: VikunjaTask) {
+        guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return }
+        tasks[index] = task
     }
 
     /// Observation can reorder or remove a row while a write is suspended.
@@ -547,7 +745,12 @@ public final class ProjectOverviewViewModel {
     }
 
     public func observeLocalChanges() async {
-        await synchronization.observe { await self.load() }
+        await synchronization.observe {
+            if self.hasRequestedLabels {
+                await self.loadAllLabels()
+            }
+            await self.load()
+        }
     }
 
     public func refresh() async {

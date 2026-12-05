@@ -7,6 +7,10 @@ public protocol ReachabilityMonitoring: Sendable {
     /// Whether the network is reachable right now.
     var isReachable: Bool { get async }
 
+    /// True only when the monitor has established that no network path exists.
+    /// An initial unknown path must not reject an explicit user request.
+    var isKnownOffline: Bool { get async }
+
     /// Yields once per transition from unreachable to reachable. Never
     /// fires for the initial status report on startup (there's no prior
     /// "unreachable" to transition from), and never more than once per
@@ -18,6 +22,10 @@ public protocol ReachabilityMonitoring: Sendable {
 }
 
 public extension ReachabilityMonitoring {
+    var isKnownOffline: Bool {
+        get async { await !isReachable }
+    }
+
     func reachabilityUpdates() async -> AsyncStream<Bool> {
         AsyncStream { continuation in
             let task = Task {
@@ -47,25 +55,43 @@ public actor NWPathReachabilityMonitor: ReachabilityMonitoring {
     private var satisfied: Bool?
     private var continuations: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var statusContinuations: [UUID: AsyncStream<Bool>.Continuation] = [:]
+    /// Carries path reports into the actor in the order `NWPathMonitor`
+    /// delivered them. A separate `Task` per report could reach the actor out
+    /// of order and leave a stale "offline" as the final state.
+    private let pathUpdates: AsyncStream<Bool>.Continuation
 
     public init(queue: DispatchQueue = DispatchQueue(label: "app.viku.reachability")) {
         self.init(pathMonitor: SystemPathMonitor(), queue: queue)
     }
 
     init(pathMonitor: PathMonitor, queue: DispatchQueue) {
+        let (stream, continuation) = AsyncStream.makeStream(of: Bool.self)
         self.pathMonitor = pathMonitor
-        pathMonitor.setUpdateHandler { [weak self] isSatisfied in
-            Task { await self?.handle(isSatisfied: isSatisfied) }
+        self.pathUpdates = continuation
+        pathMonitor.setUpdateHandler { isSatisfied in
+            continuation.yield(isSatisfied)
         }
         pathMonitor.start(queue: queue)
+        // The single consumer applies reports one at a time. It ends when
+        // `deinit` finishes the stream.
+        Task { [weak self] in
+            for await isSatisfied in stream {
+                await self?.handle(isSatisfied: isSatisfied)
+            }
+        }
     }
 
     deinit {
         pathMonitor.cancel()
+        pathUpdates.finish()
     }
 
     public var isReachable: Bool {
         satisfied ?? false
+    }
+
+    public var isKnownOffline: Bool {
+        satisfied == false
     }
 
     public func reachabilityRegained() async -> AsyncStream<Void> {

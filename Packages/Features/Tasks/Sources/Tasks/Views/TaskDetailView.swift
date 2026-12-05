@@ -23,18 +23,20 @@ public struct TaskDetailView: View {
     /// never imports `Projects` or knows what screen a route resolves to.
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vikuPalette) private var palette
     @Environment(\.pendingSyncStatuses) private var pendingSyncStatuses
     @State private var isShowingDueDatePicker = false
-    @State private var reminderEditTarget: ReminderEditTarget?
+    @State private var reminderSheet: ReminderSheet?
     @State private var isShowingLabelPicker = false
     @State private var isShowingMovePicker = false
     @State private var isShowingDuplicateSheet = false
     @State private var isShowingDeleteConfirmation = false
     @State private var commentPendingDeletion: TaskComment?
-    @State private var commentPendingEdit: TaskComment?
+    @State private var commentPendingEdit: CommentEditSession?
     @State private var relationEditStep: RelationEditStep?
-    @State private var isShowingFileImporter = false
+    @State private var presentedInlineQuickAdd: PresentedInlineQuickAdd?
+    @State private var isChoosingAttachmentSource = false
     @State private var attachmentPendingDeletion: TaskAttachment?
     @State private var attachmentPreviewURL: URL?
     @State private var isEditingTitle = false
@@ -62,12 +64,23 @@ public struct TaskDetailView: View {
         case description
     }
 
-    /// `nil` index means "creating a new reminder"; `reminder` is only used
-    /// to prefill the sheet when editing an existing one.
-    private struct ReminderEditTarget: Identifiable {
+    private enum ReminderSheet: Identifiable {
+        case create
+        case manage
+
+        var id: Self {
+            self
+        }
+    }
+
+    /// Wraps an already-built `QuickAddTaskViewModel` so `.sheet(item:)` can
+    /// present it, mirroring `MainTabView.PresentedQuickAdd`: built once,
+    /// synchronously, in `onCreateNew`'s tap handler below, never inside a
+    /// `.sheet` content closure, so a re-invoked closure can't silently swap
+    /// out an already-mounted view model.
+    private struct PresentedInlineQuickAdd: Identifiable {
         let id = UUID()
-        let index: Int?
-        let reminder: TaskReminder?
+        let viewModel: QuickAddTaskViewModel
     }
 
     public init(viewModel: TaskDetailViewModel) {
@@ -94,8 +107,7 @@ public struct TaskDetailView: View {
                     }
                 }
                 .padding(.horizontal, VikuSpacing.md)
-                // Keep the comment action above the global quick-add overlay when scrolled to the end.
-                .padding(.bottom, VikuSpacing.xxl * 2 + keyboardHeight)
+                .padding(.bottom, keyboardHeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(palette.pageBackground)
@@ -110,6 +122,9 @@ public struct TaskDetailView: View {
             // doesn't need it: it's single-line, so its own Return key already
             // submits.
             .toolbar {
+                if viewModel.loadState.failureMessage == nil {
+                    taskActionsToolbar
+                }
                 if focusedField == .description || focusedField == .title {
                     ToolbarItem(placement: .confirmationAction) {
                         Button {
@@ -118,6 +133,8 @@ public struct TaskDetailView: View {
                             Image(systemName: "checkmark")
                                 .fontWeight(.semibold)
                         }
+                        .accessibilityLabel(Text("Save", bundle: .module))
+                        .accessibilityIdentifier("taskDetail.finishEditing")
                     }
                 }
                 if let status = pendingSyncStatuses[SyncItemKey(kind: .task, id: viewModel.task.id)] {
@@ -145,30 +162,15 @@ public struct TaskDetailView: View {
                             onSelect: { date in Task { await viewModel.setDueDate(date) } },
                             onCustom: { isShowingDueDatePicker = true },
                         )
-                        Menu(String(localized: "Priority", bundle: .module), systemImage: "flag") {
-                            ForEach(VikunjaTask.Priority.selectable, id: \.self) { priority in
-                                Button {
-                                    Task { await viewModel.setPriority(priority) }
-                                } label: {
-                                    HStack {
-                                        Text(verbatim: priority.localizedMenuLabel)
-                                        if viewModel.task.priority == priority {
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Button(String(localized: "Labels", bundle: .module), systemImage: "tag") {
-                            isShowingLabelPicker = true
-                        }
-                        Button(String(localized: "Reminders", bundle: .module), systemImage: "bell") {
-                            reminderEditTarget = ReminderEditTarget(index: nil, reminder: nil)
-                        }
                         Divider()
                         Button(String(localized: "Add Relation", bundle: .module), systemImage: "link") {
-                            relationEditStep = .pickKind(viewModel.task)
+                            addRelation()
                         }
+                        Button(String(localized: "Add Attachment", bundle: .module), systemImage: "paperclip") {
+                            openAttachmentSources()
+                        }
+                        .disabled(viewModel.isAddingAttachment)
+                        Divider()
                         Button(
                             String(localized: "Duplicate Task", bundle: .module),
                             systemImage: "plus.square.on.square",
@@ -194,6 +196,7 @@ public struct TaskDetailView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
+                    .accessibilityIdentifier("taskDetail.more")
                 }
             }
             .navigationTitle(Text("Task Details", bundle: .module))
@@ -201,8 +204,6 @@ public struct TaskDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .modifier(TaskDetailLoading(viewModel: viewModel))
-            .onAppear { viewModel.markVisible() }
-            .onDisappear { viewModel.markHidden() }
             #if os(iOS)
             .onReceive(
                 NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification),
@@ -212,11 +213,12 @@ public struct TaskDetailView: View {
                       let duration = info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval
                 else { return }
                 let newHeight = max(0, UIScreen.main.bounds.height - endFrame.origin.y)
-                withAnimation(.easeInOut(duration: duration)) {
+                let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: duration)
+                withAnimation(animation) {
                     keyboardHeight = newHeight
                 }
                 if newHeight > 0, isCommentComposerFocused {
-                    withAnimation(.easeInOut(duration: duration)) {
+                    withAnimation(animation) {
                         proxy.scrollTo(Self.commentsAnchorID, anchor: .bottom)
                     }
                 }
@@ -229,42 +231,41 @@ public struct TaskDetailView: View {
                 DueDatePickerSheet(initialDate: viewModel.task.dueDate) { newDate in
                     Task { await viewModel.setDueDate(newDate) }
                 }
+                .vikuNativeSheetAppearance()
             }
-            .sheet(item: $reminderEditTarget) { target in
-                ReminderPickerSheet(
-                    initialReminder: target.reminder,
-                    dueDate: viewModel.task.dueDate,
-                    onSave: { reminder in
-                        Task {
-                            if let index = target.index {
-                                await viewModel.updateReminder(at: index, to: reminder)
-                            } else {
-                                await viewModel.addReminder(reminder)
-                            }
-                        }
-                    },
-                    onDelete: target.index.map { index in
-                        { Task { await viewModel.removeReminder(at: index) } }
-                    },
-                )
+            .sheet(item: $reminderSheet) { sheet in
+                switch sheet {
+                case .create:
+                    ReminderPickerSheet(
+                        initialReminder: nil,
+                        dueDate: viewModel.task.dueDate,
+                        onSave: { reminder in Task { await viewModel.addReminderFromDetail(reminder) } },
+                    )
+                    .vikuNativeSheetAppearance()
+                case .manage:
+                    TaskRemindersSheet(viewModel: viewModel)
+                        .vikuNativeSheetAppearance()
+                }
             }
             .sheet(isPresented: $isShowingLabelPicker) {
                 LabelPickerSheet(
                     taskLabels: viewModel.task.labels,
                     allLabels: viewModel.allLabels,
+                    labelAliases: viewModel.labelCatalog.aliases,
                     onLoad: { await viewModel.loadAllLabels() },
                     onToggle: { label in Task { await viewModel.toggleLabel(label) } },
                     onCreate: { title, hexColor in
-                        Task { await viewModel.createAndAddLabel(title: title, hexColor: hexColor) }
+                        await viewModel.createAndAddLabel(title: title, hexColor: hexColor)
                     },
                 )
+                .vikuNativeSheetAppearance()
             }
             .sheet(isPresented: $isShowingMovePicker) {
                 ProjectPickerSheet(
                     title: String(localized: "Move to Project", bundle: .module),
                     projects: viewModel.allProjects,
                     selectedProjectID: nil,
-                    excludingSubtreeOf: viewModel.task.projectID,
+                    disablingSelectionOf: viewModel.task.projectID,
                 ) { project in
                     guard let project else { return }
                     Task {
@@ -273,6 +274,7 @@ public struct TaskDetailView: View {
                         }
                     }
                 }
+                .vikuNativeSheetAppearance()
                 .task { await viewModel.loadAllProjects() }
             }
             .sheet(isPresented: $isShowingDuplicateSheet) {
@@ -283,6 +285,7 @@ public struct TaskDetailView: View {
                         router.push(.taskDetail(task, project))
                     },
                 )
+                .vikuNativeSheetAppearance()
             }
             .confirmationDialog(
                 Text("This permanently deletes the task.", bundle: .module),
@@ -324,18 +327,25 @@ public struct TaskDetailView: View {
                     Text("Cancel", bundle: .module)
                 }
             }
-            .sheet(item: $commentPendingEdit) { comment in
-                EditCommentSheet(initialText: RichText.plainText(from: comment.comment)) { newText in
-                    Task { await viewModel.editComment(comment, newText: newText) }
+            .sheet(item: $commentPendingEdit) { session in
+                EditCommentSheet(session: session) { newText in
+                    Task { await viewModel.editComment(session.comment, newText: newText) }
                 }
+                .vikuNativeSheetAppearance()
             }
+            // Description and comments both render rich text; their embedded
+            // images load through the screen's loader and open in QuickLook.
+            .richTextImageLoader(viewModel.inlineImageLoader)
+            .onRichTextImageTap(openInlineImage)
             .modifier(
                 AttachmentActionsModifier(
                     viewModel: viewModel,
-                    isShowingFileImporter: $isShowingFileImporter,
                     pendingDeletion: $attachmentPendingDeletion,
                     previewURL: $attachmentPreviewURL,
                 ),
+            )
+            .modifier(
+                AttachmentSourceModifier(viewModel: viewModel, isChoosingAttachmentSource: $isChoosingAttachmentSource),
             )
             .sheet(item: $relationEditStep) { step in
                 switch step {
@@ -343,6 +353,7 @@ public struct TaskDetailView: View {
                     RelationKindPickerSheet { kind in
                         relationEditStep = .pickTask(task, kind)
                     }
+                    .vikuNativeSheetAppearance()
                 case let .pickTask(_, kind):
                     RelationTaskPickerSheet(
                         kind: kind,
@@ -361,8 +372,20 @@ public struct TaskDetailView: View {
                             Task { await viewModel.addRelation(relation, kind: kind) }
                             relationEditStep = nil
                         },
+                        onCreateNew: { query in
+                            let quickAddViewModel = viewModel.makeQuickAddTaskViewModel(
+                                prefilledTitle: query, relationKind: kind,
+                            )
+                            presentedInlineQuickAdd = PresentedInlineQuickAdd(viewModel: quickAddViewModel)
+                            relationEditStep = nil
+                        },
                     )
+                    .vikuNativeSheetAppearance()
                 }
+            }
+            .sheet(item: $presentedInlineQuickAdd) { presented in
+                QuickAddSheetView(viewModel: presented.viewModel)
+                    .vikuNativeSheetAppearance()
             }
             .onChange(of: focusedField) { previous, current in
                 if previous == .title, current != .title {
@@ -412,6 +435,11 @@ public struct TaskDetailView: View {
         Task { await viewModel.setDescription(newDescription) }
     }
 
+    private func openReminders() {
+        guard !viewModel.isUpdatingReminders else { return }
+        reminderSheet = viewModel.task.reminders.isEmpty ? .create : .manage
+    }
+
     private func openRelation(_ relation: TaskRelation) {
         Task {
             if let (task, project) = await viewModel.loadRelatedTask(relation) {
@@ -423,6 +451,79 @@ public struct TaskDetailView: View {
     private func openAttachment(_ attachment: TaskAttachment) {
         Task {
             attachmentPreviewURL = await viewModel.attachmentPreviewURL(for: attachment)
+        }
+    }
+
+    private func openInlineImage(_ image: RichTextImage) {
+        Task {
+            attachmentPreviewURL = await viewModel.inlineImagePreviewURL(for: image)
+        }
+    }
+
+    private func openAttachmentSources() {
+        Task {
+            if await viewModel.canStartAddingAttachment() {
+                isChoosingAttachmentSource = true
+            }
+        }
+    }
+
+    private func addSubtask() {
+        relationEditStep = .pickTask(viewModel.task, .subtask)
+    }
+
+    private func addRelation() {
+        relationEditStep = .pickKind(viewModel.task)
+    }
+
+    private var taskActionsPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .bottomBar
+        #else
+        .automatic
+        #endif
+    }
+
+    /// Brand marks an action whose data the task already has; the rest stay
+    /// neutral so the inherited brand tint doesn't color every icon.
+    private func actionTint(isSet: Bool) -> Color {
+        isSet ? palette.brand : Color.primary
+    }
+
+    /// The three most frequent additions, leading-aligned. Relations and
+    /// attachments are less frequent and live in the "…" menu.
+    @ToolbarContentBuilder
+    private var taskActionsToolbar: some ToolbarContent {
+        let task = viewModel.task
+        ToolbarItemGroup(placement: taskActionsPlacement) {
+            Button {
+                isShowingLabelPicker = true
+            } label: {
+                Label(String(localized: "Add labels…", bundle: .module), systemImage: "tag")
+                    .labelStyle(.iconOnly)
+            }
+            .tint(actionTint(isSet: !task.labels.isEmpty))
+            .accessibilityIdentifier("taskDetail.addLabels")
+
+            Button {
+                reminderSheet = .create
+            } label: {
+                Label(String(localized: "Add Reminder", bundle: .module), systemImage: "bell")
+                    .labelStyle(.iconOnly)
+            }
+            .disabled(viewModel.isUpdatingReminders)
+            .tint(actionTint(isSet: !task.reminders.isEmpty))
+            .accessibilityIdentifier("taskDetail.addReminder")
+
+            Button(action: addSubtask) {
+                Label(String(localized: "Add Subtask", bundle: .module), systemImage: "checklist")
+                    .labelStyle(.iconOnly)
+            }
+            .tint(actionTint(isSet: !task.subtasks.isEmpty))
+            .accessibilityIdentifier("taskDetail.addSubtask")
+        }
+        if #available(iOS 26.0, macOS 26.0, *) {
+            ToolbarSpacer(.flexible, placement: taskActionsPlacement)
         }
     }
 
@@ -446,6 +547,10 @@ public struct TaskDetailView: View {
                 TaskDetailCheckbox(isDone: task.isDone, color: swatchColor(project))
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("taskDetail.completion")
+            .accessibilityLabel(task.isDone
+                ? Text("Mark as Not Done", bundle: .module)
+                : Text("Mark as Done", bundle: .module))
             .padding(.top, VikuSpacing.xxs)
 
             if isEditingTitle {
@@ -455,6 +560,7 @@ public struct TaskDetailView: View {
                     .focused($focusedField, equals: .title)
             } else {
                 Text(verbatim: task.title)
+                    .accessibilityIdentifier("taskDetail.title")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(Color.primary)
                     .strikethrough(task.isDone)
@@ -476,9 +582,7 @@ public struct TaskDetailView: View {
         RemindersSection(
             reminders: task.reminders,
             deliveryWarning: viewModel.reminderDeliveryWarning,
-            onAdd: { reminderEditTarget = ReminderEditTarget(index: nil, reminder: nil) },
-            onEdit: { index in reminderEditTarget = ReminderEditTarget(index: index, reminder: task.reminders[index]) },
-            onRemove: { index in Task { await viewModel.removeReminder(at: index) } },
+            onOpen: openReminders,
         )
 
         LabelsSection(labels: task.labels) { isShowingLabelPicker = true }
@@ -486,7 +590,7 @@ public struct TaskDetailView: View {
         SubtasksSection(
             subtasks: task.subtasks,
             color: swatchColor(project),
-            onAdd: { relationEditStep = .pickTask(viewModel.task, .subtask) },
+            onAdd: addSubtask,
             onTap: openRelation,
             onToggleDone: { relation in Task { await viewModel.toggleDone(for: relation, kind: .subtask) } },
             onRemove: { relation in Task { await viewModel.removeRelation(relation, kind: .subtask) } },
@@ -494,68 +598,79 @@ public struct TaskDetailView: View {
 
         RelationsSection(
             viewModel: viewModel,
-            onAdd: { relationEditStep = .pickKind(viewModel.task) },
+            onAdd: addRelation,
             onOpenRelation: openRelation,
         )
 
         AttachmentsSection(
             viewModel: viewModel,
-            onAdd: { isShowingFileImporter = true },
             onOpen: openAttachment,
             onDelete: { attachmentPendingDeletion = $0 },
+            onAdd: openAttachmentSources,
         )
 
         CommentsSection(
             viewModel: viewModel,
-            onEdit: { commentPendingEdit = $0 },
+            onEdit: { commentPendingEdit = CommentEditSession(comment: $0) },
             onDelete: { commentPendingDeletion = $0 },
             isComposerFocused: $isCommentComposerFocused,
         )
-        // The extra bottom padding is inside the scrolled-to id, so
-        // `anchor: .bottom` below leaves this much breathing room between
-        // the composer and the keyboard instead of butting flush against it.
-        .padding(.bottom, VikuSpacing.md)
         .id(Self.commentsAnchorID)
     }
 
     @ViewBuilder
     private func descriptionRow(task: VikunjaTask) -> some View {
-        if isEditingDescription {
-            // Multi-line (`axis: .vertical`) so it grows with the text and
-            // Return inserts a line break, matching a description's normal
-            // multi-paragraph use — unlike the title, there's no `onSubmit`
-            // here since a multi-line field never submits on Return. Committing
-            // happens via the nav bar checkmark below, or by tapping
-            // elsewhere (see `focusedField`'s `onChange` above).
-            TextField(
-                String(localized: "Add description...", bundle: .module),
-                text: $descriptionDraft,
-                axis: .vertical,
-            )
-            .font(VikuFont.callout)
-            .foregroundStyle(palette.textSecondary)
-            .focused($focusedField, equals: .description)
-            .padding(.top, VikuSpacing.md)
-        } else if let description = task.description, !RichText.isEmpty(description) {
-            // Text opens the editor; checkbox buttons own their taps.
-            RichTextView(
-                html: description,
-                taskTogglingEnabled: !viewModel.isUpdatingDescriptionCheckbox,
-                onTaskToggle: { index in
-                    Task { await viewModel.toggleDescriptionCheckbox(at: index, in: description) }
-                },
-                onTextTap: beginEditingDescription,
-            )
-            .foregroundStyle(palette.textSecondary)
-            .padding(.top, VikuSpacing.md)
-        } else {
-            Text("Add description...", bundle: .module)
-                .font(VikuFont.callout)
-                .foregroundStyle(palette.textTertiary)
-                .contentShape(Rectangle())
-                .onTapGesture { beginEditingDescription() }
-                .padding(.top, VikuSpacing.md)
+        let description = task.description ?? ""
+        let blocks = RichText.parse(description)
+
+        VStack(alignment: .leading, spacing: 0) {
+            if isEditingDescription {
+                descriptionEditor
+            } else if !blocks.isEmpty {
+                let richText = RichTextView(
+                    blocks: blocks,
+                    taskTogglingEnabled: !viewModel.isUpdatingDescriptionCheckbox,
+                    onTaskToggle: { index in
+                        Task { await viewModel.toggleDescriptionCheckbox(at: index, in: description) }
+                    },
+                    onTextTap: beginEditingDescription,
+                )
+                richText.foregroundStyle(palette.textSecondary)
+
+                if !richText.hasTextTapTarget {
+                    Button(action: beginEditingDescription) {
+                        Text("Edit Description", bundle: .module)
+                            .font(VikuFont.footnote)
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(minHeight: VikuSpacing.xxl)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("taskDetail.editDescription")
+                }
+            } else {
+                Text("Add description...", bundle: .module)
+                    .font(VikuFont.callout)
+                    .foregroundStyle(palette.textTertiary)
+                    .contentShape(Rectangle())
+                    .onTapGesture { beginEditingDescription() }
+            }
         }
+        .padding(.top, VikuSpacing.md)
+    }
+
+    private var descriptionEditor: some View {
+        // Return inserts a line break. The toolbar checkmark or a change
+        // in focus commits the edit.
+        TextField(
+            String(localized: "Add description...", bundle: .module),
+            text: $descriptionDraft,
+            axis: .vertical,
+        )
+        .font(VikuFont.callout)
+        .foregroundStyle(palette.textSecondary)
+        .focused($focusedField, equals: .description)
+        .accessibilityIdentifier("taskDetail.descriptionEditor")
     }
 
     private func swatchColor(_ project: Project) -> Color {

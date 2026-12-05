@@ -1,6 +1,36 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Kanban board": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Kanban board" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tablero Kanban" } }
+      }
+    },
+    "Kanban boards": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Kanban boards" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tableros Kanban" } }
+      }
+    },
+    "Untitled board": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Untitled board" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tablero sin título" } }
+      }
+    },
+    "No Kanban boards": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No Kanban boards" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No hay tableros Kanban" } }
+      }
+    },
+    "Refresh to check for boards.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Refresh to check for boards." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Actualiza para buscar tableros." } }
+      }
+    },
     "Add task": {
       "localizations": {
         "en": {
@@ -79,6 +109,12 @@
             "value": "No se pudo cargar este tablero"
           }
         }
+      }
+    },
+    "Show List": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Show List" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ver lista" } }
       }
     },
     "Board unavailable": {
@@ -205,6 +241,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Añadir"
+          }
+        }
+      }
+    },
+    "Drag tasks here": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag tasks here"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra tareas aquí"
+          }
+        }
+      }
+    },
+    "No matching tasks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching tasks"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay tareas que coincidan"
+          }
+        }
+      }
+    },
+    "No tasks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tasks"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay tareas"
+          }
+        }
+      }
+    },
+    "Column capacity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Column capacity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capacidad de la columna"
+          }
+        }
+      }
+    },
+    "%lld/%lld Full": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld/%2$lld Full"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld/%2$lld Lleno"
           }
         }
       }

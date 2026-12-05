@@ -28,6 +28,94 @@ enum DatabaseMigrations {
                 table.add(column: "failureDetails", .text)
             }
         }
+        migrator.registerMigration("createTaskCommentSync") { db in
+            try db.create(table: "taskCommentSync") { table in
+                table.column("accountID", .text).notNull().indexed()
+                table.column("taskLocalID", .text).notNull()
+                    .references("task", column: "localID", onDelete: .cascade)
+                table.column("lastSuccessfulDownloadAt", .datetime).notNull()
+                table.primaryKey(["accountID", "taskLocalID"])
+            }
+        }
+        migrator.registerMigration("indexIncomingTaskRelations") { db in
+            try db.create(
+                index: "taskRelation_on_accountID_otherTaskRemoteID",
+                on: "taskRelation",
+                columns: ["accountID", "otherTaskRemoteID"],
+            )
+        }
+        migrator.registerMigration("createQuickAddSettings") { db in
+            try db.create(table: "quickAddSettings") { table in
+                table.primaryKey("accountID", .text)
+                table.column("mode", .text).notNull()
+                table.column("revision", .text).notNull()
+            }
+        }
+        migrator.registerMigration("createTaskAttachmentMetadata", migrate: createTaskAttachmentMetadata)
+        migrator.registerMigration("createSyncOwnership") { db in
+            try db.create(table: "syncOwnership") { table in
+                table.primaryKey("accountID", .text)
+                table.column("token", .text).notNull()
+                table.column("processID", .integer).notNull()
+                table.column("processStartedAt", .text)
+            }
+        }
+        migrator.registerMigration("createKanbanViewCatalog", migrate: createKanbanViewCatalog)
+        migrator.registerMigration("addProjectPendingOnlineCreationAt") { db in
+            try db.alter(table: "project") { table in
+                table.add(column: "pendingOnlineCreationAt", .datetime)
+            }
+        }
+        migrator.registerMigration("addAutomaticKanbanMembership", migrate: addAutomaticKanbanMembership)
+    }
+
+    private static func addAutomaticKanbanMembership(_ db: Database) throws {
+        try db.alter(table: "kanbanView") { table in
+            table.add(column: "automaticMembership", .text)
+            table.add(column: "needsMembershipRefresh", .boolean).notNull().defaults(to: false)
+        }
+    }
+
+    private static func createKanbanViewCatalog(_ db: Database) throws {
+        try db.create(table: "kanbanViewCatalog") { table in
+            table.column("projectLocalID", .text).notNull()
+            table.column("accountID", .text).notNull()
+            table.column("views", .text).notNull()
+            table.primaryKey(["projectLocalID"])
+            table.foreignKey(
+                ["projectLocalID", "accountID"],
+                references: "project",
+                columns: ["localID", "accountID"],
+                onDelete: .cascade,
+            )
+        }
+    }
+
+    private static func createTaskAttachmentMetadata(_ db: Database) throws {
+        try db.create(table: "taskAttachmentCatalog") { table in
+            table.column("accountID", .text).notNull().indexed()
+            table.column("taskLocalID", .text).notNull()
+                .references("task", column: "localID", onDelete: .cascade)
+            table.column("revision", .text).notNull()
+            table.column("lastSuccessfulDownloadAt", .datetime)
+            table.primaryKey(["accountID", "taskLocalID"])
+        }
+        try db.create(table: "taskAttachment") { table in
+            table.column("accountID", .text).notNull().indexed()
+            table.column("taskLocalID", .text).notNull()
+                .references("task", column: "localID", onDelete: .cascade)
+            table.column("remoteID", .integer).notNull()
+            table.column("position", .integer).notNull()
+            table.column("fileName", .text).notNull()
+            table.column("mimeType", .text).notNull()
+            table.column("sizeBytes", .integer).notNull()
+            table.column("created", .datetime).notNull()
+            table.column("authorID", .integer).notNull()
+            table.column("authorUsername", .text).notNull()
+            table.column("authorName", .text)
+            table.column("authorEmail", .text)
+            table.primaryKey(["accountID", "taskLocalID", "remoteID"])
+        }
     }
 
     private static func createProject(_ db: Database) throws {

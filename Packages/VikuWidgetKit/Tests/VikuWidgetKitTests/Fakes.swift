@@ -48,6 +48,29 @@ actor FakeAccountStore: AccountStoreProtocol {
         }
     }
 
+    func replaceSession(
+        _ account: InstanceAccount, token: String, expected: InstanceAccount, matchingToken: String?,
+    ) async throws {
+        guard try fetchAccounts().contains(expected),
+              try self.token(forAccountID: expected.id) == matchingToken else {
+            throw ConnectionIdentityError.sessionChanged
+        }
+        try expected.validateIdentity(of: account)
+        try updateAccount(account, token: token)
+    }
+
+    func updateSession(
+        for account: InstanceAccount, matchingToken: String, token: String?, needsReauthentication: Bool,
+    ) throws -> Bool {
+        guard let index = accounts.firstIndex(where: { $0 == account }),
+              tokens[account.id] == matchingToken else { return false }
+        accounts[index].needsReauthentication = needsReauthentication
+        if let token {
+            tokens[account.id] = token
+        }
+        return true
+    }
+
     func removeAccount(id: InstanceAccount.ID) throws {
         accounts.removeAll { $0.id == id }
         tokens[id] = nil
@@ -167,6 +190,13 @@ struct FakeClientFactory: InstanceClientFactoryProtocol {
         baseURL _: URL, tokenProvider _: @escaping @Sendable () async throws -> String?,
     ) -> TaskRepositoryProtocol {
         taskRepository
+    }
+
+    func makeTaskBulkUpdateRepository(
+        baseURL: URL,
+        tokenProvider: @escaping @Sendable () async throws -> String?,
+    ) -> TaskBulkUpdateRepositoryProtocol {
+        fatalError("Bulk completion is not exercised by these tests")
     }
 
     func makeLabelRepository(

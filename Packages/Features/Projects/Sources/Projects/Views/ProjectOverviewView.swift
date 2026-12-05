@@ -25,18 +25,13 @@ struct ProjectOverviewView: View {
     let onSelectSubproject: (ProjectNode) -> Void
     let onSelectTask: (VikunjaTask) -> Void
     let onEditProject: (Project) -> Void
-    /// Called with the duplicate and its (possibly different) project right
-    /// before the sheet dismisses, so the caller can push its detail screen —
-    /// mirrors `onSelectTask`, but takes the project explicitly since the
-    /// duplicate can land in any project the sheet's picker offers, not just
-    /// this one.
-    let onDuplicated: (VikunjaTask, Project) -> Void
     /// Builds the "create subproject" sheet's view model, taking the parent
     /// project id — mirrors `ProjectsView`/`ProjectsRootView`'s own
     /// `makeCreateProjectViewModel`, reused here with this screen's project
     /// passed as the parent instead of `nil`.
     let makeCreateProjectViewModel: (EntityID?) -> CreateProjectViewModel
-    @State private var displayMode: ProjectDisplayMode = .list
+    @State private var projectView: ProjectViewPresentation
+    @State private var restoringView = LoadingPresentation()
     @State private var filter: ProjectTaskFilter = .all
     @State private var searchText = ""
     @State private var taskPendingDelete: VikunjaTask?
@@ -49,6 +44,53 @@ struct ProjectOverviewView: View {
     @State private var isShowingDeleteProjectConfirmation = false
     @Environment(\.vikuPalette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(
+        viewModel: ProjectOverviewViewModel,
+        kanbanViewModel: KanbanBoardViewModel,
+        onSelectSubproject: @escaping (ProjectNode) -> Void,
+        onSelectTask: @escaping (VikunjaTask) -> Void,
+        onEditProject: @escaping (Project) -> Void,
+        makeCreateProjectViewModel: @escaping (EntityID?) -> CreateProjectViewModel,
+    ) {
+        self.viewModel = viewModel
+        self.kanbanViewModel = kanbanViewModel
+        self.onSelectSubproject = onSelectSubproject
+        self.onSelectTask = onSelectTask
+        self.onEditProject = onEditProject
+        self.makeCreateProjectViewModel = makeCreateProjectViewModel
+        _projectView = State(initialValue: ProjectViewPresentation(selection: viewModel.rememberedView))
+    }
+
+    private var displayMode: ProjectDisplayMode? {
+        projectView.visibleMode(kanbanSupport: viewModel.kanbanSupport, kind: viewModel.project.kind)
+    }
+
+    private var modeSelection: Binding<ProjectDisplayMode> {
+        Binding(get: { displayMode ?? .list }, set: { mode in
+            viewModel.rememberView(projectView.select(mode))
+        })
+    }
+
+    private var boardSelection: Binding<Int?> {
+        Binding(get: { projectView.boardID }, set: { id in
+            guard let id, displayMode == .kanban else { return }
+            viewModel.rememberView(projectView.selectBoard(id))
+        })
+    }
+
+    private func boardResolved(_ id: Int?) {
+        guard displayMode == .kanban else { return }
+        if let id {
+            // Pin the implicit first board when the user entered Kanban without a board ID.
+            if projectView.boardID == nil {
+                viewModel.rememberView(.kanban(boardID: id))
+            }
+        } else {
+            projectView.showListWhenNoBoards()
+        }
+    }
 
     private var sort: TaskSort {
         TaskSort(field: viewModel.sortField, direction: viewModel.sortDirection)
@@ -62,61 +104,137 @@ struct ProjectOverviewView: View {
         return viewModel.tasks.filter { $0.title.localizedStandardContains(searchText) }
     }
 
+    private var visibleTasks: [VikunjaTask] {
+        ProjectTaskSection.sections(from: filteredTasks, filter: filter, sort: sort).flatMap(\.tasks)
+    }
+
     /// Pulled out of `body` (which was timing out the type checker once this
     /// screen's modifier chain got long enough) rather than for its own sake.
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if viewModel.supportsKanban {
-            // Pops in once the capability check resolves rather than
-            // fading, on every SwiftUI version tried — content inside a
-            // `ToolbarItem` is hosted through the bridge to
-            // `UINavigationBar` and doesn't reliably honor `.transition`/
-            // `.animation`, including when the item itself is kept
-            // structurally present and only its inner content is
-            // conditional. Accepted as a platform limitation rather than
-            // chased further.
-            ToolbarItem(placement: .primaryAction) {
-                DisplayModeSwitcher(selection: $displayMode)
+        if !viewModel.bulkSelection.isSelecting {
+            if viewModel.supportsKanban, displayMode != nil {
+                // Pops in once the capability check resolves rather than
+                // fading, on every SwiftUI version tried — content inside a
+                // `ToolbarItem` is hosted through the bridge to
+                // `UINavigationBar` and doesn't reliably honor `.transition`/
+                // `.animation`, including when the item itself is kept
+                // structurally present and only its inner content is
+                // conditional. Accepted as a platform limitation rather than
+                // chased further.
+                ToolbarItem(placement: .primaryAction) {
+                    DisplayModeSwitcher(selection: modeSelection)
+                }
+                .hidingSharedGlassBackground
             }
-            .hidingSharedGlassBackground
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                ProjectOverviewMenuContent(
-                    sortField: $viewModel.sortField,
-                    sortDirection: $viewModel.sortDirection,
-                    kind: viewModel.project.kind,
-                    onEditProject: { onEditProject(viewModel.project) },
-                    onAddSubproject: { isShowingCreateSubproject = true },
-                    onDeleteProject: { isShowingDeleteProjectConfirmation = true },
-                )
-            } label: {
-                Image(systemName: "ellipsis.circle")
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    if displayMode == .list {
+                        TaskBulkSelectionAction(selection: viewModel.bulkSelection)
+                            .disabled(
+                                visibleTasks.isEmpty || viewModel.bulkSelection.isPerformingAction
+                                    || viewModel.hasPendingCompletionWrites,
+                            )
+                        Divider()
+                    }
+                    ProjectOverviewMenuContent(
+                        sortField: $viewModel.sortField,
+                        sortDirection: $viewModel.sortDirection,
+                        kind: viewModel.project.kind,
+                        onEditProject: { onEditProject(viewModel.project) },
+                        onAddSubproject: { isShowingCreateSubproject = true },
+                        onDeleteProject: { isShowingDeleteProjectConfirmation = true },
+                    )
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
             }
         }
     }
 
-    /// Split out of `body`, which was timing out the type checker once this
-    /// screen's modifier chain got long enough — this half carries the
-    /// navigation chrome (title, search, toolbar); `body` applies the rest
-    /// (lifecycle hooks, sheets, confirmations) on top of it, so the type
-    /// checker sees two shorter expressions instead of one very long one.
+    /// An Overdue section also offers to reschedule every task it shows.
+    private func sectionHeader(_ section: ProjectTaskSection) -> some View {
+        HStack(spacing: VikuSpacing.sm) {
+            HStack(spacing: VikuSpacing.xs) {
+                Text(verbatim: section.title)
+                    .fontWeight(.bold)
+                Text(verbatim: "\(section.tasks.count)")
+                    .fontWeight(.regular)
+            }
+            .vikuSectionHeader()
+            if section.isOverdue, !viewModel.bulkSelection.isSelecting {
+                Spacer(minLength: 0)
+                RescheduleOverdueMenu { shortcut in
+                    Task { await viewModel.rescheduleOverdue(section.tasks, to: shortcut) }
+                }
+                .disabled(
+                    viewModel.overdueRescheduler.isRescheduling || viewModel.hasPendingCompletionWrites,
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func projectContent(for mode: ProjectDisplayMode) -> some View {
+        switch mode {
+        case .list:
+            content
+                .projectsListStyle()
+                // Let the last task scroll above the tab bar and global quick-add overlay.
+                .contentMargins(.bottom, VikuSpacing.xxl * 2, for: .scrollContent)
+                // Animates only the rows a reschedule moves out of Overdue.
+                .animation(reduceMotion ? nil : .snappy, value: viewModel.overdueRescheduler.completedCount)
+                .scrollContentBackground(.hidden)
+                .refreshable { await viewModel.refresh() }
+        case .kanban:
+            KanbanBoardView(
+                viewModel: kanbanViewModel, boardSelection: boardSelection,
+                searchText: searchText, onSelectTask: onSelectTask,
+                onBoardResolved: boardResolved,
+                onShowList: viewModel.project.kind == .project ? { modeSelection.wrappedValue = .list } : nil,
+                taskContextMenu: { task in
+                    let boardID = kanbanViewModel.viewID
+                    let kanbanActions = kanbanOrderingActions(for: task) + kanbanMoveActions(for: task)
+                    return taskContextMenu(for: task, kanbanActions: kanbanActions) {
+                        Task {
+                            guard kanbanViewModel.viewID == boardID else { return }
+                            await kanbanViewModel.setCompletion(task, isDone: !task.isDone)
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    /// Keep navigation chrome separate from lifecycle hooks, sheets and confirmations.
     private var screenChrome: some View {
         VStack(spacing: 0) {
-            switch viewModel.supportsKanban ? displayMode : .list {
-            case .list:
-                content
-                    .projectsListStyle()
-                    .scrollContentBackground(.hidden)
-                    .refreshable { await viewModel.refresh() }
-            case .kanban:
-                KanbanBoardView(viewModel: kanbanViewModel, searchText: searchText, onSelectTask: onSelectTask)
+            if let displayMode {
+                // SwiftUI gets the search field and its scroll surface in the same update.
+                projectContent(for: displayMode)
+                    .searchable(text: $searchText, prompt: Text("Search tasks", bundle: .module))
+            } else {
+                Spacer()
+            }
+        }
+        .opacity(restoringView.isVisible ? 0 : 1)
+        .accessibilityHidden(restoringView.isVisible)
+        .overlay {
+            if restoringView.isVisible {
+                ProgressView()
             }
         }
         .background(palette.pageBackground)
         .navigationTitle(viewModel.project.title)
-        .searchable(text: $searchText, prompt: Text("Search tasks", bundle: .module))
         .toolbar { toolbarContent }
+        .taskBulkSelection(viewModel.bulkSelection, visibleTasks: visibleTasks) {
+            await viewModel.deleteSelectedTasks(visibleTasks: visibleTasks)
+        } onSetCompletion: { isDone in
+            await viewModel.setSelectedCompletion(isDone: isDone, visibleTasks: visibleTasks)
+        }
+        .onChange(of: filter) { _, _ in viewModel.bulkSelection.reset() }
+        .onChange(of: searchText) { _, _ in viewModel.bulkSelection.reset() }
+        .onChange(of: displayMode) { _, _ in viewModel.bulkSelection.reset() }
         .animation(.easeInOut(duration: 0.25), value: viewModel.isOffline)
     }
 
@@ -125,15 +243,26 @@ struct ProjectOverviewView: View {
             .task { await viewModel.start() }
             .task { await viewModel.observeLocalChanges() }
             .task {
-                await viewModel.observeReachability()
+                await viewModel.observeReachability { isOnline in
+                    projectView.updateReachability(isOnline: isOnline, kind: viewModel.project.kind)
+                }
+            }
+            .task(id: displayMode == nil) {
+                let clock = ContinuousClock()
+                restoringView.setLoading(displayMode == nil, now: clock.now)
+                while let deadline = restoringView.nextUpdate {
+                    do { try await clock.sleep(until: deadline) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    restoringView.advance(now: clock.now)
+                }
             }
             .onAppear {
                 viewModel.markVisible()
             }
             .onDisappear { viewModel.markHidden() }
-            .onChange(of: viewModel.supportsKanban) { _, supportsKanban in
-                if !supportsKanban {
-                    displayMode = .list
+            .onChange(of: viewModel.isOffline) { wasOffline, isOffline in
+                if wasOffline, !isOffline, displayMode == .kanban {
+                    Task { await kanbanViewModel.refresh() }
                 }
             }
             .onChange(of: viewModel.lastCreatedTaskForThisProject) { _, event in
@@ -190,40 +319,46 @@ struct ProjectOverviewView: View {
                     makeViewModel: { makeCreateProjectViewModel(viewModel.project.id) },
                     onCreated: { viewModel.addSubproject($0) },
                 )
+                .vikuNativeSheetAppearance()
             }
             .sheet(item: $taskPendingMove) { task in
                 ProjectPickerSheet(
                     title: String(localized: "Move to Project", bundle: .module),
                     projects: viewModel.allProjects,
                     selectedProjectID: nil,
-                    excludingSubtreeOf: viewModel.project.id,
+                    disablingSelectionOf: task.projectID,
                 ) { destination in
                     guard let destination else { return }
                     Task { await viewModel.move(task, to: destination) }
                 }
+                .vikuNativeSheetAppearance()
                 .task { await viewModel.loadMoveCandidates() }
             }
             .sheet(item: $taskPendingDuplicate) { task in
                 DuplicateTaskSheetView(
                     makeViewModel: { viewModel.makeDuplicateTaskViewModel(for: task) },
-                    onDuplicated: onDuplicated,
                 )
+                .vikuNativeSheetAppearance()
             }
             .sheet(item: $taskPendingDueDateEdit) { task in
                 DueDatePickerSheet(initialDate: task.dueDate) { newDate in
                     Task { await viewModel.setDueDate(task, to: newDate) }
                 }
+                .vikuNativeSheetAppearance()
             }
             .sheet(item: $taskPendingLabelEdit) { task in
                 LabelPickerSheet(
-                    taskLabels: viewModel.tasks.first(where: { $0.id == task.id })?.labels ?? task.labels,
+                    taskLabels: (displayMode == .kanban ? kanbanViewModel.task(id: task.id)?.labels : nil)
+                        ?? viewModel.tasks.first(where: { $0.id == task.id })?.labels ?? task.labels,
                     allLabels: viewModel.allLabels,
+                    labelAliases: viewModel.labelCatalog.aliases,
                     onLoad: { await viewModel.loadAllLabels() },
                     onToggle: { label in Task { await viewModel.toggleLabel(task, label) } },
                     onCreate: { title, hexColor in
-                        Task { await viewModel.createAndAddLabel(task, title: title, hexColor: hexColor) }
+                        await viewModel.createAndAddLabel(task, title: title, hexColor: hexColor)
                     },
                 )
+                .vikuNativeSheetAppearance()
             }
             .sheet(item: $relationEditStep) { step in
                 switch step {
@@ -231,6 +366,7 @@ struct ProjectOverviewView: View {
                     RelationKindPickerSheet { kind in
                         relationEditStep = .pickTask(task, kind)
                     }
+                    .vikuNativeSheetAppearance()
                 case let .pickTask(task, kind):
                     RelationTaskPickerSheet(
                         kind: kind,
@@ -252,8 +388,112 @@ struct ProjectOverviewView: View {
                             relationEditStep = nil
                         },
                     )
+                    .vikuNativeSheetAppearance()
                 }
             }
+    }
+
+    private func kanbanOrderingActions(for task: VikunjaTask) -> [ContextMenuItem] {
+        guard let options = kanbanViewModel.orderingOptions(for: task) else { return [] }
+        return options.placements.map { placement in
+            .action(
+                placement == .top ? "moveToTop" : "moveToBottom",
+                title: placement == .top
+                    ? String(localized: "Move to Top", bundle: .module)
+                    : String(localized: "Move to Bottom", bundle: .module),
+                systemImage: placement == .top ? "arrow.up.to.line" : "arrow.down.to.line",
+            ) {
+                Task { await kanbanViewModel.reorderTask(options, to: placement) }
+            }
+        }
+    }
+
+    private func kanbanMoveActions(for task: VikunjaTask) -> [ContextMenuItem] {
+        guard let options = kanbanViewModel.moveOptions(for: task) else { return [] }
+        return [
+            .submenu(
+                "moveToBucket", title: String(localized: "Move to Column", bundle: .module),
+                systemImage: "arrow.right.square",
+                items: options.destinations.map { destination in
+                    let isCurrent = destination.id == options.sourceBucketID
+                    let title = destination.isFull
+                        ? String(localized: "\(destination.title) (Full)", bundle: .module)
+                        : destination.title
+                    return .action(
+                        "moveToBucket-\(destination.id)", title: title,
+                        isSelected: isCurrent, isEnabled: !isCurrent && !destination.isFull,
+                    ) {
+                        Task { await kanbanViewModel.moveTask(options, to: destination.id) }
+                    }
+                },
+            ),
+        ]
+    }
+
+    /// Both presentations use the same actions and sheets. Completion stays with
+    /// the presentation because Kanban also changes the task's bucket.
+    private func taskContextMenu(
+        for task: VikunjaTask, kanbanActions: [ContextMenuItem] = [],
+        onToggleDone: @escaping @MainActor () -> Void,
+    ) -> [ContextMenuItem] {
+        [
+            .group("completion", items: [
+                .action(
+                    "completion",
+                    title: task.isDone
+                        ? String(localized: "Mark as Not Done", bundle: .module)
+                        : String(localized: "Mark as Done", bundle: .module),
+                    systemImage: task.isDone ? "circle" : "checkmark.circle", perform: onToggleDone,
+                ),
+            ] + kanbanActions),
+            .group("fields", items: [
+                DueDateMenu.item(
+                    currentDueDate: task.dueDate,
+                    onSelect: { date in Task { await viewModel.setDueDate(task, to: date) } },
+                    onCustom: { taskPendingDueDateEdit = task },
+                ),
+                .submenu(
+                    "priority", title: String(localized: "Priority", bundle: .module), systemImage: "flag",
+                    items: VikunjaTask.Priority.selectable.map { priority in
+                        .action(
+                            "priority-\(priority.rawValue)",
+                            title: priority.localizedMenuLabel,
+                            isSelected: task.priority == priority,
+                        ) {
+                            Task { await viewModel.setPriority(task, to: priority) }
+                        }
+                    },
+                ),
+                .action("labels", title: String(localized: "Labels", bundle: .module), systemImage: "tag") {
+                    taskPendingLabelEdit = task
+                },
+            ]),
+            .group("organization", items: [
+                .action("relation", title: String(localized: "Add Relation", bundle: .module), systemImage: "link") {
+                    relationEditStep = .pickKind(task)
+                },
+                .action(
+                    "duplicate",
+                    title: String(localized: "Duplicate Task", bundle: .module),
+                    systemImage: "plus.square.on.square",
+                ) {
+                    taskPendingDuplicate = task
+                },
+                .action("move", title: String(localized: "Move to Project", bundle: .module), systemImage: "folder") {
+                    taskPendingMove = task
+                },
+            ]),
+            .group("destructive", items: [
+                .action(
+                    "delete",
+                    title: String(localized: "Delete Task", bundle: .module),
+                    systemImage: "trash",
+                    isDestructive: true,
+                ) {
+                    taskPendingDelete = task
+                },
+            ]),
+        ]
     }
 
     /// Mirrors `ProjectsView.deleteConfirmationMessage`: this screen's own
@@ -309,8 +549,8 @@ struct ProjectOverviewView: View {
                 VStack(alignment: .leading, spacing: VikuSpacing.xs) {
                     VikuSavedFilterBadge()
 
-                    if let query = viewModel.savedFilterQuery {
-                        SavedFilterQueryLine(query: query)
+                    if viewModel.savedFilterDisplayQuery != nil {
+                        SavedFilterQueryLine(segments: viewModel.savedFilterDisplaySegments)
                     }
                 }
                 .padding(.horizontal, VikuSpacing.md)
@@ -327,17 +567,11 @@ struct ProjectOverviewView: View {
             ProjectProgressHeader(project: viewModel.project, tasks: viewModel.tasks)
                 .padding(.horizontal, VikuSpacing.md)
 
-            // Favorites and saved filters are pseudo-projects with no row in
-            // the real `projects` table, so they can't own a subproject —
-            // the whole block (button or list) is hidden rather than
-            // offering an "Add Subproject" that would fail server-side.
+            // Only real projects can own subprojects. Creation remains in
+            // the project menu, so this section only shows existing children.
             if viewModel.project.kind == .project {
                 let visibleSubprojects = viewModel.subprojectsWithPendingTasks
-                if viewModel.subprojects.isEmpty {
-                    AddSubprojectButton { isShowingCreateSubproject = true }
-                        .padding(.horizontal, VikuSpacing.md)
-                        .padding(.top, VikuSpacing.xs)
-                } else if !visibleSubprojects.isEmpty {
+                if !visibleSubprojects.isEmpty {
                     VStack(alignment: .leading, spacing: VikuSpacing.sm) {
                         HStack(spacing: VikuSpacing.xs) {
                             Text("Subprojects", bundle: .module)
@@ -360,10 +594,7 @@ struct ProjectOverviewView: View {
                     // for the gap after "X/Y tasks completed" specifically.
                     .padding(.top, VikuSpacing.xs)
                 }
-                // Else: this project has subprojects, but none with pending
-                // tasks (all brand new or all completed) — hide the block
-                // entirely, including the "Add Subproject" button, rather
-                // than showing an empty "Subprojects" row.
+                // Hide the row when no subprojects have pending tasks.
             }
 
             ProjectTaskFilterRow(selection: $filter)
@@ -392,90 +623,39 @@ struct ProjectOverviewView: View {
             .listRowBackground(Color.clear)
         } else {
             ForEach(visible) { section in
-                HStack(spacing: VikuSpacing.xs) {
-                    Text(verbatim: section.title)
-                        .fontWeight(.bold)
-                    Text(verbatim: "\(section.tasks.count)")
-                        .fontWeight(.regular)
-                }
-                .vikuSectionHeader()
-                .padding(.horizontal, VikuSpacing.md)
-                .padding(.top, VikuSpacing.md + VikuSpacing.xs)
-                .padding(.bottom, VikuSpacing.sm)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
+                sectionHeader(section)
+                    .padding(.horizontal, VikuSpacing.md)
+                    .padding(.top, VikuSpacing.md + VikuSpacing.xs)
+                    .padding(.bottom, VikuSpacing.sm)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
 
                 ForEach(Array(section.tasks.enumerated()), id: \.element.id) { index, task in
-                    // `showsProjectBadge: false` — the project is already this
-                    // screen's navigation title, so the row only needs its
-                    // color for the checkbox tint.
                     VikuTaskRow(
                         task: task,
-                        project: viewModel.project,
-                        showsProjectBadge: false,
+                        project: viewModel.project(for: task),
+                        showsProjectBadge: viewModel.project.kind == .savedFilter,
+                        isSelected: viewModel.bulkSelection.isSelecting
+                            ? viewModel.bulkSelection.selectedIDs.contains(task.id) : nil,
                         onToggle: { Task { await viewModel.toggleDone(task) } },
-                        onOpen: { onSelectTask(task) },
+                        onOpen: {
+                            if viewModel.bulkSelection.isSelecting {
+                                viewModel.bulkSelection.toggle(task.id)
+                            } else {
+                                onSelectTask(task)
+                            }
+                        },
                         contextMenu: {
-                            Button(
-                                task.isDone
-                                    ? String(localized: "Mark as Not Done", bundle: .module)
-                                    : String(localized: "Mark as Done", bundle: .module),
-                                systemImage: task.isDone ? "circle" : "checkmark.circle",
-                            ) {
+                            ContextMenuItems(taskContextMenu(for: task) {
                                 Task { await viewModel.toggleDone(task) }
-                            }
-                            Divider()
-                            DueDateMenu(
-                                currentDueDate: task.dueDate,
-                                onSelect: { date in Task { await viewModel.setDueDate(task, to: date) } },
-                                onCustom: { taskPendingDueDateEdit = task },
-                            )
-                            Menu(String(localized: "Priority", bundle: .module), systemImage: "flag") {
-                                ForEach(VikunjaTask.Priority.selectable, id: \.self) { priority in
-                                    Button {
-                                        Task { await viewModel.setPriority(task, to: priority) }
-                                    } label: {
-                                        HStack {
-                                            Text(verbatim: priority.localizedMenuLabel)
-                                            if task.priority == priority {
-                                                Image(systemName: "checkmark")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Button(String(localized: "Labels", bundle: .module), systemImage: "tag") {
-                                taskPendingLabelEdit = task
-                            }
-                            Divider()
-                            Button(String(localized: "Add Relation", bundle: .module), systemImage: "link") {
-                                relationEditStep = .pickKind(task)
-                            }
-                            Button(
-                                String(localized: "Duplicate Task", bundle: .module),
-                                systemImage: "plus.square.on.square",
-                            ) {
-                                taskPendingDuplicate = task
-                            }
-                            Button(String(localized: "Move to Project", bundle: .module), systemImage: "folder") {
-                                taskPendingMove = task
-                            }
-                            Divider()
-                            // `role: .destructive` alone renders blue here: the
-                            // tab bar's tint leaks into the context menu and
-                            // overrides it. Pin it back to danger.
-                            Button(
-                                String(localized: "Delete Task", bundle: .module),
-                                systemImage: "trash",
-                                role: .destructive,
-                            ) {
-                                taskPendingDelete = task
-                            }
-                            .tint(palette.semanticDanger)
+                            })
                         },
                     )
-                    .vikuCardRow(index: index, count: section.tasks.count)
+                    .vikuCardRow(
+                        index: index, count: section.tasks.count,
+                        isSelected: viewModel.bulkSelection.selectedIDs.contains(task.id),
+                    )
                 }
             }
         }
@@ -526,7 +706,7 @@ private struct SubprojectScrollRow: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: VikuSpacing.sm) {
-                ForEach(subprojects) { node in
+                ForEach(subprojects, id: \.project.displayID) { node in
                     SubprojectCard(node: node, taskSummary: taskSummaries[node.id]) { onSelect(node) }
                 }
             }
@@ -608,37 +788,6 @@ private struct SubprojectCard: View {
     }
 }
 
-/// The empty-state affordance shown where the "Subprojects" row would
-/// otherwise go, once this project has at least one child: a plain,
-/// left-aligned, borderless link rather than a boxed call-to-action.
-private struct AddSubprojectButton: View {
-    let action: () -> Void
-
-    @Environment(\.vikuPalette) private var palette
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: VikuSpacing.xs) {
-                Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .semibold))
-                Text("Add Subproject", bundle: .module)
-                    .font(VikuFont.footnote)
-                    .fontWeight(.semibold)
-            }
-            .foregroundStyle(palette.brand)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// Which body `ProjectOverviewView` currently shows — the existing task
-/// `List`, or the Kanban board (gated on `viewModel.supportsKanban`).
-enum ProjectDisplayMode: Hashable {
-    case list
-    case kanban
-}
-
 /// Status filter for this project's own task list.
 enum ProjectTaskFilter: CaseIterable {
     case all
@@ -698,20 +847,33 @@ private struct FilterChip: View {
     }
 }
 
-/// The saved filter's raw query, own line below the "Matches" label so it
+/// The saved filter's display query, own line below the "Matches" label so it
 /// gets the full row width (less truncation than sharing a line with the
 /// label) - starts truncated to one line, tap to expand into a full wrap for
-/// the rare query long enough to still get cut off. The query itself renders
-/// `.verbatim` - it's Vikunja's own filter syntax
+/// the rare query long enough to still get cut off. The query renders as literal
+/// attributed text, highlighting only resolved names. It's Vikunja's own filter syntax
 /// (https://vikunja.io/docs/filters), not natural-language UI copy, so it's
 /// never localized. The label stays small and muted (just chrome); the query
 /// is the actual content, so it gets more contrast and a monospace font to
 /// read as data rather than a continuation of the label's sentence.
 private struct SavedFilterQueryLine: View {
-    let query: String
+    let segments: [FilterQueryFormatter.Segment]
     @State private var isExpanded = false
 
     @Environment(\.vikuPalette) private var palette
+
+    private var attributedQuery: AttributedString {
+        var result = AttributedString()
+        for segment in segments {
+            var text = AttributedString(segment.text)
+            if segment.isResolvedName {
+                text.foregroundColor = palette.brand
+                text.font = VikuFont.caption.monospaced().weight(.semibold)
+            }
+            result.append(text)
+        }
+        return result
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
@@ -719,7 +881,7 @@ private struct SavedFilterQueryLine: View {
                 .font(.caption2)
                 .foregroundStyle(palette.textTertiary)
 
-            Text(verbatim: query)
+            Text(attributedQuery)
                 .font(VikuFont.caption.monospaced())
                 .foregroundStyle(palette.textSecondary)
                 .lineLimit(isExpanded ? nil : 1)
@@ -912,6 +1074,7 @@ private struct DisplayModeSwitcher: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: option.title))
     }
 }
 
@@ -940,6 +1103,7 @@ private extension TaskSort.Direction {
 private struct ProjectTaskSection: Identifiable {
     let title: String
     let tasks: [VikunjaTask]
+    var isOverdue = false
     var id: String {
         title
     }
@@ -971,7 +1135,9 @@ private struct ProjectTaskSection: Identifiable {
         let completedTitle = String(localized: "Completed", bundle: .module)
 
         return [
-            overdue.isEmpty ? nil : ProjectTaskSection(title: overdueTitle, tasks: sort.sorted(overdue)),
+            overdue.isEmpty ? nil : ProjectTaskSection(
+                title: overdueTitle, tasks: sort.sorted(overdue), isOverdue: true,
+            ),
             pending.isEmpty ? nil : ProjectTaskSection(title: pendingTitle, tasks: sort.sorted(pending)),
             completed.isEmpty ? nil : ProjectTaskSection(title: completedTitle, tasks: sort.sorted(completed)),
         ].compactMap(\.self)
@@ -1011,7 +1177,6 @@ private extension View {
     /// See `TodayView.todayListStyle()` for why `listRowSpacing(0)` and a
     /// zeroed `defaultMinListRowHeight` are needed alongside `.plain`, and
     /// why `listRowSpacing` is gated to iOS.
-    @ViewBuilder
     func projectsListStyle() -> some View {
         #if os(iOS)
         listStyle(.plain)

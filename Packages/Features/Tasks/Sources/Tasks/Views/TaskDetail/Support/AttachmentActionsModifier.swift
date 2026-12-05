@@ -1,28 +1,15 @@
-import Foundation
 import QuickLook
 import SwiftUI
-import UniformTypeIdentifiers
 import VikunjaCore
 
-/// The attachment file-importer, QuickLook preview, and delete confirmation,
-/// grouped off `TaskDetailView.body` — its modifier chain is long enough that
-/// folding these in inline pushes the type-checker past its time budget.
+/// Owns the preview and deletion presentations for existing task attachments.
 struct AttachmentActionsModifier: ViewModifier {
     @Bindable var viewModel: TaskDetailViewModel
-    @Binding var isShowingFileImporter: Bool
     @Binding var pendingDeletion: TaskAttachment?
     @Binding var previewURL: URL?
 
     func body(content: Content) -> some View {
         content
-            .fileImporter(
-                isPresented: $isShowingFileImporter,
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: false,
-            ) { result in
-                guard case let .success(urls) = result, let url = urls.first else { return }
-                Task { await viewModel.attachFile(at: url) }
-            }
             .quickLookPreview($previewURL)
             .confirmationDialog(
                 Text("This permanently deletes the attachment.", bundle: .module),

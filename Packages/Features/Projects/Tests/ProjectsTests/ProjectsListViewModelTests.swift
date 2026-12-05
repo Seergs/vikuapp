@@ -1,3 +1,4 @@
+import Foundation
 @testable import Projects
 import Testing
 import VikunjaCore
@@ -78,6 +79,59 @@ struct ProjectsListViewModelTests {
         await viewModel.load()
 
         #expect(viewModel.rootNodes.map(\.project.title) == ["First", "Second", "Third"])
+    }
+
+    @Test
+    func `an online creation stays last among its siblings until its server position arrives`() throws {
+        let localID = UUID()
+        let sibling = Project(id: 3, title: "Manually moved", parentProjectID: 1, position: 900_000)
+        let parent = Project(id: 1, title: "Parent")
+        let offline = Project(id: .local(UUID()), title: "Offline", parentProjectID: 1)
+        let pending = Project(
+            id: .local(localID), title: "New", parentProjectID: 1,
+            localID: localID, pendingOnlineCreationAt: Date(),
+        )
+        let before = try #require(ProjectsListViewModel.tree(from: [pending, parent, sibling, offline]).first)
+        #expect(before.children.map(\.project.id) == [offline.id, sibling.id, pending.id])
+
+        let confirmed = Project(
+            id: 11, title: "New", parentProjectID: 1, position: 720_896, localID: localID,
+        )
+        let after = try #require(ProjectsListViewModel.tree(from: [confirmed, parent, sibling, offline]).first)
+        #expect(after.children.map(\.project.id) == [offline.id, confirmed.id, sibling.id])
+        #expect(after.children[1].project.displayID == before.children[2].project.displayID)
+    }
+
+    @Test
+    func `a pending online project can be revealed after confirmation failure or loss of connection`() {
+        let localID = UUID()
+        let id = EntityID.local(localID)
+        let parent = Project(id: 1, title: "Parent")
+        let pending = Project(
+            id: id, title: "New", parentProjectID: parent.id, localID: localID, pendingOnlineCreationAt: Date(),
+        )
+        let tree = ProjectsListViewModel.tree(from: [parent, pending])
+        let key = SyncItemKey(kind: .project, id: id)
+        let expected = [parent.displayID, id]
+
+        #expect(ProjectNode.revealPath(to: id, in: tree, isOnline: true, syncStatuses: [key: .pending]) == nil)
+        #expect(ProjectNode.revealPath(to: id, in: tree, isOnline: false, syncStatuses: [key: .pending]) == expected)
+        #expect(ProjectNode.revealPath(to: id, in: tree, isOnline: true, syncStatuses: [key: .failed]) == expected)
+
+        let confirmed = Project(id: 2, title: "New", parentProjectID: parent.id, position: 100, localID: localID)
+        let confirmedTree = ProjectsListViewModel.tree(from: [parent, confirmed])
+        #expect(ProjectNode.revealPath(to: id, in: confirmedTree, isOnline: true, syncStatuses: [:]) == expected)
+    }
+
+    @Test
+    func `an offline creation is ready to reveal immediately even if connectivity returns`() {
+        let id = EntityID.local(UUID())
+        let project = Project(id: id, title: "Offline")
+        let tree = ProjectsListViewModel.tree(from: [project])
+        let statuses = [SyncItemKey(kind: .project, id: id): SyncItemStatus.pending]
+
+        #expect(ProjectNode.revealPath(to: id, in: tree, isOnline: false, syncStatuses: statuses) == [id])
+        #expect(ProjectNode.revealPath(to: id, in: tree, isOnline: true, syncStatuses: statuses) == [id])
     }
 
     @Test

@@ -64,6 +64,20 @@ struct ReachabilityMonitorTests {
     }
 
     @Test
+    func `known offline distinguishes startup uncertainty from confirmed disconnection and recovery`() async {
+        let path = FakePathMonitor()
+        let monitor = NWPathReachabilityMonitor(pathMonitor: path, queue: .main)
+        #expect(await monitor.isKnownOffline == false)
+        var updates = await monitor.reachabilityUpdates().makeAsyncIterator()
+        path.report(isSatisfied: false)
+        #expect(await updates.next() == false)
+        #expect(await monitor.isKnownOffline == true)
+        path.report(isSatisfied: true)
+        #expect(await updates.next() == true)
+        #expect(await monitor.isKnownOffline == false)
+    }
+
+    @Test
     func `reachabilityRegained fires on the first offline to online transition`() async {
         let pathMonitor = FakePathMonitor()
         let monitor = NWPathReachabilityMonitor(pathMonitor: pathMonitor, queue: .main)
@@ -147,6 +161,52 @@ struct ReachabilityMonitorTests {
 
         await #expect(first.next() != nil)
         await #expect(second.next() != nil)
+    }
+
+    @Test
+    func `a burst of path reports always settles on the last one`() async {
+        // Each run reconnects with a quick offline/online burst. Reports that
+        // reached the actor out of order used to leave some runs stuck offline.
+        let runs = 300
+        var stuckOffline = 0
+        for _ in 0 ..< runs {
+            let pathMonitor = FakePathMonitor()
+            let monitor = NWPathReachabilityMonitor(pathMonitor: pathMonitor, queue: .main)
+            var updates = await monitor.reachabilityUpdates().makeAsyncIterator()
+            let reports = [true, false, true]
+            for report in reports {
+                pathMonitor.report(isSatisfied: report)
+            }
+            // Wait for the burst to be processed; a fixed sleep can expire
+            // before the consumer runs on a busy CI runner.
+            for report in reports {
+                #expect(await updates.next() == report)
+            }
+            if await monitor.isReachable == false {
+                stuckOffline += 1
+            }
+        }
+        #expect(stuckOffline == 0)
+    }
+
+    @Test
+    func `status updates arrive in the order they were reported`() async {
+        let pathMonitor = FakePathMonitor()
+        let monitor = NWPathReachabilityMonitor(pathMonitor: pathMonitor, queue: .main)
+        var iterator = await monitor.reachabilityUpdates().makeAsyncIterator()
+        let reports = [true, false, true, false, false, true]
+
+        for report in reports {
+            pathMonitor.report(isSatisfied: report)
+        }
+
+        var received: [Bool] = []
+        for _ in reports {
+            if let value = await iterator.next() {
+                received.append(value)
+            }
+        }
+        #expect(received == reports)
     }
 
     @Test func `the legacy status adapter subscribes first and preserves successive reconnects`() async {

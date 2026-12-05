@@ -9,6 +9,7 @@ struct KanbanMovePayload: Codable, Sendable, Equatable {
     var baselineBucketID: Int
     var overrideRemotePlacement: Bool?
     var isDone: Bool
+    var changesCompletion: Bool?
 }
 
 enum KanbanLocalMutations {
@@ -41,23 +42,53 @@ enum KanbanLocalMutations {
         guard source.localID != destination.localID else {
             return try (domain(task, db: db), false)
         }
+        try KanbanCapacity.check(destination, excluding: task.localID, db: db)
+        let wasDone = task.isDone
         if destination.remoteID == view.doneBucketID {
             task.isDone = true
         } else if source.remoteID == view.doneBucketID {
             task.isDone = false
         }
+        if wasDone != task.isDone {
+            for item in queue where item.operation == .setCompletion && item.status != .inFlight {
+                try item.delete(db)
+            }
+        }
         try task.update(db)
         assignment.bucketLocalID = destination.localID
-        assignment.position = try nextPosition(destination.localID, db: db)
         try assignment.update(db)
+        if !wasDone, task.isDone {
+            try placeInOtherDoneBuckets(task, excluding: view.localID, db: db)
+        }
+        // A later bucket move supersedes an unsubmitted order in the old bucket.
+        for item in queue where item.operation == .setTaskPosition && item.status != .inFlight {
+            if try KanbanPositionLocalMutations.payload(item).viewID == view.remoteID {
+                try item.delete(db)
+            }
+        }
         try enqueueMove(KanbanMovePayload(
             projectLocalID: project.localID,
             viewID: view.remoteID,
             bucketID: destination.remoteID,
             baselineBucketID: source.remoteID,
             isDone: task.isDone,
+            changesCompletion: wasDone != task.isDone,
         ), task: task, db: db)
         return try (domain(task, db: db), true)
+    }
+
+    private static func placeInOtherDoneBuckets(_ task: TaskRecord, excluding viewID: UUID, db: Database) throws {
+        let assignments = try KanbanAssignmentRecord.filter(Column("taskLocalID") == task.localID)
+            .filter(Column("viewLocalID") != viewID).fetchAll(db)
+        for var assignment in assignments {
+            guard let view = try KanbanViewRecord.fetchOne(db, key: assignment.viewLocalID),
+                  supports(view), let done = view.doneBucketID,
+                  let bucket = try KanbanBucketRecord.filter(Column("viewLocalID") == view.localID)
+                  .filter(Column("remoteID") == done).fetchOne(db),
+                  assignment.bucketLocalID != bucket.localID else { continue }
+            assignment.bucketLocalID = bucket.localID
+            try assignment.update(db)
+        }
     }
 
     static func supports(_ view: KanbanViewRecord) -> Bool {
@@ -72,9 +103,26 @@ enum KanbanLocalMutations {
         )
     }
 
-    static func nextPosition(_ bucketID: UUID, db: Database) throws -> Double {
-        try KanbanAssignmentRecord.filter(Column("bucketLocalID") == bucketID).fetchAll(db)
-            .map(\.position).max().map { $0 + 1 } ?? 0
+    /// New local tasks sort before the entire view. These negative positions are
+    /// provisional and are replaced by a complete server download after sync.
+    static func firstPosition(_ viewID: UUID, db: Database) throws -> Double {
+        let minimum = try KanbanAssignmentRecord.filter(Column("viewLocalID") == viewID).fetchAll(db)
+            .map(\.position).min() ?? 0
+        return min(0, minimum) - 1
+    }
+
+    /// Bucket changes and generic task acknowledgements do not change view order.
+    static func place(_ task: TaskRecord, in bucket: KanbanBucketRecord, db: Database) throws {
+        let existing = try KanbanAssignmentRecord.filter(Column("viewLocalID") == bucket.viewLocalID)
+            .filter(Column("taskLocalID") == task.localID).fetchOne(db)
+        try KanbanAssignmentRecord(
+            accountID: task.accountID,
+            projectLocalID: task.projectLocalID,
+            viewLocalID: bucket.viewLocalID,
+            bucketLocalID: bucket.localID,
+            taskLocalID: task.localID,
+            position: existing?.position ?? firstPosition(bucket.viewLocalID, db: db),
+        ).save(db)
     }
 
     static func encode(_ payload: some Encodable) throws -> String {
@@ -91,20 +139,29 @@ enum KanbanLocalMutations {
 
     private static func enqueueMove(_ payload: KanbanMovePayload, task: TaskRecord, db: Database) throws {
         let queue = try MutationQueueRecord.filter(Column("accountID") == task.accountID)
-            .filter(Column("targetLocalID") == task.localID).fetchAll(db)
-        if var creation = queue.first(where: { $0.operation == .create && $0.status == .pending }) {
+            .filter(Column("targetLocalID") == task.localID).order(Column("id")).fetchAll(db)
+        let moves = try queue.filter { $0.operation == .moveBucket }.map { item in
+            try (item: item, payload: decode(KanbanMovePayload.self, item: item))
+        }
+        if moves.allSatisfy({ $0.payload.viewID == payload.viewID }),
+           var creation = queue.first(where: { $0.operation == .create && $0.status == .pending }) {
             var body = try decode(TaskCreateOrUpdatePayload.self, item: creation)
-            body.kanbanDestination = KanbanCreationDestination(viewID: payload.viewID, bucketID: payload.bucketID)
-            body.isDone = task.isDone
-            creation.payload = try encode(body)
-            try creation.update(db)
-            return
+            if body.kanbanDestination == nil || body.kanbanDestination?.viewID == payload.viewID {
+                body.kanbanDestination = KanbanCreationDestination(viewID: payload.viewID, bucketID: payload.bucketID)
+                body.isDone = task.isDone
+                creation.payload = try encode(body)
+                try creation.update(db)
+                return
+            }
         }
         var updated = payload
-        var mutation = queue.first { item in
-            item.operation == .moveBucket && item.status != .inFlight
-                && (try? decode(KanbanMovePayload.self, item: item).viewID) == payload.viewID
-        } ?? MutationQueueRecord(
+        // A move on another board can change the task's completion between two moves on this board.
+        let coalescible = moves.reversed().prefix {
+            $0.payload.viewID == payload.viewID && $0.item.status != .inFlight
+                && ($0.payload.changesCompletion != true || $0.item.needsConflictResolution)
+        }
+        let previous = coalescible.last
+        var mutation = previous?.item ?? MutationQueueRecord(
             id: nil,
             accountID: task.accountID,
             entityType: .task,
@@ -117,17 +174,16 @@ enum KanbanLocalMutations {
             status: .pending,
             needsConflictResolution: false,
         )
-        if mutation.id != nil {
-            let previous = try decode(KanbanMovePayload.self, item: mutation)
-            updated.baselineBucketID = previous.baselineBucketID
-            updated.overrideRemotePlacement = previous.overrideRemotePlacement == true
-                || mutation.needsConflictResolution
-        }
-        for obsolete in queue where obsolete.operation == .moveBucket && obsolete.status != .inFlight
-            && obsolete.id != mutation.id {
-            if try decode(KanbanMovePayload.self, item: obsolete).viewID == payload.viewID {
-                try obsolete.delete(db)
+        if let previous {
+            updated.baselineBucketID = previous.payload.baselineBucketID
+            updated.overrideRemotePlacement = coalescible.contains {
+                $0.payload.overrideRemotePlacement == true || $0.item.needsConflictResolution
             }
+            updated.changesCompletion = payload.changesCompletion == true
+                || coalescible.contains { $0.payload.changesCompletion == true }
+        }
+        for obsolete in coalescible where obsolete.item.id != mutation.id {
+            try obsolete.item.delete(db)
         }
         mutation.payload = try encode(updated)
         mutation.status = .pending
@@ -160,28 +216,36 @@ enum KanbanLocalMutations {
         }
     }
 
-    /// List/detail completion uses the task update endpoint; no redundant bucket request.
-    static func applyCompletion(_ task: TaskRecord, db: Database) throws {
+    /// Completion updates cached placement without a redundant bucket request.
+    static func applyCompletion(_ task: TaskRecord, validateCapacity: Bool = true, db: Database) throws {
         let views = try KanbanViewRecord.filter(Column("projectLocalID") == task.projectLocalID).fetchAll(db)
         for view in views where supports(view) {
             let buckets = try KanbanBucketRecord.filter(Column("viewLocalID") == view.localID)
                 .order(Column("position"), Column("remoteID")).fetchAll(db)
-            let target = task.isDone ? view.doneBucketID : (view.defaultBucketID ?? buckets.first?.remoteID)
-            guard let bucket = buckets.first(where: { $0.remoteID == target }) else { continue }
-            let assignment = try KanbanAssignmentRecord(
-                accountID: task.accountID,
-                projectLocalID: task.projectLocalID,
-                viewLocalID: view.localID,
-                bucketLocalID: bucket.localID,
-                taskLocalID: task.localID,
-                position: nextPosition(bucket.localID, db: db),
+            let assignment = try KanbanAssignmentRecord.filter(Column("viewLocalID") == view.localID)
+                .filter(Column("taskLocalID") == task.localID).fetchOne(db)
+            let current = buckets.first { $0.localID == assignment?.bucketLocalID }
+            let target = KanbanCompletion.destination(
+                isDone: task.isDone, currentBucketID: current?.remoteID,
+                doneBucketID: view.doneBucketID, defaultBucketID: view.defaultBucketID,
+                firstBucketID: buckets.first?.remoteID,
             )
-            try assignment.save(db)
+            guard let bucket = buckets.first(where: { $0.remoteID == target }) else { continue }
+            if bucket.localID != assignment?.bucketLocalID {
+                if validateCapacity {
+                    try KanbanCapacity.check(bucket, excluding: task.localID, db: db)
+                }
+                try place(task, in: bucket, db: db)
+            }
             let queue = try MutationQueueRecord.filter(Column("accountID") == task.accountID)
                 .filter(Column("targetLocalID") == task.localID).fetchAll(db)
             for var item in queue where item.status != .inFlight {
                 if item.operation == .moveBucket,
                    try decode(KanbanMovePayload.self, item: item).viewID == view.remoteID {
+                    try item.delete(db)
+                }
+                if item.operation == .setTaskPosition,
+                   try KanbanPositionLocalMutations.payload(item).viewID == view.remoteID {
                     try item.delete(db)
                 }
                 if item.operation == .create {

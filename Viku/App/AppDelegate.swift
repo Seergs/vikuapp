@@ -9,7 +9,7 @@ import VikunjaPersistence
 /// scene-lifecycle hook of its own for `UIApplicationShortcutItem`, so this
 /// thin `UIApplicationDelegate` exists only to hand the scene off to
 /// `SceneDelegate`, which routes the tap through the same
-/// `DeepLinkRouter.shared` a `viku://quick-add` URL or the Siri shortcut uses.
+/// `DeepLinkRouter.shared` that a `viku://quick-add` URL uses.
 /// Also the `UNUserNotificationCenterDelegate` for push, set on launch below.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Set from `VikuApp.init()` right after the composition root is built --
@@ -28,7 +28,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         registerPushNotificationCategories()
-        registerBackgroundSyncTask()
+        Self.container?.executionLifecycle.setForeground(application.applicationState != .background)
+        if Self.container?.isUITesting != true {
+            registerBackgroundSyncTask()
+        }
         return true
     }
 
@@ -39,12 +42,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// primary sync mechanism. Must run before this method returns, per
     /// `BGTaskScheduler`'s own requirement.
     private func registerBackgroundSyncTask() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.backgroundSyncTaskIdentifier, using: nil) { task in
-            let syncTask = Task {
-                await Self.container?.syncCoordinator.syncAllAccounts()
-                task.setTaskCompleted(success: true)
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: Self.backgroundSyncTaskIdentifier, using: .main,
+        ) { task in
+            MainActor.assumeIsolated {
+                guard let container = Self.container else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                container.executionController.runScheduledSync(task, coordinator: container.syncCoordinator)
             }
-            task.expirationHandler = { syncTask.cancel() }
             Self.scheduleNextBackgroundSync()
         }
         Self.scheduleNextBackgroundSync()
@@ -54,6 +61,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// every time the previous one actually runs, so there's always one
     /// outstanding.
     static func scheduleNextBackgroundSync() {
+        guard container?.isUITesting != true else { return }
         let request = BGAppRefreshTaskRequest(identifier: backgroundSyncTaskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
         try? BGTaskScheduler.shared.submit(request)
@@ -129,14 +137,16 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
                 return
             }
             let actionIdentifier = response.actionIdentifier
-            Task {
-                try? await Self.container?.performNotificationAction(
-                    actionIdentifier,
-                    taskID: id,
-                    accountKey: accountKey,
-                )
+            guard let container = Self.container else {
                 completionHandler()
+                return
             }
+            container.executionController.runNotificationAction(operation: {
+                try? await container.performNotificationAction(
+                    actionIdentifier, taskID: id, accountKey: accountKey,
+                )
+                await container.syncCoordinator.waitForCurrentWork()
+            }, completion: completionHandler)
         }
     }
 }
