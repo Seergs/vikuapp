@@ -134,10 +134,6 @@ public struct KanbanBoardView: View {
                 if loadingPresentation.isVisible, !showsLoadingInContent {
                     ProgressView()
                 }
-                Button { Task { await viewModel.refresh() } } label: {
-                    Label { Text("Refresh", bundle: .module) } icon: { Image(systemName: "arrow.clockwise") }
-                }
-                .disabled(viewModel.isRefreshing || viewModel.needsProjectSync)
             }
             .padding(.horizontal, VikuSpacing.md)
             if showsLoadingInContent {
