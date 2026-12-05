@@ -131,7 +131,7 @@ private extension XCUIElement {
     }
 }
 
-private extension CGImage {
+extension CGImage {
     func brightness(in region: CGRect) -> Double? {
         guard let sample = cropping(to: region.integral) else { return nil }
         var rgba = [UInt8](repeating: 0, count: 4)
