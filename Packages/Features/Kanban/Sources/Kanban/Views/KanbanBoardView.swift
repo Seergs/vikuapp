@@ -67,10 +67,6 @@ public struct KanbanBoardView: View {
                 if viewModel.isRefreshing, viewModel.hasSnapshot {
                     ProgressView()
                 }
-                Button { Task { await viewModel.refresh() } } label: {
-                    Label { Text("Refresh", bundle: .module) } icon: { Image(systemName: "arrow.clockwise") }
-                }
-                .disabled(viewModel.isRefreshing || viewModel.needsProjectSync)
             }
             .padding(.horizontal, VikuSpacing.md)
             switch viewModel.loadState {
