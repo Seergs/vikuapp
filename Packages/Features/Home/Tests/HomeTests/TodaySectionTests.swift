@@ -24,7 +24,19 @@ struct TodaySectionTests {
     private static let nextWeek = days(7)
 
     private static func sections(_ tasks: [VikunjaTask], filter: TodayFilter) -> [TodaySection] {
-        TodaySection.sections(from: tasks, filter: filter, now: now)
+        TodaySection.sections(from: TodayDigest(tasks: tasks, now: now, calendar: calendar), filter: filter)
+    }
+
+    @Test(arguments: [TodayFilter.all, .upcoming])
+    func `shows only the next seven days in upcoming`(filter: TodayFilter) {
+        let withinWeek = VikunjaTask(id: 1, title: "Next week", dueDate: Self.nextWeek, projectID: 1)
+        let beyondWeek = VikunjaTask(id: 2, title: "Later", dueDate: Self.days(8), projectID: 1)
+
+        let sections = Self.sections([beyondWeek, withinWeek], filter: filter)
+
+        #expect(sections.map(\.title) == ["Upcoming"])
+        #expect(sections.flatMap(\.tasks).map(\.id) == [1])
+        #expect(Self.sections([beyondWeek], filter: filter).isEmpty)
     }
 
     @Test
