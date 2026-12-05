@@ -148,7 +148,7 @@ final class TaskDetailNavigationTests: XCTestCase {
         XCTAssertTrue(photoLibrary.waitForExistence(timeout: 5))
     }
 
-    func testCommentsSectionShowsTheComposerWithoutComments() {
+    func testCommentComposerHidesBottomToolbarWhileTyping() {
         continueAfterFailure = false
         let application = UITestApp()
         defer { application.terminate() }
@@ -156,6 +156,10 @@ final class TaskDetailNavigationTests: XCTestCase {
         _ = today.openTask("UI Test: Review overdue")
 
         let app = application.app
+        let addLabels = app.buttons["taskDetail.addLabels"]
+        let more = app.buttons["taskDetail.more"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(addLabels.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["taskDetail.addComment"].exists)
         let draft = app.textFields["taskDetail.commentDraft"]
         for _ in 0 ..< 5 where !draft.isHittable {
@@ -163,9 +167,18 @@ final class TaskDetailNavigationTests: XCTestCase {
         }
         XCTAssertTrue(draft.isHittable)
         draft.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(addLabels.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(more.isHittable)
         draft.typeText("Comment from task details")
         app.buttons["Send Comment"].tap()
         XCTAssertTrue(app.staticTexts["Comment from task details"].waitForExistence(timeout: 5))
+
+        let scrollContent = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+        scrollContent.press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(addLabels.waitForExistence(timeout: 5))
     }
 
     func testImageOnlyDescriptionOffersSeparatePreviewAndEditor() {
