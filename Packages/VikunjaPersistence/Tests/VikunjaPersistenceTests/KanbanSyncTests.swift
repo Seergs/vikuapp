@@ -12,6 +12,7 @@ actor KanbanDownloadFake: BucketRepositoryProtocol {
     private(set) var calls = 0
     private(set) var requestedViews: [Int?] = []
     var delay = false
+    private var beforeDownloadResponse: (@Sendable (Int?) async -> Void)?
     private(set) var creationCalls = 0
     private var acceptsCreations = false
     private var creationFailure: VikunjaError?
@@ -23,6 +24,10 @@ actor KanbanDownloadFake: BucketRepositoryProtocol {
 
     func slowDown() {
         delay = true
+    }
+
+    func beforeRespondingToDownload(_ action: @escaping @Sendable (Int?) async -> Void) {
+        beforeDownloadResponse = action
     }
 
     init(_ result: KanbanDownload) {
@@ -60,6 +65,7 @@ actor KanbanDownloadFake: BucketRepositoryProtocol {
     func downloadBoard(projectID: Int, viewID: Int?) async throws -> KanbanDownload {
         calls += 1
         requestedViews.append(viewID)
+        await beforeDownloadResponse?(viewID)
         if delay {
             try await Task.sleep(for: .milliseconds(100))
         }
