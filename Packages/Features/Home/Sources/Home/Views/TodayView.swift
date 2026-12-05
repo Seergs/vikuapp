@@ -5,15 +5,16 @@ import VikunjaCore
 import VikuUI
 
 /// The Today screen: every project's tasks, grouped by due date into
-/// Overdue/Today/Upcoming. Tasks without a due date never appear here — only
-/// inside their own project.
+/// Overdue/Today/Upcoming. Upcoming covers the next seven calendar days.
 struct TodayView: View {
     @Bindable var viewModel: TodayViewModel
     @Environment(AppRouter.self) private var router
     @Environment(\.vikuPalette) private var palette
     @Environment(\.vikuReferenceDate) private var referenceDate
     @Environment(\.calendar) private var calendar
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var digestDate = Date()
     @State private var loadingPresentation = LoadingPresentation()
     @State private var filter: TodayFilter = .all
     @State private var searchText = ""
@@ -58,6 +59,14 @@ struct TodayView: View {
             .onChange(of: filter) { _, _ in viewModel.bulkSelection.reset() }
             .onChange(of: searchText) { _, _ in viewModel.bulkSelection.reset() }
             .onChange(of: viewModel.pinnedSelection?.id) { _, _ in viewModel.bulkSelection.reset() }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active {
+                    digestDate = Date()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+                digestDate = Date()
+            }
             .task { await viewModel.start() }
             .task(id: viewModel.isLoading) {
                 loadingPresentation.setLoading(viewModel.isLoading)
@@ -207,11 +216,13 @@ struct TodayView: View {
     /// due date never appear — only inside their own project.
     @ViewBuilder
     private var todayDigestContent: some View {
+        let digest = todayDigest
+        let pending = digest.pendingCount
         // `.plain` list style (see `todayListStyle()`) so every row here is
         // flush with `.navigationTitle` by default — see `ProjectOverviewView`
         // for the same reasoning.
         VStack(alignment: .leading, spacing: VikuSpacing.md) {
-            Text(viewModel.pendingSubtitle)
+            Text("\(pending) tasks pending", bundle: .module)
                 .font(VikuFont.subheadline)
                 .fontWeight(.medium)
                 .foregroundStyle(palette.textSecondary)
@@ -225,15 +236,19 @@ struct TodayView: View {
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
 
-        let visible = todaySections
+        let visible = todaySections(from: digest)
         if visible.isEmpty {
+            let nothingDue = digest.allTasks.isEmpty
             VikuStatusView(
                 systemImage: "checkmark.circle",
-                title: viewModel.datedTaskCount == 0
+                title: nothingDue
                     ? String(localized: "Nothing due", bundle: .module)
                     : String(localized: "Nothing here", bundle: .module),
-                message: viewModel.datedTaskCount == 0
-                    ? String(localized: "Tasks with a due date will show up here.", bundle: .module)
+                message: nothingDue
+                    ? String(
+                        localized: "Overdue tasks and tasks due in the next seven days appear here.",
+                        bundle: .module,
+                    )
                     : String(localized: "No tasks match this filter.", bundle: .module),
                 iconSize: 28,
             )
@@ -291,8 +306,15 @@ struct TodayView: View {
         referenceDate ?? Date()
     }
 
-    private var todaySections: [TodaySection] {
-        TodaySection.sections(from: filteredTasks, filter: filter, now: now, calendar: calendar)
+    private var todayDigest: TodayDigest {
+        TodayDigest(tasks: viewModel.tasks, now: referenceDate ?? digestDate, calendar: calendar)
+    }
+
+    private func todaySections(from digest: TodayDigest) -> [TodaySection] {
+        let matching = searchText.isEmpty ? digest : TodayDigest(
+            tasks: filteredTasks, now: referenceDate ?? digestDate, calendar: calendar,
+        )
+        return TodaySection.sections(from: matching, filter: filter)
     }
 
     private var pinnedSections: [PinnedTaskSection] {
@@ -303,7 +325,7 @@ struct TodayView: View {
         if viewModel.pinnedSelection != nil {
             pinnedSections.flatMap(\.tasks)
         } else {
-            todaySections.flatMap(\.tasks)
+            todaySections(from: todayDigest).flatMap(\.tasks)
         }
     }
 
@@ -497,17 +519,7 @@ struct TodaySection: Identifiable {
         isOverdue ? tasks : nil
     }
 
-    static func sections(
-        from tasks: [VikunjaTask],
-        filter: TodayFilter,
-        now: Date = Date(),
-        calendar: Calendar = .current,
-    ) -> [TodaySection] {
-        // Bucketing/sorting lives in `VikunjaCore.TodayDigest` so the Today
-        // widget shares the exact same rule; this just maps the buckets the
-        // current filter keeps onto titled sections.
-        let digest = TodayDigest(tasks: tasks, now: now, calendar: calendar)
-
+    static func sections(from digest: TodayDigest, filter: TodayFilter) -> [TodaySection] {
         let overdueTitle = String(localized: "Overdue", bundle: .module)
         let todayTitle = String(localized: "Today", bundle: .module)
         let upcomingTitle = String(localized: "Upcoming", bundle: .module)

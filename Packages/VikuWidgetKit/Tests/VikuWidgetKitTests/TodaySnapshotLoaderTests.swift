@@ -36,6 +36,29 @@ struct TodaySnapshotLoaderTests {
         #expect(content.hasPendingChanges)
     }
 
+    @Test func `offline content limits upcoming rows and count to the next seven days`() async throws {
+        let calendar = Calendar.current
+        let daySeven = try #require(calendar.date(byAdding: .day, value: 7, to: Self.now))
+        let dayEight = try #require(calendar.date(byAdding: .day, value: 8, to: Self.now))
+        let snapshot = LocalTaskSnapshot(
+            tasks: [
+                VikunjaTask(id: 1, title: "Day seven", dueDate: daySeven, projectID: 1),
+                VikunjaTask(id: 2, title: "Day eight", dueDate: dayEight, projectID: 1),
+            ],
+            projects: [Project(id: 1, title: "Work")], lastPulledAt: Self.now, hasPendingChanges: false,
+        )
+        let loader = TodaySnapshotLoader(
+            accountStore: FakeAccountStore(account: TestSupport.account(), token: nil),
+            localSnapshotProvider: FakeLocalTaskSnapshotProvider(snapshot: snapshot), now: { Self.now },
+        )
+        guard case let .content(content)? = await loader.loadLocalState() else {
+            Issue.record("Expected local content")
+            return
+        }
+        #expect(content.tasks(in: .upcoming).map(\.id) == [1])
+        #expect(content.upcomingCount == 1)
+    }
+
     @Test func `unauthorized sync preserves local content`() async {
         let loader = TodaySnapshotLoader(
             accountStore: FakeAccountStore(account: TestSupport.account(), token: "old"),

@@ -9,29 +9,43 @@ public enum TaskDueBucket: String, Sendable, CaseIterable, Hashable, Codable {
     case upcoming
 
     /// The bucket `task` belongs in relative to `now`, or `nil` if it doesn't
-    /// belong on the Today view at all (no due date, or done + overdue).
+    /// belong on the Today view at all.
     ///
     /// A task with no due date never appears on Today — only inside its own
     /// project. A done task whose due date is in the past drops out of every
     /// bucket rather than lingering as "overdue"; a task due today still shows
-    /// (in `.today`) even once completed.
+    /// (in `.today`) even once completed. Upcoming spans the seven calendar
+    /// days after today, including the entire seventh day.
     public static func bucket(
         for task: VikunjaTask,
         now: Date = Date(),
         calendar: Calendar = .current,
     ) -> TaskDueBucket? {
-        guard let dueDate = task.dueDate else { return nil }
-        let startOfToday = calendar.startOfDay(for: now)
-        guard let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) else {
-            return nil
-        }
+        TodayDueWindow(now: now, calendar: calendar)?.bucket(for: task)
+    }
+}
 
-        if dueDate < startOfToday {
+private struct TodayDueWindow {
+    let today: DateInterval
+    let upcomingEnd: Date?
+
+    init?(now: Date, calendar: Calendar) {
+        guard let today = calendar.dateInterval(of: .day, for: now) else { return nil }
+        self.today = today
+        self.upcomingEnd = calendar.date(byAdding: .day, value: 7, to: today.end)
+            .map { calendar.startOfDay(for: $0) }
+    }
+
+    func bucket(for task: VikunjaTask) -> TaskDueBucket? {
+        guard let dueDate = task.dueDate else { return nil }
+
+        if dueDate < today.start {
             return task.isDone ? nil : .overdue
         }
-        if dueDate < startOfTomorrow {
+        if dueDate < today.end {
             return .today
         }
+        guard let upcomingEnd, dueDate < upcomingEnd else { return nil }
         return .upcoming
     }
 }
@@ -59,9 +73,10 @@ public struct TodayDigest: Sendable, Hashable {
         var overdue: [VikunjaTask] = []
         var today: [VikunjaTask] = []
         var upcoming: [VikunjaTask] = []
+        let window = TodayDueWindow(now: now, calendar: calendar)
 
         for task in tasks {
-            switch TaskDueBucket.bucket(for: task, now: now, calendar: calendar) {
+            switch window?.bucket(for: task) {
             case .overdue: overdue.append(task)
             case .today: today.append(task)
             case .upcoming: upcoming.append(task)

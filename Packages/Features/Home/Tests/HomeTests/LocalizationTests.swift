@@ -70,7 +70,10 @@ struct LocalizationTests {
         ("Couldn't load your tasks", "No se pudieron cargar tus tareas"),
         ("Nothing due", "Nada por vencer"),
         ("Nothing here", "No hay nada aquí"),
-        ("Tasks with a due date will show up here.", "Las tareas con fecha de vencimiento aparecerán aquí."),
+        (
+            "Overdue tasks and tasks due in the next seven days appear here.",
+            "Aquí aparecen las tareas vencidas y las que vencen en los próximos siete días.",
+        ),
         ("No tasks match this filter.", "Ninguna tarea coincide con este filtro."),
         ("Overdue", "Vencidas"),
         ("Upcoming", "Próximas"),

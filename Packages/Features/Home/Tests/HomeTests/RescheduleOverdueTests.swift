@@ -78,17 +78,18 @@ struct RescheduleOverdueTests {
     }
 
     @Test func `only the Overdue section offers its tasks for rescheduling`() {
-        let tomorrow = Self.calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        let tomorrow = Self.calendar.date(byAdding: .day, value: 1, to: Self.now) ?? Self.now
         let tasks = [
             VikunjaTask(id: 1, title: "Overdue", dueDate: Self.lastWeek, projectID: 1),
             VikunjaTask(id: 2, title: "Upcoming", dueDate: tomorrow, projectID: 1),
             VikunjaTask(id: 3, title: "Completed", isDone: true, projectID: 1),
         ]
 
-        let digest = TodaySection.sections(from: tasks, filter: .all)
-        #expect(digest.map { $0.overdueTasks?.map(\.id) } == [[1], nil])
+        let digest = TodayDigest(tasks: tasks, now: Self.now, calendar: Self.calendar)
+        let sections = TodaySection.sections(from: digest, filter: .all)
+        #expect(sections.map { $0.overdueTasks?.map(\.id) } == [[1], nil])
 
-        let pinned = PinnedTaskSection.sections(from: tasks)
+        let pinned = PinnedTaskSection.sections(from: tasks, now: Self.now)
         #expect(pinned.map { $0.overdueTasks?.map(\.id) } == [[1], nil, nil])
     }
 }
