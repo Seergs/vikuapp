@@ -29,7 +29,8 @@ final class ConnectionIdentityTests: XCTestCase {
         app.scrollViews.firstMatch.swipeUp()
         let save = app.buttons["Save Connection"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
-        save.tap()
+        XCTAssertGreaterThanOrEqual(save.frame.height, 56)
+        save.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
         let renamed = app.buttons["Edit UI Test Account Renamed"]
         XCTAssertTrue(renamed.waitForExistence(timeout: 5))
         renamed.tap()
