@@ -1,0 +1,65 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { color-scheme: light dark; background: var(--page); color: var(--text); }
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin: 0;
+  padding: var(--space-md);
+  font: var(--font-size)/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+#editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.tiptap { flex: 1; outline: none; }
+.tiptap > :first-child { margin-top: 0; }
+h1, h2, h3 { line-height: 1.25; }
+h2 { font-size: var(--heading-size); }
+a { color: var(--brand); }
+pre { overflow-x: auto; padding: var(--space-sm); background: var(--card); border-radius: var(--radius); }
+blockquote { margin-inline: 0; padding-inline-start: var(--space-md); border-inline-start: var(--space-xs) solid var(--brand); }
+/* Tiptap wraps list item text in paragraphs. Use list spacing for those blocks. */
+.tiptap li:not([data-type="taskItem"]) > p { margin-block: 0; }
+.tiptap li:not([data-type="taskItem"]) > p + p,
+.tiptap li:not([data-type="taskItem"]) + li { margin-block-start: var(--space-xs); }
+ul[data-type="taskList"] { padding-left: 0; list-style: none; }
+li[data-type="taskItem"] { display: flex; gap: var(--space-sm); align-items: baseline; }
+li[data-type="taskItem"] > label { flex-shrink: 0; }
+li[data-type="taskItem"] > div { flex: 1; min-width: 0; }
+li[data-type="taskItem"] p { margin-block: var(--space-xs); }
+input[type="checkbox"] { accent-color: var(--brand); }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+th, td { border: 1px solid var(--secondary); padding: var(--space-sm); vertical-align: top; }
+th { background: var(--card); }
+img { max-width: 100%; height: auto; }
+.editor-image { width: fit-content; max-width: 100%; }
+.editor-image img { display: block; }
+.editor-image.ProseMirror-selectednode { outline: 2px solid var(--brand); }
+.editor-image-placeholder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  width: max-content;
+  min-width: min(12em, 100%);
+  max-width: 100%;
+  min-height: 3em;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--secondary);
+  font-size: 0.85em;
+}
+.editor-image-placeholder button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  text-decoration: underline;
+  padding: var(--space-xs);
+}
