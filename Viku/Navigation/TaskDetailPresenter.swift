@@ -105,6 +105,9 @@ struct TaskDetailPresenter<Content: View>: UIViewControllerRepresentable {
 
             let controller = TaskDetailHostingController(rootView: content)
             controller.modalPresentationStyle = .custom
+            // This flow looks like a push and uses the same base surfaces
+            // as the tab stacks, including UIKit's adaptive dark backgrounds.
+            controller.traitOverrides.userInterfaceLevel = .base
             controller.transitioningDelegate = transition
             controller.modalPresentationCapturesStatusBarAppearance = true
             controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
