@@ -202,6 +202,10 @@ public struct TaskDetailView: View {
             .navigationTitle(Text("Task Details", bundle: .module))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(
+                isCommentComposerFocused && keyboardHeight > 0 ? .hidden : .automatic,
+                for: .bottomBar,
+            )
             #endif
             .modifier(TaskDetailLoading(viewModel: viewModel))
             #if os(iOS)
