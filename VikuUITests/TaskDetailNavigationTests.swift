@@ -2,6 +2,33 @@ import XCTest
 
 @MainActor
 final class TaskDetailNavigationTests: XCTestCase {
+    func testTaskDetailsMatchTodayBackgroundInVikuDark() throws {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+
+        let app = application.app
+        let navigation = AppPage(app: app)
+        navigation.showSettings().openAppearance().select(.dark)
+        let today = navigation.showToday()
+        today.assertFixtureVisible()
+        let todayBackground = try pageBackgroundBrightness(in: app)
+
+        today.openTask("UI Test: Plan today").assertTaskTitle("UI Test: Plan today")
+        let detailBackground = try pageBackgroundBrightness(in: app)
+
+        XCTAssertLessThan(todayBackground, 0.1)
+        XCTAssertEqual(detailBackground, todayBackground, accuracy: 0.02)
+    }
+
+    private func pageBackgroundBrightness(in app: XCUIApplication) throws -> Double {
+        let image = try XCTUnwrap(app.screenshot().image.cgImage)
+        // The leading page gutter stays outside list rows and detail content.
+        let region = CGRect(x: Double(image.width) * 0.02, y: Double(image.height) * 0.45, width: 2, height: 2)
+        return try XCTUnwrap(image.brightness(in: region))
+    }
+
     func testBackSwipeCanCancelAndThenCloseTaskDetails() {
         continueAfterFailure = false
         let application = UITestApp()
