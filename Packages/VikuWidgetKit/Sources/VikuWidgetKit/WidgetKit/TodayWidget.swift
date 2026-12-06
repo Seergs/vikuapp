@@ -12,8 +12,8 @@ public struct TodayWidget: Widget {
         StaticConfiguration(kind: VikuWidgetConfig.todayWidgetKind, provider: TodayTimelineProvider()) { entry in
             TodayWidgetView(entry: entry)
         }
-        .configurationDisplayName("Today")
-        .description("Tasks that are overdue, due today, or coming up.")
+        .configurationDisplayName(Text("Today", bundle: .module))
+        .description(Text("Tasks that are overdue, due today, or coming up.", bundle: .module))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         // We control the inset ourselves (`TodayWidgetView` adds its own
         // padding) so the content isn't double-margined.
