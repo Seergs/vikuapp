@@ -91,6 +91,29 @@ struct ProjectWidgetContent: Sendable {
         let footerSlots = pendingCount > min(slots, tasks.count) ? 1 : 0
         return min(tasks.count, max(0, slots - footerSlots))
     }
+
+    static let placeholder = Self(
+        selection: nil, title: String(localized: "Studio", bundle: .module), colorHex: "#196AFF", pendingCount: 4,
+        tasks: [
+            ProjectWidgetTask(
+                id: 1, title: String(localized: "Review the sketches", bundle: .module),
+                dueDate: .now, isOverdue: false,
+            ),
+            ProjectWidgetTask(
+                id: 2, title: String(localized: "Send the brief", bundle: .module),
+                dueDate: nil, isOverdue: false,
+            ),
+            ProjectWidgetTask(
+                id: 3, title: String(localized: "Organize the reference photos", bundle: .module),
+                dueDate: nil, isOverdue: false,
+            ),
+            ProjectWidgetTask(
+                id: 4, title: String(localized: "Check print proofs", bundle: .module),
+                dueDate: nil, isOverdue: false,
+            ),
+        ],
+        hasPendingChanges: false, isStale: false,
+    )
 }
 
 enum ProjectWidgetState: Sendable {
