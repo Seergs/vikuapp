@@ -1840,10 +1840,12 @@ struct TaskDetailViewModelTests {
     }
 
     @Test
-    func `move updates the tasks project and shows A success toast`() async {
+    func `move updates the open detail and shows an informational success toast`() async {
         let repository = FakeTaskRepository()
         repository.tasks = [VikunjaTask(id: 1, title: "Write report", projectID: 1)]
         let toastPresenter = FakeToastPresenter()
+        let projectRepository = FakeProjectRepository()
+        projectRepository.projects = [Project(id: 1, title: "Work")]
         let viewModel = TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
             task: VikunjaTask(id: 1, title: "Write report", projectID: 1),
@@ -1853,22 +1855,35 @@ struct TaskDetailViewModelTests {
             relationRepository: FakeTaskRelationRepository(),
             commentRepository: FakeTaskCommentRepository(),
             attachmentRepository: FakeTaskAttachmentRepository(),
-            projectRepository: FakeProjectRepository(),
+            projectRepository: projectRepository,
             toastPresenter: toastPresenter,
         )
 
-        let succeeded = await viewModel.move(to: Project(id: 2, title: "Personal"))
+        let destination = Project(id: 2, title: "Personal")
+        let succeeded = await viewModel.move(to: destination)
 
-        #expect(succeeded == true)
-        #expect(viewModel.task.projectID == 2)
+        #expect(succeeded)
+        #expect(viewModel.task.id == 1)
+        #expect(viewModel.task.projectID == destination.id)
+        #expect(viewModel.project == destination)
         #expect(toastPresenter.shownMessages.last?.style == .success)
+        #expect(toastPresenter.shownMessages.last?.action == nil)
+
+        // A later sync can restore the original project if the move is rejected.
+        await viewModel.load()
+        #expect(viewModel.task.projectID == 1)
+        #expect(viewModel.project.id == 1)
     }
 
-    @Test
-    func `move reverts and shows an error toast on failure`() async {
+    @Test(arguments: [false, true])
+    func `move keeps the original detail on failure or cancellation`(cancelled: Bool) async {
         let repository = FakeTaskRepository()
         repository.tasks = [VikunjaTask(id: 1, title: "Write report", projectID: 1)]
-        repository.updateError = .network("offline")
+        if cancelled {
+            repository.beforeUpdateReturns = { throw CancellationError() }
+        } else {
+            repository.updateError = .network("offline")
+        }
         let toastPresenter = FakeToastPresenter()
         let viewModel = TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
@@ -1887,7 +1902,8 @@ struct TaskDetailViewModelTests {
 
         #expect(succeeded == false)
         #expect(viewModel.task.projectID == 1)
-        #expect(toastPresenter.shownMessages.last?.style == .error)
+        #expect(viewModel.project.id == 1)
+        #expect(toastPresenter.shownMessages.map(\.style) == (cancelled ? [] : [.error]))
     }
 
     @Test

@@ -91,6 +91,73 @@ final class TaskDetailNavigationTests: XCTestCase {
         project.backToProjects().assertProjectVisible("UI Test Project")
     }
 
+    func testMovingFromProjectListOffersToOpenTheMovedTask() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+        let app = application.app
+        let title = "UI Test: Plan today"
+        let destination = "UI Test Context Project"
+        let project = AppPage(app: app).showProjects().openProject(id: 1, title: "UI Test Project")
+        project.assertTaskVisible(title)
+
+        app.staticTexts["task.remote.1.title"].press(forDuration: 1)
+        selectMoveDestination(destination, in: app)
+
+        let toast = app.buttons["Task moved to \(destination)"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["UI Test Project"].exists)
+        XCTAssertFalse(app.buttons["taskDetail.close"].exists)
+        toast.tap()
+
+        TaskDetailPage(app: app).assertTaskTitle(title)
+        XCTAssertTrue(app.buttons[destination].exists)
+        app.buttons["taskDetail.close"].tap()
+        project.assertVisible()
+        project.assertTaskAbsent(title)
+    }
+
+    func testMovingFromDetailOfflineKeepsItOpenAndReturnsToSourceProject() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch(scenario: .cached).assertFixtureVisible()
+        let app = application.app
+        let title = "UI Test: Plan today"
+        let destination = "UI Test Context Project"
+        let project = AppPage(app: app).showProjects().openProject(id: 1, title: "UI Test Project")
+        project.assertTaskVisible(title)
+        app.staticTexts["task.remote.1.title"].tap()
+        let detail = TaskDetailPage(app: app)
+        detail.assertTaskTitle(title)
+
+        app.buttons["taskDetail.more"].tap()
+        selectMoveDestination(destination, in: app)
+
+        let toast = app.staticTexts["Task moved to \(destination)"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Task moved to \(destination)"].exists)
+        detail.assertTaskTitle(title)
+        XCTAssertTrue(app.buttons[destination].exists)
+        XCTAssertTrue(app.buttons["Pending sync"].waitForExistence(timeout: 5))
+
+        app.buttons["taskDetail.close"].tap()
+        project.assertVisible()
+        project.assertTaskAbsent(title)
+    }
+
+    private func selectMoveDestination(_ destination: String, in app: XCUIApplication) {
+        let move = app.buttons["Move to Project"]
+        XCTAssertTrue(move.waitForExistence(timeout: 5))
+        move.tap()
+        let picker = app.navigationBars["Move to Project"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        let choice = app.buttons[destination]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+    }
+
     func testToolbarShowsLabelsRemindersAndSubtasksOnTheLeading() {
         continueAfterFailure = false
         let application = UITestApp()
