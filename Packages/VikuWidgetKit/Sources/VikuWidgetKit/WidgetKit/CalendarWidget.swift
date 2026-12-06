@@ -12,8 +12,8 @@ public struct CalendarWidget: Widget {
         StaticConfiguration(kind: VikuWidgetConfig.calendarWidgetKind, provider: CalendarTimelineProvider()) { entry in
             CalendarWidgetView(entry: entry)
         }
-        .configurationDisplayName("Calendar")
-        .description("This month's tasks at a glance, with today's list.")
+        .configurationDisplayName(Text("Calendar", bundle: .module))
+        .description(Text("This month's tasks at a glance, with today's list.", bundle: .module))
         .supportedFamilies([.systemLarge])
         // `CalendarWidgetView` adds its own padding so the grid isn't
         // double-margined.
