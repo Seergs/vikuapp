@@ -299,20 +299,21 @@ struct TaskListMutatorTests {
     // MARK: move
 
     @Test
-    func `move re-parents the task and shows a success toast`() async {
+    func `move offers to open the same task in the destination project`() async throws {
         let repository = FakeTaskRepository()
         let toast = FakeToastPresenter()
         let mutator = makeMutator(repository: repository, toast: toast)
 
-        let removed = await mutator.move(
-            VikunjaTask(id: 3, title: "A", projectID: 1),
-            to: Project(id: 2, title: "Personal"),
-        )
+        let destination = Project(id: 2, title: "Personal")
+        let removed = await mutator.move(VikunjaTask(id: 3, title: "A", projectID: 1), to: destination)
 
+        let moved = try #require(repository.updatedTasks.first)
         #expect(removed)
-        #expect(repository.updatedTasks.first?.projectID == 2)
+        #expect(moved.id == 3)
+        #expect(moved.projectID == destination.id)
         #expect(toast.shown.last?.message == "Task moved to Personal")
         #expect(toast.shown.last?.style == .success)
+        #expect(toast.shown.last?.action == .taskDetail(moved, destination))
     }
 
     @Test
@@ -329,5 +330,6 @@ struct TaskListMutatorTests {
 
         #expect(removed == false)
         #expect(toast.shown.last?.style == .error)
+        #expect(toast.shown.last?.action == nil)
     }
 }

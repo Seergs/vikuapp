@@ -10,7 +10,8 @@ import VikuUI
 @MainActor
 @Observable
 public final class TaskDetailViewModel {
-    public let project: Project
+    public private(set) var project: Project
+    public private(set) var isMovingProject = false
     public private(set) var task: VikunjaTask
     public private(set) var loadState: ScreenLoadState<Void> = .idle
     /// Every label on the instance, for the label picker sheet to offer —
@@ -256,7 +257,7 @@ public final class TaskDetailViewModel {
     }
 
     public func load() async {
-        guard !isDeletingOrDeleted, !Task.isCancelled else { return }
+        guard !isDeletingOrDeleted, !isMovingProject, !Task.isCancelled else { return }
         taskWriteToken += 1
         let token = taskWriteToken
         let hadContent = loadState == .loaded
@@ -269,8 +270,12 @@ public final class TaskDetailViewModel {
             try Task.checkCancellation()
             guard token == taskWriteToken else { return }
             await loadRequestedLabels()
+            let fetchedProject = await resolveProject(id: fetched.projectID)
             try Task.checkCancellation()
             guard token == taskWriteToken else { return }
+            if let fetchedProject {
+                project = fetchedProject
+            }
             task = fetched
             updateRelatedTaskIDsCache()
             loadState = .loaded
@@ -557,20 +562,26 @@ public final class TaskDetailViewModel {
         allProjects = await (try? projectRepository.fetchProjects())?.realProjectsOnly() ?? allProjects
     }
 
-    /// Moves the task to `project` and persists it, mirroring `persist(previous:)`'s
-    /// optimistic-with-rollback pattern. `project` is fixed for this view
-    /// model's whole lifetime, so a moved task's own detail screen can no
-    /// longer represent it correctly afterwards — the view is expected to
-    /// pop back once this returns `true`, the same way it would after
-    /// `deleteTask()`.
+    private func resolveProject(id: EntityID) async -> Project? {
+        if id == project.id {
+            return project
+        }
+        if let cached = allProjects.first(where: { $0.id == id }) {
+            return cached
+        }
+        return try? await projectRepository.fetchProject(id: id)
+    }
+
+    /// Updates the open detail with the destination project after the move is saved.
+    @discardableResult
     public func move(to newProject: Project) async -> Bool {
-        // This still network-only repository can't move a task into a
-        // project that hasn't synced yet - revisit once task offline
-        // support (Slice 3) can resolve a local project id.
+        guard !isMovingProject, !isDeletingOrDeleted, !Task.isCancelled else { return false }
         guard newProject.id.remoteValue != nil else {
             toastPresenter.show(VikunjaError.notFound.displayMessage, style: .error)
             return false
         }
+        isMovingProject = true
+        defer { isMovingProject = false }
         let previous = task
         taskWriteToken += 1
         let token = taskWriteToken
@@ -583,23 +594,24 @@ public final class TaskDetailViewModel {
             updated.otherRelations = previous.otherRelations
             if token == taskWriteToken {
                 task = updated
+                loadState = .loaded
+            }
+            if !isDeletingOrDeleted, task.projectID == newProject.id {
+                project = newProject
             }
             toastPresenter.show(
                 String(localized: "Task moved to \(newProject.title)", bundle: .module),
                 style: .success,
             )
             return true
-        } catch let error as VikunjaError {
-            if token == taskWriteToken {
-                task = previous
-            }
-            toastPresenter.show(error.displayMessage, style: .error)
-            return false
         } catch {
             if token == taskWriteToken {
                 task = previous
             }
-            toastPresenter.show(error.localizedDescription, style: .error)
+            if !(error is CancellationError) {
+                let message = (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
+                toastPresenter.show(message, style: .error)
+            }
             return false
         }
     }

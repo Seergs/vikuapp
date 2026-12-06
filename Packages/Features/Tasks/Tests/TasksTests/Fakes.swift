@@ -394,10 +394,20 @@ final class FakeTaskAttachmentRepository: TaskAttachmentRepositoryProtocol, @unc
 }
 
 final class FakeToastPresenter: ToastPresenting, @unchecked Sendable {
-    private(set) var shownMessages: [(message: String, style: ToastStyle)] = []
+    struct Message {
+        let message: String
+        let style: ToastStyle
+        let action: ToastAction?
+    }
+
+    private(set) var shownMessages: [Message] = []
 
     func show(_ message: String, style: ToastStyle) {
-        shownMessages.append((message, style))
+        show(message, style: style, action: nil)
+    }
+
+    func show(_ message: String, style: ToastStyle, action: ToastAction?) {
+        shownMessages.append(Message(message: message, style: style, action: action))
     }
 }
 
