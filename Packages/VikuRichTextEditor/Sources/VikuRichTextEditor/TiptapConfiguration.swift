@@ -1,0 +1,57 @@
+import SwiftUI
+import VikuDesignSystem
+
+struct TiptapConfiguration: Equatable {
+    let language: String
+    let editorLabel: String
+    let placeholder: String
+    let isEditable: Bool
+    let theme: [String: String]
+
+    init(
+        palette: VikuPalette,
+        environment: EnvironmentValues,
+        bodySize: Double,
+        headingSize: Double,
+        isEditable: Bool = true,
+        placeholder: String? = nil,
+    ) {
+        self.isEditable = isEditable
+        self.placeholder = placeholder ?? ""
+        self.language = Bundle.module.preferredLocalizations.first ?? "en"
+        self.editorLabel = String(localized: "Rich text editor", bundle: .module)
+
+        func cssColor(_ color: Color) -> String {
+            let resolved = color.resolve(in: environment)
+            return "rgba(\(resolved.red * 255), \(resolved.green * 255), \(resolved.blue * 255), \(resolved.opacity))"
+        }
+
+        self.theme = [
+            "page": cssColor(palette.pageBackground), "card": cssColor(palette.cardBackground),
+            "text": cssColor(palette.textPrimary), "secondary": cssColor(palette.textSecondary),
+            "brand": cssColor(palette.brand),
+            "space-xs": "\(VikuSpacing.xs)px", "space-sm": "\(VikuSpacing.sm)px",
+            "space-md": "\(VikuSpacing.md)px", "radius": "\(VikuRadius.md)px",
+            "font-size": "\(bodySize)px", "heading-size": "\(headingSize)px",
+        ]
+    }
+
+    var arguments: [String: Any] {
+        [
+            "configuration": [
+                "language": language, "editorLabel": editorLabel, "theme": theme, "isEditable": isEditable,
+                "placeholder": placeholder,
+                "imageLabels": [
+                    "unavailable": String(localized: "Image unavailable", bundle: .module),
+                    "retry": String(localized: "Retry", bundle: .module),
+                ],
+            ],
+        ]
+    }
+}
+
+enum TiptapAssets {
+    static var indexURL: URL? {
+        Bundle.module.url(forResource: "index", withExtension: "html", subdirectory: "Editor")
+    }
+}
