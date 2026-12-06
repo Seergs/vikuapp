@@ -456,7 +456,7 @@ Open Quick Add shortcut use the same router to open the quick-add sheet.
 Siri's Add Task shortcut saves a task in the background.
 
 **`DeepLink` + `DeepLinkRouter` (`VikuNavigation`).** `DeepLink` is a
-dependency-free enum of external destinations (`.quickAdd(projectID:)` today).
+dependency-free enum of external destinations for Quick Add, task notifications, and project widgets.
 `DeepLinkRouter` is an `@Observable`/`@MainActor` box holding one pending
 `DeepLink` — set by whoever received the external trigger, drained by the screen
 that acts on it. It lives in `VikuNavigation` (next to `AppRouter`) for
@@ -473,8 +473,10 @@ the app target.
   install from clashing). `RootView`'s `.onOpenURL` parses `<scheme>://quick-add`
   into a `DeepLink` (parsing stays in the app target, since the scheme string is
   `VikuWidgetKit`'s `VikuWidgetConfig.urlScheme`) and calls
-  `router.open(_:)`. Both widgets reach it via `.widgetURL` — the same mechanism
-  the Today widget already used for `<scheme>://today`.
+  `router.open(_:)`. The Project widget sends the connection UUID with both
+  its `project` and `quick-add` links. The app validates the project in that
+  connection's local repository and activates the connection before opening
+  the project or presenting Quick Add with the project selected.
 - **App Intents.** `OpenQuickAddIntent` (`openAppWhenRun = true`) calls
   `DeepLinkRouter.shared.open(.quickAdd(...))` from its `perform()`.
 
@@ -1412,7 +1414,7 @@ destinations and preserved intent that can subsequently drain on the source.
 
 ## Widgets and shared synchronization
 
-Today and Calendar timelines render `LocalTaskSnapshotReader`'s shared database
+Today, Calendar, and Project timelines render `LocalTaskSnapshotReader`'s shared database
 state, including pending completion changes, rather than rendering independent
 API responses. Gallery snapshots only read locally. Recent downloaded snapshots
 repaint immediately from the database, without starting another network pass for
@@ -1430,6 +1432,13 @@ in the app's Pending Sync screen. Existing widget task identities remain remote
 IDs, so never-synced tasks remain excluded. Each action carries its connection ID
 from the timeline to prevent account switches from redirecting it.
 
+Each Project widget instance stores its selection with WidgetKit as a connection
+UUID and a positive remote project ID. The configuration picker reads the
+offline project repository for each saved account, which also hides projects
+with pending deletions. The widget displays pending items assigned directly to
+the selected project, by due date first and then by task ID, with undated items
+last. Removed connections and unavailable projects have their own widget states.
+
 Widget reloads are requests, not a guarantee that every configured widget will
 redraw immediately. WidgetKit guarantees a timeline reload for the widget that
 performs an interaction; other configured widgets may be scheduled under their
@@ -1437,10 +1446,11 @@ own refresh budgets. Opening the containing app changes the scheduling context.
 See [Keeping a widget up to date](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date).
 An interaction batches local acceptance and sync callbacks until its bounded work
 finishes. A successful interaction from one known task-widget kind explicitly
-reloads only the other kind; WidgetKit reloads the source and its families
-automatically. The intent carries its source kind from the rendered row. Unknown
-origins (including older archived intents), failed intents and overlapping
-interactions from different kinds explicitly reload both to avoid relying on an
+reloads the other task-widget kinds. Project interactions also request a reload
+of their own kind so that other separately configured instances can update.
+The intent carries its source kind from the rendered row. Unknown origins
+(including older archived intents), failed intents and overlapping interactions
+from different kinds explicitly reload all task-widget kinds to cover an
 earlier source's already-completed automatic refresh. These requests do not reload
 Quick Add widgets or Control Center controls, whose content did not change.
 Overlapping interactions flush together, and cancellation flushes accepted
