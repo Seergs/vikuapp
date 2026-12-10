@@ -39,12 +39,13 @@ final class TaskDetailNavigationTests: XCTestCase {
         let app = application.app
         let close = app.buttons["taskDetail.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let initialCloseFrame = close.frame
 
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         let partial = app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         edge.press(forDuration: 0.1, thenDragTo: partial, withVelocity: .slow, thenHoldForDuration: 1)
+        XCTAssertTrue(close.wait(for: \.frame, toEqual: initialCloseFrame, timeout: 5))
         detail.assertTaskTitle(title)
-        XCTAssertTrue(close.isHittable)
 
         // The swipe doesn't have to start at the edge.
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))

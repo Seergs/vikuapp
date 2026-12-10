@@ -124,10 +124,12 @@ final class ConnectivityScenarioTests: XCTestCase {
         today.assertFixtureVisible()
         try await control.setOnline(false)
 
-        today.openTask("UI Test: Plan today").selectLowPriority()
+        let detail = today.openTask("UI Test: Plan today")
+        detail.selectLowPriority()
         try await control.editRemotePriority(taskID: 1, priority: 2)
         try await control.setOnline(true)
 
+        _ = detail.backToToday()
         showPendingSync(in: application.app)
         XCTAssertTrue(application.app.staticTexts["Conflict"].waitForExistence(timeout: 10))
         let snapshot = try await control.tasks()

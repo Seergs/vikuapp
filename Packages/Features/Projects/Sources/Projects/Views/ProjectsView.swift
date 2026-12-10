@@ -24,7 +24,7 @@ struct ProjectsView: View {
     @State private var editingProject: Project?
     @State private var renamingFilterProject: Project?
     @State private var subprojectParentProject: Project?
-    @State private var createdProject: ProjectRevealRequest?
+    @State private var createdProject: Project?
     @State private var projectToReveal: ProjectRevealRequest?
     @State private var projectToHighlight: EntityID?
     @State private var highlightedProjectID: EntityID?
@@ -104,7 +104,7 @@ struct ProjectsView: View {
             .task { await viewModel.observeLocalChanges() }
             .task(id: projectToReveal) {
                 guard let request = projectToReveal, let deadline = request.deadline else { return }
-                try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                try? await ContinuousClock().sleep(until: deadline)
                 guard !Task.isCancelled, projectToReveal == request else { return }
                 projectToReveal = nil
             }
@@ -157,7 +157,7 @@ struct ProjectsView: View {
     private func createProjectSheet(parentID: EntityID?) -> some View {
         CreateProjectSheetView(
             makeViewModel: { makeCreateProjectViewModel(parentID) },
-            onCreated: { createdProject = ProjectRevealRequest(project: $0) },
+            onCreated: { createdProject = $0 },
         )
         .vikuNativeSheetAppearance()
     }
@@ -165,7 +165,8 @@ struct ProjectsView: View {
     private func revealCreatedProject() {
         guard let createdProject else { return }
         self.createdProject = nil
-        projectToReveal = createdProject.isExpired ? nil : createdProject
+        // The user can only see or move the list again after the sheet closes.
+        projectToReveal = ProjectRevealRequest(project: createdProject)
         Task { await viewModel.load() }
     }
 
@@ -305,15 +306,15 @@ struct ProjectsView: View {
 
 private struct ProjectRevealRequest: Equatable {
     let id: EntityID
-    let deadline: Date?
+    let deadline: ContinuousClock.Instant?
 
     init(project: Project) {
         self.id = project.displayID
-        self.deadline = project.pendingOnlineCreationAt?.addingTimeInterval(1.5)
+        self.deadline = project.pendingOnlineCreationAt.map { _ in .now + .milliseconds(1500) }
     }
 
     var isExpired: Bool {
-        deadline.map { $0 <= .now } ?? false
+        deadline.map { $0 <= ContinuousClock.now } ?? false
     }
 }
 

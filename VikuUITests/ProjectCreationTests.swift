@@ -50,9 +50,9 @@ final class ProjectCreationTests: XCTestCase {
         _ = create.save()
 
         let firstProject = application.app.buttons["project.remote.1"]
-        XCTAssertTrue(firstProject.isHittable)
+        XCTAssertTrue(firstProject.wait(for: \.isHittable, toEqual: true, timeout: 5))
         let firstProjectLeavesViewport = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in !firstProject.isHittable },
+            predicate: NSPredicate { _, _ in !firstProject.exists || !firstProject.isHittable },
             object: nil,
         )
         firstProjectLeavesViewport.isInverted = true
