@@ -406,14 +406,16 @@ extension SyncEngine {
         guard let resolvedProjectID else {
             return .deferred // The new project hasn't synced yet — retry this item on a later pass.
         }
+        var serverFields: (fields: Set<TaskEditableField>, task: VikunjaTask)?
         if let base = payload.baseFields {
             let current = try await taskRepository.fetchTask(id: .remote(remoteID))
             try Task.checkCancellation()
             let fields = try await localStore.read { db in
                 try TaskEditableFields.server(current, accountID: self.accountID, db: db)
             }
-            switch TaskEditEvaluation.compare(base: base, desired: TaskEditableFields(payload), current: fields) {
-            case .unchanged: break
+            switch TaskEditMerge.merge(base: base, local: TaskEditableFields(payload), server: fields) {
+            case let .merged(fields):
+                serverFields = (fields, current)
             case .alreadyApplied:
                 try await applyTaskPushResult(current, deleting: item)
                 return .pushed
@@ -426,7 +428,7 @@ extension SyncEngine {
             try await flagConflict(item)
             return .conflicted
         }
-        let task = VikunjaTask(
+        var task = VikunjaTask(
             id: .remote(remoteID),
             title: payload.title,
             description: payload.description,
@@ -436,6 +438,11 @@ extension SyncEngine {
             projectID: .remote(resolvedProjectID),
             reminders: payload.reminders ?? [],
         )
+        if let serverFields {
+            for field in serverFields.fields {
+                field.copy(from: serverFields.task, to: &task)
+            }
+        }
         let updated = try await taskRepository.update(task)
         try await applyTaskPushResult(updated, deleting: item)
         return .pushed

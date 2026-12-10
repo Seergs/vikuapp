@@ -220,22 +220,35 @@ struct TaskBulkDueDateSyncTests {
         #expect(try await queue(fixture).isEmpty)
     }
 
-    @Test func `a newer server edit blocks only its task while the other task is rescheduled`() async throws {
+    @Test func `a newer server due date blocks only its task while the other task is rescheduled`() async throws {
         let fixture = try await fixture()
+        let external = Self.rescheduled.addingTimeInterval(86400)
         _ = try await fixture.local.setDueDate(taskIDs: fixture.tasks.map(\.id), dueDate: Self.rescheduled)
         fixture.remote.tasks[0].updated = fixture.remote.tasks[0].updated?.addingTimeInterval(10)
-        fixture.remote.tasks[0].title = "Edited by another client"
+        fixture.remote.tasks[0].dueDate = external
         try await fixture.engine.pullTasks()
         try await fixture.engine.drainTaskMutations()
         let items = try await queue(fixture)
         #expect(items.count == 1)
         #expect(items.allSatisfy { $0.needsConflictResolution && $0.canDiscardConflict })
         #expect(fixture.remote.dueDateCalls.map(\.ids) == [[fixture.tasks[1].id]])
-        #expect(fixture.remote.tasks.map(\.dueDate) == [Self.overdue, Self.rescheduled])
+        #expect(fixture.remote.tasks.map(\.dueDate) == [external, Self.rescheduled])
         // Like every other conflict, the newer server state is shown while
         // the queued intent waits for the user's resolution in Pending Sync.
         let conflicted = try await fixture.local.fetchTask(id: fixture.tasks[0].id)
-        #expect(conflicted.dueDate == Self.overdue)
+        #expect(conflicted.dueDate == external)
+    }
+
+    @Test func `a newer server edit to another field merges with the reschedule`() async throws {
+        let fixture = try await fixture()
+        _ = try await fixture.local.setDueDate(taskIDs: fixture.tasks.map(\.id), dueDate: Self.rescheduled)
+        fixture.remote.tasks[0].updated = fixture.remote.tasks[0].updated?.addingTimeInterval(10)
+        fixture.remote.tasks[0].title = "Edited by another client"
+        try await fixture.engine.pullTasks()
+        try await fixture.engine.drainTaskMutations()
+        #expect(try await queue(fixture).isEmpty)
+        #expect(fixture.remote.tasks.map(\.dueDate) == [Self.rescheduled, Self.rescheduled])
+        #expect(fixture.remote.tasks[0].title == "Edited by another client")
     }
 
     @Test func `tasks created offline resolve their IDs before the reschedule is sent`() async throws {

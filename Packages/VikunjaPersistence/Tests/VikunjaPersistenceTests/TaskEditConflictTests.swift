@@ -28,7 +28,7 @@ struct TaskEditConflictTests {
             self.store = try LocalStore(directory: directory)
             self.accountID = UUID()
             let projects = FakeProjectRepository()
-            projects.projects = [Project(id: 1, title: "Investigation")]
+            projects.projects = [Project(id: 1, title: "Investigation"), Project(id: 2, title: "Elsewhere")]
             let network = FakeTaskRepository()
             self.network = network
             network.tasks = [VikunjaTask(id: 10, title: "Test task", projectID: 1, updated: originalDate)]
@@ -142,24 +142,77 @@ struct TaskEditConflictTests {
         #expect(reschedule ? fixture.network.tasks[0].dueDate != nil : fixture.network.tasks[0].isDone)
     }
 
-    @Test(arguments: ["title", "description", "completion", "dueDate", "priority", "reminders", "project"])
-    func `external core changes remain conflicts even within the same timestamp`(_ field: String) async throws {
+    @Test(arguments: ["title", "description", "completion", "dueDate", "reminders", "project"])
+    func `external changes to other fields merge with the queued edit`(_ field: String) async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         try await fixture.engine.synchronize()
         try await fixture.queuePriority()
+        let reminder = TaskReminder(reminder: Date(timeIntervalSince1970: 6000))
         switch field {
         case "title": fixture.network.tasks[0].title = "Edited elsewhere"
         case "description": fixture.network.tasks[0].description = "Edited elsewhere"
         case "completion": fixture.network.tasks[0].isDone = true
         case "dueDate": fixture.network.tasks[0].dueDate = Date(timeIntervalSince1970: 5000)
-        case "priority": fixture.network.tasks[0].priority = .urgent
-        case "reminders": fixture.network.tasks[0].reminders = [TaskReminder(reminder: .distantFuture)]
+        case "reminders": fixture.network.tasks[0].reminders = [reminder]
         default: fixture.network.tasks[0].projectID = 2
         }
+        let external = fixture.network.tasks[0]
+        try await fixture.engine.drainTaskMutations()
+        #expect(try await fixture.store.pendingSyncOperations(accountID: fixture.accountID).isEmpty)
+        let sent = try #require(fixture.network.updatedTasks.first)
+        #expect(fixture.network.updatedTasks.count == 1)
+        #expect(sent.priority == .high)
+        #expect(sent.title == external.title)
+        #expect(sent.description == external.description)
+        #expect(sent.isDone == external.isDone)
+        #expect(sent.dueDate == external.dueDate)
+        #expect(sent.reminders == external.reminders)
+        #expect(sent.projectID == external.projectID)
+        let cached = try await fixture.tasks.fetchTask(id: 10)
+        #expect(cached.priority == .high)
+        #expect(cached.title == external.title)
+    }
+
+    @Test
+    func `an external change to the same field remains a conflict`() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try await fixture.engine.synchronize()
+        try await fixture.queuePriority()
+        fixture.network.tasks[0].priority = .urgent
+        fixture.network.tasks[0].title = "Edited elsewhere"
         try await fixture.engine.drainTaskMutations()
         let operations = try await fixture.store.pendingSyncOperations(accountID: fixture.accountID)
         #expect(operations.count == 1)
+        #expect(operations.first?.needsConflictResolution == true)
+        #expect(fixture.network.updatedTasks.isEmpty)
+        #expect(fixture.network.tasks[0].priority == .urgent)
+    }
+
+    @Test
+    func `the same value applied on both sides is acknowledged without another write`() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try await fixture.engine.synchronize()
+        try await fixture.queuePriority()
+        fixture.network.tasks[0].priority = .high
+        fixture.network.tasks[0].title = "Edited elsewhere"
+        try await fixture.engine.drainTaskMutations()
+        #expect(try await fixture.store.pendingSyncOperations(accountID: fixture.accountID).isEmpty)
+        #expect(fixture.network.updatedTasks.isEmpty)
+        #expect(try await fixture.tasks.fetchTask(id: 10).title == "Edited elsewhere")
+    }
+
+    @Test
+    func `a move to a project missing from the cache remains a conflict`() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try await fixture.engine.synchronize()
+        try await fixture.queuePriority()
+        fixture.network.tasks[0].projectID = 3
+        try await fixture.engine.drainTaskMutations()
+        let operations = try await fixture.store.pendingSyncOperations(accountID: fixture.accountID)
         #expect(operations.first?.needsConflictResolution == true)
         #expect(fixture.network.updatedTasks.isEmpty)
     }
@@ -186,7 +239,11 @@ struct TaskEditConflictTests {
         #expect(payload.baseUpdatedAt == fixture.originalDate)
         #expect(item.baseUpdatedAt == fixture.originalDate)
         try await fixture.engine.drainTaskMutations()
-        #expect(fixture.network.updatedTasks.isEmpty)
+        // The external title merges with both local edits instead of being overwritten.
+        #expect(fixture.network.updatedTasks.count == 1)
+        #expect(fixture.network.tasks[0].title == "External title")
+        #expect(fixture.network.tasks[0].description == "Second local edit")
+        #expect(fixture.network.tasks[0].priority == .high)
     }
 
     @Test
