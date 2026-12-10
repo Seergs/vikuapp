@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 
 /// An external entry point resolved into an in-app destination: quick-add —
@@ -14,7 +15,9 @@ import Observation
 public enum DeepLink: Equatable, Sendable {
     /// Present the tab-bar quick-add sheet, defaulting to the given project
     /// when supplied.
-    case quickAdd(projectID: Int?)
+    case quickAdd(projectID: Int?, accountID: UUID? = nil)
+    /// Open the widget's project or its quick-add composer in the owning connection.
+    case projectWidget(id: Int, accountID: UUID, addTask: Bool)
     /// Open a task's detail screen. `accountKey` is the `InstanceAccount.id`
     /// the relay's push payload carries (see `viku-apn-relay`'s
     /// `account_key`) — the consumer resolves `id` against that account's

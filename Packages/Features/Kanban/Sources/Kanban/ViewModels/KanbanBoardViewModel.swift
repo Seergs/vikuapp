@@ -180,31 +180,61 @@ public final class KanbanBoardViewModel {
         _ = await moveTask(taskID: task.id, to: bucket)
     }
 
+    public func moveOptions(for task: VikunjaTask) -> KanbanTaskMoveOptions? {
+        guard supportsWrites, let viewID, !pendingActions.contains(task.id),
+              let source = buckets.first(where: { $0.tasks.contains { $0.id == task.id } })
+        else { return nil }
+
+        return KanbanTaskMoveOptions(
+            taskID: task.id, viewID: viewID, sourceBucketID: source.id,
+            destinations: buckets.map { bucket in
+                .init(id: bucket.id, title: bucket.title, isFull: bucket.isFull)
+            },
+        )
+    }
+
+    public func moveTask(_ options: KanbanTaskMoveOptions, to bucketID: Int) async {
+        guard options.destinations.contains(where: { $0.id == bucketID && !$0.isFull }) else { return }
+        await moveTask(taskID: options.taskID, toBucketID: bucketID, from: options)
+    }
+
     /// Returns whether the visible snapshot no longer contains the source card.
     @discardableResult
     func moveTask(taskID: EntityID, to bucket: KanbanBucket) async -> Bool {
-        let source = buckets.first { $0.tasks.contains { $0.id == taskID } }
-        let previousDone = source?.tasks.first { $0.id == taskID }?.isDone
-        guard supportsWrites, let viewID, let source, source.id != bucket.id,
-              let current = buckets.first(where: { $0.id == bucket.id }) else { return false }
+        await moveTask(taskID: taskID, toBucketID: bucket.id)
+    }
+
+    @discardableResult
+    private func moveTask(taskID: EntityID, toBucketID: Int, from options: KanbanTaskMoveOptions? = nil) async -> Bool {
+        guard !Task.isCancelled, supportsWrites, let viewID,
+              let source = buckets.first(where: { $0.tasks.contains { $0.id == taskID } }),
+              source.id != toBucketID,
+              let current = buckets.first(where: { $0.id == toBucketID })
+        else { return false }
+        if let options, options.viewID != viewID || options.sourceBucketID != source.id {
+            return false
+        }
         guard !current.isFull else {
             show(VikunjaError.bucketCapacity(column: current.title, project: project.title))
             return false
         }
         guard pendingActions.insert(taskID).inserted else { return false }
         defer { pendingActions.remove(taskID) }
+        let previousDone = source.tasks.first { $0.id == taskID }?.isDone
         do {
             let moved = try await repository.moveTask(
                 taskID: taskID,
                 projectID: project.id,
                 viewID: viewID,
-                bucketID: bucket.id,
+                bucketID: toBucketID,
             )
             if previousDone == false, moved.isDone {
                 hapticPresenter.play(.success)
             }
             await load()
             return buckets.first(where: { $0.id == source.id })?.tasks.contains { $0.id == taskID } != true
+        } catch is CancellationError {
+            return false
         } catch {
             show(error)
             return false

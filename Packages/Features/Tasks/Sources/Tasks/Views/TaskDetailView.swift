@@ -180,6 +180,7 @@ public struct TaskDetailView: View {
                         Button(String(localized: "Move to Project", bundle: .module), systemImage: "folder") {
                             isShowingMovePicker = true
                         }
+                        .disabled(viewModel.isMovingProject)
                         Divider()
                         // `role: .destructive` alone renders blue here, not red:
                         // the tab bar's brand tint leaks into this menu and
@@ -202,6 +203,10 @@ public struct TaskDetailView: View {
             .navigationTitle(Text("Task Details", bundle: .module))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(
+                isCommentComposerFocused && keyboardHeight > 0 ? .hidden : .automatic,
+                for: .bottomBar,
+            )
             #endif
             .modifier(TaskDetailLoading(viewModel: viewModel))
             #if os(iOS)
@@ -268,11 +273,7 @@ public struct TaskDetailView: View {
                     disablingSelectionOf: viewModel.task.projectID,
                 ) { project in
                     guard let project else { return }
-                    Task {
-                        if await viewModel.move(to: project) {
-                            dismiss()
-                        }
-                    }
+                    Task { await viewModel.move(to: project) }
                 }
                 .vikuNativeSheetAppearance()
                 .task { await viewModel.loadAllProjects() }

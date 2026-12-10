@@ -51,15 +51,6 @@ public final class TodayViewModel {
         pinnedSelection?.title ?? String(localized: "Today", bundle: .module)
     }
 
-    public var datedTaskCount: Int {
-        tasks.filter { $0.dueDate != nil }.count
-    }
-
-    public var pendingSubtitle: String {
-        let pending = tasks.filter { $0.dueDate != nil && !$0.isDone }.count
-        return String(localized: "\(pending) tasks pending", bundle: .module)
-    }
-
     /// Keep an initial-sync failure visible even if a subsequent local
     /// invalidation successfully reads the still-empty cache.
     public var displayLoadState: ScreenLoadState<Void> {

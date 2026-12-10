@@ -493,7 +493,8 @@ struct ConnectionFormView: View {
                     .foregroundStyle(Color.primary)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)
+            .padding(.vertical, VikuSpacing.md + VikuSpacing.xs)
+            .contentShape(Rectangle())
             .background(palette.fieldBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -512,7 +513,8 @@ struct ConnectionFormView: View {
                 .fontWeight(.bold)
                 .foregroundStyle(palette.brandForeground)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, VikuSpacing.sm + VikuSpacing.xs)
+                .padding(.vertical, VikuSpacing.md + VikuSpacing.xs)
+                .contentShape(Rectangle())
                 .background(
                     palette.brand,
                     in: RoundedRectangle(cornerRadius: VikuRadius.md, style: .continuous),

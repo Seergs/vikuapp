@@ -2,6 +2,33 @@ import XCTest
 
 @MainActor
 final class TaskDetailNavigationTests: XCTestCase {
+    func testTaskDetailsMatchTodayBackgroundInVikuDark() throws {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+
+        let app = application.app
+        let navigation = AppPage(app: app)
+        navigation.showSettings().openAppearance().select(.dark)
+        let today = navigation.showToday()
+        today.assertFixtureVisible()
+        let todayBackground = try pageBackgroundBrightness(in: app)
+
+        today.openTask("UI Test: Plan today").assertTaskTitle("UI Test: Plan today")
+        let detailBackground = try pageBackgroundBrightness(in: app)
+
+        XCTAssertLessThan(todayBackground, 0.1)
+        XCTAssertEqual(detailBackground, todayBackground, accuracy: 0.02)
+    }
+
+    private func pageBackgroundBrightness(in app: XCUIApplication) throws -> Double {
+        let image = try XCTUnwrap(app.screenshot().image.cgImage)
+        // The leading page gutter stays outside list rows and detail content.
+        let region = CGRect(x: Double(image.width) * 0.02, y: Double(image.height) * 0.45, width: 2, height: 2)
+        return try XCTUnwrap(image.brightness(in: region))
+    }
+
     func testBackSwipeCanCancelAndThenCloseTaskDetails() {
         continueAfterFailure = false
         let application = UITestApp()
@@ -64,6 +91,73 @@ final class TaskDetailNavigationTests: XCTestCase {
         project.backToProjects().assertProjectVisible("UI Test Project")
     }
 
+    func testMovingFromProjectListOffersToOpenTheMovedTask() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+        let app = application.app
+        let title = "UI Test: Plan today"
+        let destination = "UI Test Context Project"
+        let project = AppPage(app: app).showProjects().openProject(id: 1, title: "UI Test Project")
+        project.assertTaskVisible(title)
+
+        app.staticTexts["task.remote.1.title"].press(forDuration: 1)
+        selectMoveDestination(destination, in: app)
+
+        let toast = app.buttons["Task moved to \(destination)"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["UI Test Project"].exists)
+        XCTAssertFalse(app.buttons["taskDetail.close"].exists)
+        toast.tap()
+
+        TaskDetailPage(app: app).assertTaskTitle(title)
+        XCTAssertTrue(app.buttons[destination].exists)
+        app.buttons["taskDetail.close"].tap()
+        project.assertVisible()
+        project.assertTaskAbsent(title)
+    }
+
+    func testMovingFromDetailOfflineKeepsItOpenAndReturnsToSourceProject() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch(scenario: .cached).assertFixtureVisible()
+        let app = application.app
+        let title = "UI Test: Plan today"
+        let destination = "UI Test Context Project"
+        let project = AppPage(app: app).showProjects().openProject(id: 1, title: "UI Test Project")
+        project.assertTaskVisible(title)
+        app.staticTexts["task.remote.1.title"].tap()
+        let detail = TaskDetailPage(app: app)
+        detail.assertTaskTitle(title)
+
+        app.buttons["taskDetail.more"].tap()
+        selectMoveDestination(destination, in: app)
+
+        let toast = app.staticTexts["Task moved to \(destination)"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Task moved to \(destination)"].exists)
+        detail.assertTaskTitle(title)
+        XCTAssertTrue(app.buttons[destination].exists)
+        XCTAssertTrue(app.buttons["Pending sync"].waitForExistence(timeout: 5))
+
+        app.buttons["taskDetail.close"].tap()
+        project.assertVisible()
+        project.assertTaskAbsent(title)
+    }
+
+    private func selectMoveDestination(_ destination: String, in app: XCUIApplication) {
+        let move = app.buttons["Move to Project"]
+        XCTAssertTrue(move.waitForExistence(timeout: 5))
+        move.tap()
+        let picker = app.navigationBars["Move to Project"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        let choice = app.buttons[destination]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+    }
+
     func testToolbarShowsLabelsRemindersAndSubtasksOnTheLeading() {
         continueAfterFailure = false
         let application = UITestApp()
@@ -121,7 +215,7 @@ final class TaskDetailNavigationTests: XCTestCase {
         XCTAssertTrue(photoLibrary.waitForExistence(timeout: 5))
     }
 
-    func testCommentsSectionShowsTheComposerWithoutComments() {
+    func testCommentComposerHidesBottomToolbarWhileTyping() {
         continueAfterFailure = false
         let application = UITestApp()
         defer { application.terminate() }
@@ -129,6 +223,10 @@ final class TaskDetailNavigationTests: XCTestCase {
         _ = today.openTask("UI Test: Review overdue")
 
         let app = application.app
+        let addLabels = app.buttons["taskDetail.addLabels"]
+        let more = app.buttons["taskDetail.more"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(addLabels.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["taskDetail.addComment"].exists)
         let draft = app.textFields["taskDetail.commentDraft"]
         for _ in 0 ..< 5 where !draft.isHittable {
@@ -136,9 +234,18 @@ final class TaskDetailNavigationTests: XCTestCase {
         }
         XCTAssertTrue(draft.isHittable)
         draft.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(addLabels.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(more.isHittable)
         draft.typeText("Comment from task details")
         app.buttons["Send Comment"].tap()
         XCTAssertTrue(app.staticTexts["Comment from task details"].waitForExistence(timeout: 5))
+
+        let scrollContent = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+        scrollContent.press(forDuration: 0.05, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(addLabels.waitForExistence(timeout: 5))
     }
 
     func testImageOnlyDescriptionOffersSeparatePreviewAndEditor() {

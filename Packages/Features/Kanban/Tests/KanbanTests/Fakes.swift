@@ -12,7 +12,7 @@ final class FakeBucketRepository: KanbanBoardRepositoryProtocol, KanbanTaskOrder
     var catalog: [KanbanViewSummary]?
     var boardSnapshots: [Int: [KanbanBucket]] = [:]
     var fetchError: VikunjaError?
-    var moveError: VikunjaError?
+    var moveError: (any Error)?
     var afterMove: (@MainActor () -> Void)?
     var createError: (any Error)?
     var reorderError: (any Error)?

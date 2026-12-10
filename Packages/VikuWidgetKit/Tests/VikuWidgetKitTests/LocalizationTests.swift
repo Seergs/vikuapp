@@ -93,6 +93,17 @@ struct LocalizationTests {
         ("The Viku glyph as a one-tap shortcut to add a task.", "El glifo de Viku como acceso directo de un toque para agregar una tarea."),
         ("%lld overdue · %lld today", "%lld vencidas · %lld hoy"),
         ("%lld today · %lld upcoming", "%lld hoy · %lld próximas"),
+        ("Project", "Proyecto"),
+        ("Pending tasks from a project you choose.", "Tareas pendientes de un proyecto que elijas."),
+        ("Choose a project", "Elige un proyecto"),
+        ("Touch and hold, then tap Edit Widget.", "Mantén presionado el widget y toca Editar widget."),
+        ("Connection removed", "Conexión eliminada"),
+        ("Project unavailable", "Proyecto no disponible"),
+        ("Edit the widget to choose another project.", "Edita el widget para elegir otro proyecto."),
+        ("Waiting for sync", "Esperando sincronización"),
+        ("Open Viku to sync your projects.", "Abre Viku para sincronizar tus proyectos."),
+        ("Open Viku to reconnect your account.", "Abre Viku para volver a conectar tu cuenta."),
+        ("No pending tasks in this project.", "Este proyecto no tiene tareas pendientes."),
         ("+%lld more", "+%lld más"),
     ])
     func `key resolves to its Spanish translation`(key: String, expected: String) {

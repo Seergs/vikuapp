@@ -38,6 +38,7 @@ struct RootView: View {
                     container: container,
                     onAccountsChanged: { Task { await refreshActiveAccount() } },
                     onPreviewOnboarding: { isPreviewingOnboarding = true },
+                    activateWidgetAccount: activateWidgetAccount,
                 )
                 .id(connectedAccount.id)
                 .id(connectionRevision)
@@ -154,6 +155,12 @@ struct RootView: View {
         }
         whatsNewContent = content
         isShowingWhatsNew = true
+    }
+
+    private func activateWidgetAccount(_ id: UUID) async throws {
+        try await container.accountStore.setActiveAccount(id: id)
+        await refreshActiveAccount()
+        guard connectedAccount?.id == id else { throw VikunjaError.notFound }
     }
 
     /// Re-reads the active account from the store and updates

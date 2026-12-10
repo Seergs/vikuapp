@@ -222,13 +222,21 @@ final class FakeInstanceClientFactory: InstanceClientFactoryProtocol, @unchecked
 actor CoordinatorReachabilityMonitor: ReachabilityMonitoring {
     private var reachable: Bool
     private var hasInitialReport: Bool
+    private var onNextReachabilityCheck: (@Sendable () -> Void)?
     var isReachable: Bool {
-        reachable
+        let onCheck = onNextReachabilityCheck
+        onNextReachabilityCheck = nil
+        onCheck?()
+        return reachable
     }
 
     init(isReachable: Bool = true, hasInitialReport: Bool = true) {
         self.reachable = isReachable
         self.hasInitialReport = hasInitialReport
+    }
+
+    func onNextCheck(_ action: @escaping @Sendable () -> Void) {
+        onNextReachabilityCheck = action
     }
 
     /// Set once `SyncCoordinator`'s observation loop has actually
@@ -519,7 +527,8 @@ struct SyncCoordinatorTests {
         #expect(factory.projectRepository(for: account.baseURL).fetchProjectsCallCount == 1)
     }
 
-    @Test func `overlapping refreshes for two boards keep their results separate`() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func `overlapping refreshes for two boards keep their results separate`() async throws {
         let store = try LocalStore(directory: temporaryDirectory())
         let accountStore = FakeAccountStore()
         let factory = FakeInstanceClientFactory()
@@ -530,16 +539,27 @@ struct SyncCoordinatorTests {
             KanbanViewSummary(id: 10, title: "Sprint"), KanbanViewSummary(id: 11, title: "Support"),
         ])
         await factory.boardRepository.failBoard(11, error: .unauthorized)
-        await factory.boardRepository.slowDown()
+        let downloadStarted = AsyncStream<Void>.makeStream()
+        let releaseDownload = AsyncStream<Void>.makeStream()
+        defer { releaseDownload.continuation.finish() }
+        await factory.boardRepository.beforeRespondingToDownload { viewID in
+            guard viewID == 10 else { return }
+            downloadStarted.continuation.yield()
+            for await _ in releaseDownload.stream {}
+        }
+        let reachability = CoordinatorReachabilityMonitor()
         let coordinator = SyncCoordinator(
             localStore: store, accountStore: accountStore, clientFactory: factory,
-            reachability: CoordinatorReachabilityMonitor(), tokenProvider: { _ in { nil } },
+            reachability: reachability, tokenProvider: { _ in { nil } },
         )
         let first = Task {
+            defer { downloadStarted.continuation.finish() }
             try await coordinator.refresh(accountID: account.id, scope: .kanban(projectID: 1, viewID: 10))
         }
-        await waitUntil(timeout: 10) { await factory.boardRepository.calls == 1 }
-        try #require(await factory.boardRepository.calls == 1)
+        var downloads = downloadStarted.stream.makeAsyncIterator()
+        try #require(await downloads.next() != nil)
+        // Keep the first response pending until the second caller starts its refresh.
+        await reachability.onNextCheck { releaseDownload.continuation.finish() }
         await #expect(throws: VikunjaError.unauthorized) {
             try await coordinator.refresh(accountID: account.id, scope: .kanban(projectID: 1, viewID: 11))
         }

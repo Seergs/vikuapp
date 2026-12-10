@@ -14,27 +14,29 @@ public struct ContextMenuItem: Identifiable {
     public let id: String
     public let title: String
     public let systemImage: String?
+    public let isEnabled: Bool
     public let content: Content
 
     public static func action(
         _ id: String, title: String, systemImage: String? = nil,
-        isSelected: Bool = false, isDestructive: Bool = false,
+        isSelected: Bool = false, isDestructive: Bool = false, isEnabled: Bool = true,
         perform: @escaping @MainActor () -> Void,
     ) -> Self {
         Self(
             id: id,
             title: title,
             systemImage: systemImage,
+            isEnabled: isEnabled,
             content: .action(isSelected: isSelected, isDestructive: isDestructive, perform: perform),
         )
     }
 
     public static func submenu(_ id: String, title: String, systemImage: String, items: [Self]) -> Self {
-        Self(id: id, title: title, systemImage: systemImage, content: .submenu(items))
+        Self(id: id, title: title, systemImage: systemImage, isEnabled: true, content: .submenu(items))
     }
 
     public static func group(_ id: String, items: [Self]) -> Self {
-        Self(id: id, title: "", systemImage: nil, content: .group(items))
+        Self(id: id, title: "", systemImage: nil, isEnabled: true, content: .group(items))
     }
 }
 
@@ -65,6 +67,7 @@ public struct ContextMenuItems: View {
                         }
                     }
                 }
+                .disabled(!item.isEnabled)
                 .tint(isDestructive ? palette.semanticDanger : palette.brand)
             case let .submenu(children):
                 Menu {

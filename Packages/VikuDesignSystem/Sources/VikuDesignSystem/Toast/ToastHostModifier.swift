@@ -2,19 +2,32 @@ import SwiftUI
 
 private struct ToastHostModifier: ViewModifier {
     let center: ToastCenter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
                 if let toast = center.current {
-                    ToastView(toast: toast)
+                    toastContent(toast)
                         .padding(.horizontal, VikuSpacing.md)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                        .onTapGesture { center.handleTap() }
+                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                         .accessibilityAddTraits(.updatesFrequently)
                 }
             }
             .animation(.spring(duration: 0.35), value: center.current)
+    }
+
+    @ViewBuilder
+    private func toastContent(_ toast: Toast) -> some View {
+        if toast.action != nil {
+            Button(action: center.handleTap) {
+                ToastView(toast: toast)
+            }
+            .buttonStyle(.plain)
+        } else {
+            ToastView(toast: toast)
+                .onTapGesture { center.handleTap() }
+        }
     }
 }
 

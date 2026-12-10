@@ -1,6 +1,166 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Studio" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estudio"
+          }
+        }
+      }
+    },
+    "Review the sketches" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisar los bocetos"
+          }
+        }
+      }
+    },
+    "Send the brief" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar el resumen"
+          }
+        }
+      }
+    },
+    "Organize the reference photos" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Organizar las fotos de referencia"
+          }
+        }
+      }
+    },
+    "Check print proofs" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisar las pruebas de impresión"
+          }
+        }
+      }
+    },
+    "Project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proyecto"
+          }
+        }
+      }
+    },
+    "Pending tasks from a project you choose." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tareas pendientes de un proyecto que elijas."
+          }
+        }
+      }
+    },
+    "Choose a project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un proyecto"
+          }
+        }
+      }
+    },
+    "Touch and hold, then tap Edit Widget." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén presionado el widget y toca Editar widget."
+          }
+        }
+      }
+    },
+    "Connection removed" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexión eliminada"
+          }
+        }
+      }
+    },
+    "Project unavailable" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proyecto no disponible"
+          }
+        }
+      }
+    },
+    "Edit the widget to choose another project." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edita el widget para elegir otro proyecto."
+          }
+        }
+      }
+    },
+    "Waiting for sync" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando sincronización"
+          }
+        }
+      }
+    },
+    "Open Viku to sync your projects." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Viku para sincronizar tus proyectos."
+          }
+        }
+      }
+    },
+    "Open Viku to reconnect your account." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Viku para volver a conectar tu cuenta."
+          }
+        }
+      }
+    },
+    "No pending tasks in this project." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este proyecto no tiene tareas pendientes."
+          }
+        }
+      }
+    },
     "Development build" : {
       "localizations" : {
         "es" : {

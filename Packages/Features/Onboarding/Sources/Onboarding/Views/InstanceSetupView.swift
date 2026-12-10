@@ -269,7 +269,7 @@ public struct InstanceSetupView: View {
                     .fontWeight(.semibold)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, VikuSpacing.md)
+            .padding(.vertical, VikuSpacing.md + VikuSpacing.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -303,7 +303,7 @@ public struct InstanceSetupView: View {
                 .font(VikuFont.body)
                 .fontWeight(.bold)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, VikuSpacing.md)
+                .padding(.vertical, VikuSpacing.md + VikuSpacing.xs)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

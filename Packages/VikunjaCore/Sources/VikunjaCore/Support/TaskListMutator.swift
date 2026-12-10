@@ -153,16 +153,10 @@ public struct TaskListMutator {
         }
     }
 
-    /// Moves `task` to `destination`. Returns `true` (with a success toast)
-    /// when the caller should drop it from the list — it no longer belongs on
-    /// a screen scoped to its old project — or `false` (with an error toast)
-    /// on failure.
+    /// Moves `task` to `destination` and offers to open the saved task.
+    /// Returns whether the caller should drop the original row.
     public func move(_ task: VikunjaTask, to destination: Project) async -> Bool {
-        // A destination that hasn't synced yet (offline-created) has no
-        // server id to move the task to via this still network-only
-        // repository — revisit once task offline support (Slice 3) can
-        // resolve a local project id the way Slice 1 already does for a
-        // sub-project's parent.
+        guard !Task.isCancelled else { return false }
         guard destination.id.remoteValue != nil else {
             toastPresenter.show(errorMessage(VikunjaError.notFound), style: .error)
             return false
@@ -170,9 +164,15 @@ public struct TaskListMutator {
         var updated = task
         updated.projectID = destination.id
         do {
-            _ = try await repository.update(updated)
-            toastPresenter.show("Task moved to \(destination.title)", style: .success)
+            let moved = try await repository.update(updated)
+            toastPresenter.show(
+                "Task moved to \(destination.title)",
+                style: .success,
+                action: .taskDetail(moved, destination),
+            )
             return true
+        } catch is CancellationError {
+            return false
         } catch {
             toastPresenter.show(errorMessage(error), style: .error)
             return false

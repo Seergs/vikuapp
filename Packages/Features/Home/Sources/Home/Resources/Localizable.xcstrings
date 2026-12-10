@@ -231,22 +231,22 @@
         }
       }
     },
+    "Overdue tasks and tasks due in the next seven days appear here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí aparecen las tareas vencidas y las que vencen en los próximos siete días."
+          }
+        }
+      }
+    },
     "Priority" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Prioridad"
-          }
-        }
-      }
-    },
-    "Tasks with a due date will show up here." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las tareas con fecha de vencimiento aparecerán aquí."
           }
         }
       }

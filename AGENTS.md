@@ -171,6 +171,11 @@ behind each one.
   (e.g., `feat(projects): add edit functionality`). Single line, no body or blank lines.
   Keep under 72 characters. Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`.
   Atomic commits, one logical change per commit. One type/file-group per commit roughly.
+- **Pull request descriptions** consist of one line or a single paragraph that
+  explains the change. Omit test results, test counts, pending simulator
+  validation, and other verification status.
+- **Pull request merges** use squash merging unless the user explicitly requests
+  another method.
 - Swift 6 language mode / strict concurrency in both packages
   (`swift-tools-version: 6.0`). Types crossing the `APIClient` boundary as a
   `Response` generic must be `Sendable`.

@@ -33,13 +33,13 @@ struct TodayWidgetView: View {
     private var content: some View {
         switch entry.state {
         case .notConnected:
-            TodayWidgetMessage(
+            WidgetMessage(
                 systemImage: "link.circle",
                 title: String(localized: "Not connected", bundle: .module),
                 message: String(localized: "Open Viku to add your instance.", bundle: .module),
             )
         case .needsAuth:
-            TodayWidgetMessage(
+            WidgetMessage(
                 systemImage: "lock.circle",
                 title: String(localized: "Sign in again", bundle: .module),
                 message: String(
@@ -48,7 +48,7 @@ struct TodayWidgetView: View {
                 ),
             )
         case .unavailable:
-            TodayWidgetMessage(
+            WidgetMessage(
                 systemImage: "wifi.slash",
                 title: String(localized: "Couldn't refresh", bundle: .module),
                 message: String(localized: "No connection and nothing saved yet.", bundle: .module),
@@ -277,7 +277,7 @@ private struct TodayWidgetHeader: View {
     }
 }
 
-private struct TodayWidgetMessage: View {
+struct WidgetMessage: View {
     let systemImage: String
     let title: String
     let message: String
