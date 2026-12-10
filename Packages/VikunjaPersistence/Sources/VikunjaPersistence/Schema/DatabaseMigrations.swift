@@ -67,6 +67,18 @@ enum DatabaseMigrations {
             }
         }
         migrator.registerMigration("addAutomaticKanbanMembership", migrate: addAutomaticKanbanMembership)
+        migrator.registerMigration("createTaskDescriptionDraft", migrate: createTaskDescriptionDraft)
+    }
+
+    private static func createTaskDescriptionDraft(_ db: Database) throws {
+        try db.create(table: "taskDescriptionDraft") { table in
+            table.primaryKey("taskLocalID", .text).references("task", column: "localID", onDelete: .cascade)
+            table.column("accountID", .text).notNull().indexed()
+            table.column("revision", .text).notNull()
+            table.column("originalHTML", .text)
+            table.column("html", .text)
+            table.column("updatedAt", .datetime).notNull()
+        }
     }
 
     private static func addAutomaticKanbanMembership(_ db: Database) throws {

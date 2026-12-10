@@ -142,31 +142,34 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
                 for: row.localID, accountID: self.accountID, reminders: task.reminders, db: db,
             )
 
-            let payload = TaskCreateOrUpdatePayload(
-                title: task.title,
-                description: task.description,
-                isDone: task.isDone,
-                dueDate: task.dueDate,
-                priority: task.priority.rawValue,
-                projectLocalID: projectLocalID,
-                baseUpdatedAt: baseline.updatedAt,
-                baseFields: baseline.fields,
-                reminders: task.reminders,
-            )
-            // A row that's never synced still has its original `create`
-            // pending - that's the mutation this edit must update in place,
-            // since `drainTaskUpdate` bails out on a row with no `remoteID` yet.
-            let operation: MutationOperation = row.remoteID == nil ? .create : .update
-            try Self.enqueueOrCoalesce(context: EnqueueContext(
-                operation: operation,
-                targetLocalID: row.localID,
-                accountID: self.accountID,
-                payload: payload,
-                baseUpdatedAt: baseline.updatedAt,
-            ), db: db)
+            try Self.enqueueTaskEdit(row, baseline: baseline, reminders: task.reminders, db: db)
         }
         await triggerDrainIfOnline()
         return try await readTask(id: task.id)
+    }
+
+    private static func enqueueTaskEdit(
+        _ row: TaskRecord, baseline: TaskEditBaseline, reminders: [TaskReminder], db: Database,
+    ) throws {
+        let payload = TaskCreateOrUpdatePayload(
+            title: row.title,
+            description: row.description,
+            isDone: row.isDone,
+            dueDate: row.dueDate,
+            priority: row.priority,
+            projectLocalID: row.projectLocalID,
+            baseUpdatedAt: baseline.updatedAt,
+            baseFields: baseline.fields,
+            reminders: reminders,
+        )
+        // A task without a remote identity must update its pending create.
+        try enqueueOrCoalesce(context: EnqueueContext(
+            operation: row.remoteID == nil ? .create : .update,
+            targetLocalID: row.localID,
+            accountID: row.accountID,
+            payload: payload,
+            baseUpdatedAt: baseline.updatedAt,
+        ), db: db)
     }
 
     /// A full edit carries the newest value of each changed field, so a
@@ -738,5 +741,71 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(payload)
         return String(data: data, encoding: .utf8) ?? ""
+    }
+}
+
+extension OfflineTaskRepository: TaskDescriptionDraftRepositoryProtocol {
+    public func descriptionDraft(for taskID: EntityID) async throws -> TaskDescriptionDraft? {
+        try await localStore.read { db in
+            let row = try Self.taskForDescriptionDraft(taskID, accountID: self.accountID, db: db)
+            return try TaskDescriptionDraftRecord.find(for: row, db: db)?.draft
+        }
+    }
+
+    public func replaceDescriptionDraft(
+        _ draft: TaskDescriptionDraft?, previousRevision: UUID?, for taskID: EntityID,
+    ) async throws {
+        try await localStore.write { db in
+            let row = try Self.taskForDescriptionDraft(taskID, accountID: self.accountID, db: db)
+            let stored = try TaskDescriptionDraftRecord.find(for: row, db: db)
+            guard stored?.revision == previousRevision else { throw TaskDescriptionDraftError.draftChanged }
+            if let draft {
+                try TaskDescriptionDraftRecord(task: row, draft: draft).save(db)
+            } else if let stored {
+                try stored.delete(db)
+            }
+        }
+    }
+
+    public func saveDescriptionDraft(
+        _ draft: TaskDescriptionDraft, replacing originalHTML: String?, for taskID: EntityID,
+    ) async throws -> VikunjaTask {
+        let updated = try await localStore.write { db in
+            var row = try Self.taskForDescriptionDraft(taskID, accountID: self.accountID, db: db)
+            guard let stored = try TaskDescriptionDraftRecord.find(for: row, db: db), stored.draft == draft else {
+                throw TaskDescriptionDraftError.draftChanged
+            }
+            if row.description != draft.html {
+                guard row.description == originalHTML else {
+                    throw TaskDescriptionDraftError.descriptionChanged(currentHTML: row.description)
+                }
+                let baseline = try TaskEditBaseline.capture(row, db: db)
+                let reminders = try TaskReminderRecord.reminders(for: row.localID, accountID: row.accountID, db: db)
+                row.description = draft.html
+                try row.update(db)
+                try Self.enqueueTaskEdit(row, baseline: baseline, reminders: reminders, db: db)
+            }
+            try stored.delete(db)
+            let context = try Self.makeAssemblyContext(accountID: row.accountID, db: db)
+            return Self.task(from: row, context: context)
+        }
+        await triggerDrainIfOnline()
+        return await (try? readTask(id: updated.id)) ?? updated
+    }
+
+    private static func taskForDescriptionDraft(_ id: EntityID, accountID: UUID, db: Database) throws -> TaskRecord {
+        let tasks = TaskRecord.filter(Column("accountID") == accountID)
+        let row: TaskRecord? = switch id {
+        case let .local(id): try tasks.filter(Column("localID") == id).fetchOne(db)
+        case let .remote(id): try tasks.filter(Column("remoteID") == id).fetchOne(db)
+        }
+        guard let row else { throw VikunjaError.notFound }
+        let deletion = try MutationQueueRecord.filter(Column("accountID") == accountID)
+            .filter(Column("entityType") == MutationEntityType.task.rawValue)
+            .filter(Column("targetLocalID") == row.localID)
+            .filter(Column("operation") == MutationOperation.delete.rawValue)
+            .fetchOne(db)
+        guard deletion == nil else { throw VikunjaError.notFound }
+        return row
     }
 }
