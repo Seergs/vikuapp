@@ -612,6 +612,7 @@ final class AppContainer {
             syntaxStore: quickAddSyntaxStore(account: account),
             taskChangeBroadcaster: taskChangeCenter,
             conflictResolver: taskConflictResolver(for: account),
+            descriptionDraftRepository: repository,
         )
     }
 
@@ -1027,7 +1028,8 @@ final class AppContainer {
 
     private func offlineTaskRepository(
         for account: InstanceAccount,
-    ) -> any TaskRepositoryProtocol & TaskBulkUpdateRepositoryProtocol & TaskSearchRepositoryProtocol {
+    ) -> any TaskRepositoryProtocol & TaskBulkUpdateRepositoryProtocol & TaskSearchRepositoryProtocol
+        & TaskDescriptionDraftRepositoryProtocol {
         OfflineTaskRepository(localStore: localStore, accountID: account.id, syncRequester: accountSync(for: account))
     }
 
