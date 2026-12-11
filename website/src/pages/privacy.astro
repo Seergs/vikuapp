@@ -2,17 +2,30 @@
 import MarketingLayout from '../layouts/MarketingLayout.astro';
 import { site } from '../data/site';
 ---
-<MarketingLayout title="Privacy — Viku" description="Privacy information for the Viku beta. The full privacy policy is being prepared.">
+<MarketingLayout title="Privacy Policy — Viku" description="How Viku handles your Vikunja data, optional analytics, and push notifications.">
   <section class="section container privacy-content">
-    <p class="eyebrow">Viku beta</p>
-    <h1>Privacy</h1>
-    <p>The full website privacy policy is being prepared. This page is a placeholder while we finish the website.</p>
-    <p>For an explanation of the optional notification relay and the information it receives, read <a href="/docs/push-notifications/">the push notification guide</a>.</p>
-    <p>Questions? Contact <a href={`mailto:${site.email}`}>{site.email}</a>.</p>
+    <h1>Privacy Policy</h1>
+
+    <h2>Your Vikunja connection</h2>
+    <p>Viku connects to the Vikunja server you configure to read and sync your tasks and projects. Viku stores your credentials in your device’s Keychain. Synced data and pending changes are stored on your device so you can work offline.</p>
+
+    <h2>Optional analytics</h2>
+    <p>If you opt in, Viku sends the version of your Vikunja server and the report timestamp to TelemetryDeck up to once a week when you open the app. We use these reports to decide which Vikunja versions to test and support. The reports exclude your server address, credentials, tasks, and any user or device identifier.</p>
+    <p>You can stop future reports in <strong>Settings → General → Share Vikunja Version</strong>.</p>
+
+    <h2>Data retention</h2>
+    <p>Reports are available to us for three months on our current TelemetryDeck plan. TelemetryDeck may archive older reports. We cannot identify an individual’s reports for deletion because they contain no user or device identifier. See <a href="https://telemetrydeck.com/faq/subscription/#what-is-data-retention">TelemetryDeck’s data retention information</a>.</p>
+
+    <h2>Optional push notifications</h2>
+    <p>If you enable push notifications, Viku Relay processes the information needed to deliver them through Apple Push Notification service. This can include the event type, task title, and project name. You can turn notifications off in Settings. See the <a href="/docs/push-notifications/">push notification guide</a> for details.</p>
+
+    <h2>Contact</h2>
+    <p>For privacy questions or requests about your data, email <a href={`mailto:${site.email}`}>{site.email}</a>.</p>
   </section>
 </MarketingLayout>
 <style>
   .privacy-content { max-width: 46rem; min-height: 65vh; }
   h1 { font-size: var(--viku-text-title); line-height: 1.1; }
-  .privacy-content > p:not(.eyebrow) { margin-top: var(--viku-space-5); color: var(--viku-color-text-secondary); }
+  h2 { margin-top: var(--viku-space-6); font-size: var(--viku-text-lg); line-height: 1.25; }
+  p { margin-top: var(--viku-space-3); color: var(--viku-color-text-secondary); }
 </style>

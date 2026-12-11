@@ -80,8 +80,19 @@ test('all internal landing links resolve to built pages or anchors', async () =>
     if (href.startsWith('#')) assert.ok(document.getElementById(href.slice(1)), href);
     else if (href.startsWith('/')) await access(new URL(`${href.slice(1)}index.html`, dist));
   }
+});
+
+test('privacy page publishes the analytics policy and user controls', async () => {
   const privacy = await readFile(new URL('privacy/index.html', dist), 'utf8');
-  assert.match(privacy, /full website privacy policy is being prepared/);
+  const window = new Window({ url: 'https://viku.dev/privacy/' });
+  window.document.write(privacy);
+  const main = window.document.querySelector('main');
+  assert.equal(main.querySelector('h1').textContent, 'Privacy Policy');
+  assert.match(main.textContent, /If you opt in,.*TelemetryDeck up to once a week/);
+  assert.match(main.textContent, /Settings → General → Share Vikunja Version/);
+  assert.ok(main.querySelector('a[href="mailto:hola@viku.dev"]'));
+  await access(new URL('docs/push-notifications/index.html', dist));
+  await window.happyDOM.close();
 });
 
 test('the default list is available without JavaScript', () => {
