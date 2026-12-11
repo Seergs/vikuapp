@@ -181,8 +181,10 @@ extension SyncEngine {
         guard item.status != .inFlight, !item.needsConflictResolution,
               let row = try TaskRecord.fetchOne(db, key: item.targetLocalID),
               row.accountID == item.accountID, row.remoteID != nil else { return nil }
+        // An unresolved task edit no longer owns the row, so it never blocks.
         let blocked = queue.contains {
             $0.entityType == .task && $0.targetLocalID == item.targetLocalID && $0.id != item.id
+                && !$0.isTaskEditConflict
                 && ($0.operation == .delete || $0.needsConflictResolution || $0.operation == .create
                     || (($0.id ?? 0) < (item.id ?? 0)
                         && ($0.operation.isBulkTaskChange || [.update, .moveBucket].contains($0.operation))))
