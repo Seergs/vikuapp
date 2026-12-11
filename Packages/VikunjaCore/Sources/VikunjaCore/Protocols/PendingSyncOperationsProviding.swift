@@ -22,10 +22,4 @@ public protocol PendingSyncOperationsProviding: Sendable {
     /// triggers a server pull, but a failed pull can leave the local row
     /// stale until the next successful sync.
     func discardConflictedPendingSyncOperation(id: Int64, accountID: UUID) async throws
-
-    /// The field-by-field detail of conflicted task edit `id`. Built on
-    /// demand so the operation list stays cheap. `nil` when `id` isn't a
-    /// conflicted task edit of this account, or is a legacy edit queued
-    /// without the field snapshot a comparison needs.
-    func taskConflict(operationID id: Int64, accountID: UUID) async throws -> TaskConflict?
 }

@@ -59,6 +59,14 @@ public enum TaskConflictFieldChange: Hashable, Sendable {
     case conflict
 }
 
+/// The version a person keeps for a conflicting field.
+public enum TaskConflictSide: Hashable, Sendable {
+    /// The queued local edit's value, sent to the server.
+    case local
+    /// The server's value; the local value for that field is dropped.
+    case server
+}
+
 /// One version of a task's editable fields.
 /// A relative reminder is described by `relativeTo` and `relativePeriod`;
 /// its `reminder` timestamp is derived by the server and not meaningful here.
