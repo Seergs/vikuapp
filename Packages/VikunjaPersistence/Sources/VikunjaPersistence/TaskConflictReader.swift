@@ -36,6 +36,29 @@ enum TaskConflictReader {
         )
     }
 
+    /// The oldest resolvable conflicted edit of task `taskID`, if any.
+    static func reference(taskID: EntityID, accountID: UUID, db: Database) throws -> TaskConflictReference? {
+        let row: TaskRecord? = switch taskID {
+        case let .local(localID):
+            try TaskRecord.fetchOne(db, key: localID)
+        case let .remote(remoteID):
+            try TaskRecord.filter(Column("accountID") == accountID)
+                .filter(Column("remoteID") == remoteID).fetchOne(db)
+        }
+        guard let row, row.accountID == accountID else { return nil }
+        let conflicts = try MutationQueueRecord.filter(Column("accountID") == accountID)
+            .filter(Column("targetLocalID") == row.localID)
+            .filter(Column("needsConflictResolution") == true)
+            .order(Column("id")).fetchAll(db)
+            .filter(\.isTaskEditConflict)
+        for item in conflicts {
+            if let id = item.id, let conflict = try conflict(operationID: id, accountID: accountID, db: db) {
+                return TaskConflictReference(operationID: id, conflict: conflict)
+            }
+        }
+        return nil
+    }
+
     static func versions(
         of item: MutationQueueRecord,
     ) throws -> (base: TaskEditableFields, local: TaskEditableFields)? {

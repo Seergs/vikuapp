@@ -24,6 +24,21 @@ public enum VikuColor {
     /// Kept for `VikuWidgetKit`, see the type's doc comment.
     public static let brandPrimary = VikuPalette.standard.brand
 
+    /// The banner that tells a person a task has another version on the
+    /// server. Amber reads as "needs attention" in every theme, so these only
+    /// change between light and dark appearance.
+    public enum ConflictBanner {
+        public static let background = Color.platformAppearance(light: 0xFCEDE3, dark: 0x090200)
+        public static let border = Color.platformAppearance(light: 0xDA720D, dark: 0xDA720D, alpha: 0.3)
+        public static let icon = Color.platformAppearance(light: 0xB45600, dark: 0xECA851)
+        public static let title = Color.platformAppearance(light: 0x402712, dark: 0xF6D9B2)
+        public static let message = Color.platformAppearance(light: 0x6D523B, dark: 0xC6AC8F)
+        public static let actionGradient = LinearGradient(
+            colors: [Color(hex: 0xE18528), Color(hex: 0xCE6400)], startPoint: .top, endPoint: .bottom,
+        )
+        public static let actionText = Color.white
+    }
+
     public enum Priority {
         public static let urgent = Color(hex: 0xDF202E)
         public static let high = Color(hex: 0xE85E00)

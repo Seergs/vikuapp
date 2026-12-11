@@ -611,6 +611,7 @@ final class AppContainer {
             inlineImageLoader: inlineImageLoader(for: account, attachmentRepository: attachmentRepository),
             syntaxStore: quickAddSyntaxStore(account: account),
             taskChangeBroadcaster: taskChangeCenter,
+            conflictResolver: taskConflictResolver(for: account),
         )
     }
 
@@ -812,11 +813,15 @@ final class AppContainer {
     ) -> TaskConflictResolutionViewModel {
         TaskConflictResolutionViewModel(
             operationID: operationID,
-            resolver: OfflineTaskConflictResolver(
-                localStore: localStore, accountID: account.id,
-                syncTrigger: accountSync(for: account), syncRequester: accountSync(for: account),
-            ),
+            resolver: taskConflictResolver(for: account),
             toastPresenter: toastCenter,
+        )
+    }
+
+    private func taskConflictResolver(for account: InstanceAccount) -> OfflineTaskConflictResolver {
+        OfflineTaskConflictResolver(
+            localStore: localStore, accountID: account.id,
+            syncTrigger: accountSync(for: account), syncRequester: accountSync(for: account),
         )
     }
 

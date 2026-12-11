@@ -7,13 +7,15 @@ import VikuNavigation
 import VikunjaCore
 
 /// Tab routers present the first task above the tabs. Routes opened from there
-/// stay in the cover's stack, except for projects, which open in their tab.
+/// stay in the cover's stack, except for projects, which open in their tab, and
+/// task conflicts, which open as a sheet above the cover.
 @Observable
 final class TaskDetailPresentation {
     struct Flow: Identifiable {
         let id = UUID()
         let root: AppRoute
         let router: AppRouter
+        let conflicts: TaskConflictPresentation
     }
 
     var flow: Flow?
@@ -24,12 +26,17 @@ final class TaskDetailPresentation {
         if let flow {
             flow.router.push(route)
         } else {
-            flow = Flow(root: route, router: AppRouter { [weak self] route in
+            let conflicts = TaskConflictPresentation()
+            let router = AppRouter { [weak self] route in
+                if conflicts.handleTabRoute(route) {
+                    return true
+                }
                 guard let self, case let .projectOverview(project) = route else { return false }
                 projectAfterDismissal = project
                 flow = nil
                 return true
-            })
+            }
+            flow = Flow(root: route, router: router, conflicts: conflicts)
         }
         return true
     }
@@ -90,6 +97,7 @@ struct TaskDetailCover: View {
 
     var body: some View {
         @Bindable var router = flow.router
+        @Bindable var conflicts = flow.conflicts
         NavigationStack(path: $router.path) {
             appDestination(flow.root, container: container, account: account)
                 .toolbar {
@@ -107,6 +115,14 @@ struct TaskDetailCover: View {
         // Presented above the tab view, so it doesn't inherit its brand tint.
         .tint(palette.brand)
         .toastHost(container.toastCenter)
+        // The tab shell's sheet can't present over this UIKit-hosted cover.
+        .sheet(item: $conflicts.request) { request in
+            TaskConflictResolutionView {
+                container.makeTaskConflictResolutionViewModel(operationID: request.id, account: account)
+            }
+            .toastHost(container.toastCenter)
+            .vikuNativeSheetAppearance()
+        }
     }
 }
 

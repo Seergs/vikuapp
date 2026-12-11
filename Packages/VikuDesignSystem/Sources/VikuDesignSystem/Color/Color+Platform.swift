@@ -172,3 +172,38 @@ enum DateHighlightRGB {
     static let light = ReferenceRGB(red: 0.071, green: 0.420, blue: 0.224)
     static let dark = ReferenceRGB(red: 0.388, green: 0.859, blue: 0.675)
 }
+
+extension Color {
+    /// One sRGB value in light appearance and another in dark, independent
+    /// of the theme. `alpha` applies to both.
+    static func platformAppearance(light: UInt32, dark: UInt32, alpha: Double = 1) -> Color {
+        #if os(iOS)
+        Color(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: hex.red, green: hex.green, blue: hex.blue, alpha: alpha)
+        })
+        #elseif os(macOS)
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let hex = isDark ? dark : light
+            return NSColor(srgbRed: hex.red, green: hex.green, blue: hex.blue, alpha: alpha)
+        })
+        #else
+        Color(hex: light).opacity(alpha)
+        #endif
+    }
+}
+
+private extension UInt32 {
+    var red: CGFloat {
+        CGFloat((self >> 16) & 0xFF) / 255
+    }
+
+    var green: CGFloat {
+        CGFloat((self >> 8) & 0xFF) / 255
+    }
+
+    var blue: CGFloat {
+        CGFloat(self & 0xFF) / 255
+    }
+}

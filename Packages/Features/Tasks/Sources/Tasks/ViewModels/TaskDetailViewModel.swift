@@ -171,6 +171,9 @@ public final class TaskDetailViewModel {
     /// skip both — in which case the inline sheet just has shortcuts off.
     private let syntaxStore: QuickAddSyntaxStore?
     private let taskChangeBroadcaster: TaskChangeBroadcasting?
+    let conflictResolver: TaskConflictResolving?
+    /// A conflicted edit of this task that the resolution sheet can settle.
+    public internal(set) var conflict: TaskConflictReference?
 
     /// Bumped at the start of every operation that will eventually write
     /// `task` back — `load()`, `persist(previous:)`, `toggleLabel(_:)`,
@@ -234,6 +237,7 @@ public final class TaskDetailViewModel {
         inlineImageLoader: (any InlineImageLoading)? = nil,
         syntaxStore: QuickAddSyntaxStore? = nil,
         taskChangeBroadcaster: TaskChangeBroadcasting? = nil,
+        conflictResolver: TaskConflictResolving? = nil,
     ) {
         self.synchronization = LocalScreenSync(
             trigger: syncTrigger, localData: localData, toastPresenter: toastPresenter,
@@ -253,6 +257,7 @@ public final class TaskDetailViewModel {
         self.inlineImageLoader = inlineImageLoader
         self.syntaxStore = syntaxStore
         self.taskChangeBroadcaster = taskChangeBroadcaster
+        self.conflictResolver = conflictResolver
         updateRelatedTaskIDsCache()
     }
 
