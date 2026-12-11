@@ -20,7 +20,7 @@ enum TaskConflictReader {
             let localChanged = !local.hasSameValue(as: base, for: field)
             let serverChanged = !server.hasSameValue(as: base, for: field)
             let change: TaskConflictFieldChange = switch (localChanged, serverChanged) {
-            case (true, true): local.hasSameValue(as: server, for: field) ? .unchanged : .conflict
+            case (true, true): local.hasSameValue(as: server, for: field) ? .applied : .conflict
             case (true, false): .local
             case (false, true): .server
             case (false, false): .unchanged

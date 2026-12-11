@@ -165,14 +165,14 @@ public struct TaskConflictResolutionView: View {
 
     @ViewBuilder
     private func mergedSection(_ conflict: TaskConflict) -> some View {
-        let merged = TaskConflictField.allCases.filter {
-            conflict.change(for: $0) == .local || conflict.change(for: $0) == .server
+        let merged = TaskConflictField.allCases.filter { field in
+            [.local, .applied, .server].contains(conflict.change(for: field))
         }
         if !merged.isEmpty {
             Section {
                 ForEach(merged, id: \.self) { field in
-                    let isLocal = conflict.change(for: field) == .local
-                    let values = isLocal ? conflict.local : conflict.server
+                    let change = conflict.change(for: field)
+                    let values = change == .server ? conflict.server : conflict.local
                     VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                         Text(verbatim: TaskConflictFieldDisplay.name(field))
                             .font(VikuFont.caption)
@@ -181,7 +181,7 @@ public struct TaskConflictResolutionView: View {
                             .font(VikuFont.body)
                             .foregroundStyle(palette.textPrimary)
                             .lineLimit(field == .description ? 4 : nil)
-                        Text(isLocal ? "Your change, kept" : "Server change, kept", bundle: .module)
+                        Text(Self.mergedSource(change), bundle: .module)
                             .font(VikuFont.caption2)
                             .foregroundStyle(palette.textTertiary)
                     }
@@ -212,6 +212,14 @@ public struct TaskConflictResolutionView: View {
                 .disabled(!viewModel.canSave)
                 .accessibilityIdentifier("taskConflict.save")
             }
+        }
+    }
+
+    private static func mergedSource(_ change: TaskConflictFieldChange) -> LocalizedStringKey {
+        switch change {
+        case .applied: "Your change, already saved"
+        case .server: "Server change, kept"
+        case .local, .unchanged, .conflict: "Your change, kept"
         }
     }
 

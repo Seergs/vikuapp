@@ -2078,6 +2078,22 @@
           }
         }
       }
+    },
+    "Your change, already saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your change, already saved"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu cambio, ya guardado"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
