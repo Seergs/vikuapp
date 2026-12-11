@@ -420,7 +420,7 @@ extension SyncEngine {
                 try await applyTaskPushResult(current, deleting: item)
                 return .pushed
             case .conflict:
-                try await flagConflict(item)
+                try await flagTaskConflict(item, server: current)
                 return .conflicted
             }
         } else if let baseUpdatedAt = payload.baseUpdatedAt, let serverUpdatedAt = currentRow.serverUpdatedAt,
