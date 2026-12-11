@@ -77,18 +77,29 @@ public struct TaskConflictResolutionView: View {
                 serverStatus
             }
             .listRowBackground(palette.cardBackground)
-            ForEach(conflict.conflictingFields, id: \.self) { field in
+            ForEach(Array(conflict.conflictingFields.enumerated()), id: \.element) { index, field in
                 Section {
-                    option(.local, field: field, conflict: conflict)
-                    option(.server, field: field, conflict: conflict)
+                    VStack(spacing: VikuSpacing.sm) {
+                        option(.local, field: field, conflict: conflict)
+                        option(.server, field: field, conflict: conflict)
+                    }
+                    // The list clips each section to its own, larger corner
+                    // radius; the inset keeps the selected card's border inside it.
+                    .padding(VikuSpacing.xs)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 } header: {
-                    Text(verbatim: TaskConflictFieldDisplay.name(field))
+                    HStack {
+                        Text(verbatim: TaskConflictFieldDisplay.name(field))
+                        Spacer(minLength: VikuSpacing.sm)
+                        Text("\(index + 1) of \(conflict.conflictingFields.count)", bundle: .module)
+                            .monospacedDigit()
+                    }
                 }
-                .listRowBackground(palette.cardBackground)
             }
             if conflict.conflictingFields.count > 1 {
                 Section {
-                    Button(String(localized: "Keep All My Changes", bundle: .module)) { viewModel.chooseAll(.local) }
+                    Button(String(localized: "Use All Mine", bundle: .module)) { viewModel.chooseAll(.local) }
                     Button(String(localized: "Use All Server Values", bundle: .module)) { viewModel.chooseAll(.server) }
                 }
                 .disabled(viewModel.isSaving)
@@ -136,14 +147,20 @@ public struct TaskConflictResolutionView: View {
     private func option(_ side: TaskConflictSide, field: TaskConflictField, conflict: TaskConflict) -> some View {
         let isSelected = viewModel.choices[field] == side
         let values = side == .local ? conflict.local : conflict.server
+        let shape = RoundedRectangle(cornerRadius: VikuRadius.lg, style: .continuous)
         return Button {
             viewModel.choose(side, for: field)
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.sm) {
+            HStack(alignment: .center, spacing: VikuSpacing.sm) {
                 VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                    Text(side == .local ? "Your change" : "On the server", bundle: .module)
-                        .font(VikuFont.caption)
-                        .foregroundStyle(palette.textSecondary)
+                    HStack(spacing: VikuSpacing.xs) {
+                        Image(systemName: side == .local ? "iphone" : "cloud")
+                            .imageScale(.small)
+                            .accessibilityHidden(true)
+                        Text(side == .local ? "Your change" : "On the server", bundle: .module)
+                    }
+                    .font(VikuFont.caption)
+                    .foregroundStyle(palette.textSecondary)
                     Text(verbatim: TaskConflictFieldDisplay.value(field, in: values))
                         .font(VikuFont.body)
                         .foregroundStyle(palette.textPrimary)
@@ -152,10 +169,16 @@ public struct TaskConflictResolutionView: View {
                 }
                 Spacer(minLength: 0)
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(VikuFont.title2)
                     .foregroundStyle(isSelected ? palette.brand : palette.textTertiary)
                     .accessibilityHidden(true)
             }
-            .contentShape(Rectangle())
+            .padding(VikuSpacing.md)
+            .background(palette.cardBackground, in: shape)
+            .overlay {
+                shape.strokeBorder(isSelected ? palette.brand : Color.clear, lineWidth: 2)
+            }
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isSaving)
@@ -198,17 +221,24 @@ public struct TaskConflictResolutionView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button(String(localized: "Cancel", bundle: .module)) { dismiss() }
-                .disabled(viewModel.isSaving)
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .accessibilityLabel(Text("Cancel", bundle: .module))
+            .disabled(viewModel.isSaving)
         }
         ToolbarItem(placement: .confirmationAction) {
             if saving.isVisible {
                 ProgressView()
             } else {
-                Button(String(localized: "Save", bundle: .module)) {
+                Button {
                     Task { await viewModel.save() }
+                } label: {
+                    Image(systemName: "checkmark")
                 }
-                .fontWeight(.bold)
+                .accessibilityLabel(Text("Save", bundle: .module))
                 .disabled(!viewModel.canSave)
                 .accessibilityIdentifier("taskConflict.save")
             }

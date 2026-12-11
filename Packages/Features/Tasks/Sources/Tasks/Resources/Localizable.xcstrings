@@ -1855,22 +1855,6 @@
         }
       }
     },
-    "Keep All My Changes": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep All My Changes"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conservar todos mis cambios"
-          }
-        }
-      }
-    },
     "Use All Server Values": {
       "localizations": {
         "en": {
@@ -2091,6 +2075,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tu cambio, ya guardado"
+          }
+        }
+      }
+    },
+    "Use All Mine": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use All Mine"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar todo lo mío"
+          }
+        }
+      }
+    },
+    "%lld of %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de %lld"
           }
         }
       }
