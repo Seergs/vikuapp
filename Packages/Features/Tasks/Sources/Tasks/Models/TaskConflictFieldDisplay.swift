@@ -46,6 +46,26 @@ enum TaskConflictFieldDisplay {
         }
     }
 
+    /// Unchanged words kept around each change in a long description.
+    private static let descriptionContext = 8
+
+    /// How a text field's version differs from the original; `nil` for
+    /// fields whose value is replaced as a whole.
+    static func textDiff(
+        _ field: TaskConflictField, in values: TaskConflictValues, base: TaskConflictValues,
+    ) -> TaskConflictTextDiff? {
+        switch field {
+        case .title:
+            TaskConflictTextDiff.compare(values.title, to: base.title)
+        case .description:
+            TaskConflictTextDiff.compare(
+                RichText.plainText(from: values.description), to: RichText.plainText(from: base.description),
+            ).excerpt(context: descriptionContext)
+        case .isDone, .dueDate, .priority, .project, .reminders:
+            nil
+        }
+    }
+
     private static func nonEmpty(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? String(localized: "Empty", bundle: .module) : trimmed
