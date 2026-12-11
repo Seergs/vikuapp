@@ -11,12 +11,16 @@ let package = Package(
         .package(path: "../../VikunjaCore"),
         .package(path: "../../VikuDesignSystem"),
         .package(path: "../../VikuNavigation"),
+        .package(path: "../../VikuRichTextEditor"),
         .package(path: "../../VikuUI"),
     ],
     targets: [
         .target(
             name: "Tasks",
-            dependencies: ["VikunjaCore", "VikuDesignSystem", "VikuNavigation", "VikuUI"],
+            dependencies: [
+                "VikunjaCore", "VikuDesignSystem", "VikuNavigation", "VikuUI",
+                "VikuRichTextEditor",
+            ],
             resources: [.process("Resources")],
         ),
         .testTarget(name: "TasksTests", dependencies: ["Tasks"]),

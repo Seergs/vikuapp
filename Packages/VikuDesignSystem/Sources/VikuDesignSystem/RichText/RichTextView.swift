@@ -86,7 +86,10 @@ private struct RichTextEditGesture: ViewModifier {
 
     func body(content: Content) -> some View {
         if let onTextTap {
-            content.contentShape(Rectangle()).onTapGesture(perform: onTextTap)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onTextTap)
         } else {
             content
         }
