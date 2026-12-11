@@ -77,7 +77,7 @@ struct TaskConflictDetailsTests {
         let conflict = try #require(try await fixture.store.taskConflict(operationID: id, accountID: fixture.accountID))
         #expect(conflict.taskID == .remote(10))
         #expect(conflict.conflictingFields == [.title])
-        #expect(conflict.change(for: .priority) == .unchanged)
+        #expect(conflict.change(for: .priority) == .applied)
         #expect(conflict.change(for: .description) == .server)
         #expect(conflict.change(for: .dueDate) == .unchanged)
         #expect(conflict.base.title == "Original")

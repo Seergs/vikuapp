@@ -41,6 +41,7 @@ enum PendingSyncOperationsReader {
                         && item.status == .failed && item.needsConflictResolution
                         && creationFailure?.allowsRecovery == true,
                     canDiscardConflict: item.canDiscardConflict,
+                    canResolveTaskConflict: item.isTaskEditConflict && TaskConflictReader.versions(of: item) != nil,
                     retryCount: item.retryCount,
                     diagnosticDetails: failure?.diagnosticDetails ?? item.lastError,
                 )

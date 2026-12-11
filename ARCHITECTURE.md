@@ -1097,8 +1097,7 @@ so the row never depends on the follow-up pull. The person's unresolved values
 stay only in the conflicted queue row, which no longer protects the row from
 pulls. A newer edit of that task is made against the server version and queues
 as a separate row, so it never overwrites the conflict. No snapshot column is
-needed: `PendingSyncOperationsProviding.taskConflict(operationID:accountID:)`
-rebuilds a `TaskConflict` on demand from the queue row (base and local) and the
+needed: `TaskConflictResolving.conflict(operationID:)` rebuilds a `TaskConflict` on demand from the queue row (base and local) and the
 server version (the base of a newer queued edit, otherwise the cached row). It
 carries typed values only; features build the wording.
 
@@ -1112,6 +1111,20 @@ against the latest known server version and clears the flag of those that no
 longer conflict; they then drain normally. An unresolved task edit never blocks
 bulk intents for its task. Kanban conflicts still do, because they keep owning
 the task's placement.
+
+A person settles the remaining fields in the resolution sheet. Pending Sync
+pushes `AppRoute.taskConflict(operationID:)`, and the tab shell intercepts it
+and presents the Tasks feature's `TaskConflictResolutionView` as a sheet, so
+Settings never depends on Tasks. The sheet shows the cached conflict at once,
+then syncs the account to compare against the server's latest version; offline,
+it says it shows the last known version. `OfflineTaskConflictResolver` applies
+one choice per conflicting field by rewriting the queued edit so the normal
+merge agrees with it: keeping the server value sets the local value to it, and
+keeping the local value rebases that field's base onto the server value, which
+leaves a local-only change. The cached row shows each kept local value until
+the push lands. Then `reevaluate` clears the flag and the regular drain sends
+or drops the edit. A conflict that changed since the person read it is not
+touched; the sheet shows the new version and asks again for the changed fields.
 
 ## Bulk task updates
 

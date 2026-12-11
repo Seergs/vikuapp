@@ -49,14 +49,25 @@ public enum TaskConflictField: String, CaseIterable, Hashable, Sendable {
 
 /// How one field differs between the base, the queued edit, and the server.
 public enum TaskConflictFieldChange: Hashable, Sendable {
-    /// No side changed it, or both changed it to the same value.
+    /// No side changed it.
     case unchanged
+    /// The queued edit changed it and the server already holds that value,
+    /// because it was sent or the server was changed to the same value.
+    case applied
     /// Only the queued edit changed it; it applies without a decision.
     case local
     /// Only the server changed it; the server value is kept.
     case server
     /// Both sides changed it to different values; a person must choose.
     case conflict
+}
+
+/// The version a person keeps for a conflicting field.
+public enum TaskConflictSide: Hashable, Sendable {
+    /// The queued local edit's value, sent to the server.
+    case local
+    /// The server's value; the local value for that field is dropped.
+    case server
 }
 
 /// One version of a task's editable fields.

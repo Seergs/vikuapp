@@ -1,12 +1,14 @@
 import Foundation
 import SwiftUI
 import VikuDesignSystem
+import VikuNavigation
 import VikunjaCore
 import VikuUI
 
 /// Lists the active account's queued mutations, oldest first, and updates
 /// live as the queue drains. Confirmed Kanban rejections expose recovery
-/// actions; other conflicts keep their existing cleanup.
+/// actions, and task edit conflicts open their field-by-field resolution;
+/// other conflicts keep their existing cleanup.
 struct PendingSyncView: View {
     @State private var viewModel: PendingSyncViewModel
     @State private var reloadID = 0
@@ -18,6 +20,7 @@ struct PendingSyncView: View {
     @Environment(\.vikuPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vikuIsOnline) private var isOnline
+    @Environment(AppRouter.self) private var appRouter
 
     init(makeViewModel: @escaping () -> PendingSyncViewModel) {
         _viewModel = State(initialValue: makeViewModel())
@@ -211,6 +214,21 @@ struct PendingSyncView: View {
                                 .padding(.leading, VikuSpacing.xl + VikuSpacing.sm + VikuSpacing.xxs)
                                 .padding(.top, VikuSpacing.xxs)
                                 .disabled(viewModel.busyOperationIDs.contains(operation.id))
+                            }
+                            if operation.canResolveTaskConflict {
+                                Button {
+                                    appRouter.push(.taskConflict(operationID: operation.id))
+                                } label: {
+                                    HStack(spacing: VikuSpacing.xxs) {
+                                        Image(systemName: "arrow.triangle.branch")
+                                        Text("Resolve", bundle: .module)
+                                    }
+                                }
+                                .buttonStyle(.borderless)
+                                .font(VikuFont.footnote)
+                                .padding(.leading, VikuSpacing.xl + VikuSpacing.sm + VikuSpacing.xxs)
+                                .padding(.top, VikuSpacing.xxs)
+                                .accessibilityIdentifier("pendingSync.resolveConflict")
                             }
                         }
                         .listRowBackground(palette.cardBackground)

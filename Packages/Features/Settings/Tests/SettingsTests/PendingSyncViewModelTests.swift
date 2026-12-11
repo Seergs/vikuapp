@@ -44,10 +44,6 @@ private final class FakePendingSyncOperationsProvider: PendingSyncOperationsProv
             throw discardError
         }
     }
-
-    func taskConflict(operationID _: Int64, accountID _: UUID) async throws -> TaskConflict? {
-        nil
-    }
 }
 
 @MainActor

@@ -29,4 +29,7 @@ public enum AppRoute: Hashable, Sendable {
     /// "Subprojects" section doesn't render — matching the old
     /// `ProjectOverviewRootView` cross-feature entry point.
     case projectOverview(Project)
+    /// The field-by-field resolution of a conflicted task edit, identified by
+    /// its queued operation. Presented above the current screen.
+    case taskConflict(operationID: Int64)
 }

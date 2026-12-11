@@ -10,9 +10,6 @@ private struct RecoveryOperationsProvider: PendingSyncOperationsProviding {
     }
 
     func discardConflictedPendingSyncOperation(id: Int64, accountID: UUID) async throws {}
-    func taskConflict(operationID _: Int64, accountID _: UUID) async throws -> TaskConflict? {
-        nil
-    }
 
     #if DEBUG
     func clearPendingSyncQueue(accountID: UUID) async throws {}

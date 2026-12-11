@@ -42,6 +42,9 @@ public struct PendingSyncOperation: Identifiable, Hashable, Sendable {
     public let canRecoverKanbanCreation: Bool
     /// Queue cleanup eligibility is independent of the displayed error.
     public let canDiscardConflict: Bool
+    /// A conflicted task edit that can be settled field by field with
+    /// `TaskConflictResolving`.
+    public let canResolveTaskConflict: Bool
     public let retryCount: Int
     /// Technical detail from the last failure, or the legacy stored error.
     public let diagnosticDetails: String?
@@ -57,6 +60,7 @@ public struct PendingSyncOperation: Identifiable, Hashable, Sendable {
         failureMessage: String? = nil,
         canRecoverKanbanCreation: Bool = false,
         canDiscardConflict: Bool = false,
+        canResolveTaskConflict: Bool = false,
         retryCount: Int = 0,
         diagnosticDetails: String? = nil,
     ) {
@@ -70,6 +74,7 @@ public struct PendingSyncOperation: Identifiable, Hashable, Sendable {
         self.failureMessage = failureMessage
         self.canRecoverKanbanCreation = canRecoverKanbanCreation
         self.canDiscardConflict = canDiscardConflict
+        self.canResolveTaskConflict = canResolveTaskConflict
         self.retryCount = retryCount
         self.diagnosticDetails = diagnosticDetails
     }
