@@ -1078,6 +1078,19 @@ diagnostics stay local and disappear with the queued operation, rather than
 forming a sync history. The original server response can contain submitted
 content.
 
+## Task edit conflicts
+
+A queued task edit carries `baseFields`, the server's editable fields when the
+edit started. Before pushing, the drain fetches the server task and
+`TaskEditMerge` compares base, local and server per field (title, description,
+completion, due date, priority, project, reminders). A field changed on one side
+takes that side's value, so the push carries the merged task and never
+overwrites an unrelated server edit. Only a field both sides changed to
+different values is a conflict, and the merge reports which fields. A server
+task whose project is not cached cannot be compared and counts as a project
+conflict. Legacy queue rows without `baseFields` keep the timestamp check.
+Bulk intents use the same merge for their single field.
+
 ## Bulk task updates
 
 `TaskBulkUpdateRepositoryProtocol` is separate from full task replacement. Its
@@ -1118,8 +1131,9 @@ sending it. All response tasks and queue acknowledgements commit in one
 transaction. New edits and deletions arriving during the request remain
 protected; known successful writes rebase subsequent local intent, and an
 acknowledged full edit supersedes older bulk intents for that task. The baseline
-in each bulk payload stays frozen across pulls so real server conflicts still
-block the batch and use the existing recovery flow.
+in each bulk payload stays frozen across pulls so a server change to the same
+field still blocks that task and uses the existing recovery flow. Completion
+cannot conflict, since both sides changing a boolean agree.
 
 Failures remain visible per task in Pending Sync as updates. Rejections retain the
 batch for retry. Offline/cancelled requests release claims without counting a

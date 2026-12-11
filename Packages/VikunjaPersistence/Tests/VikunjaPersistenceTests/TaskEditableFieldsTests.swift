@@ -39,19 +39,63 @@ struct TaskEditableFieldsTests {
         #expect(base != TaskEditableFields(task, projectLocalID: projectID))
     }
 
+    private static func baseFields() -> TaskEditableFields {
+        TaskEditableFields(VikunjaTask(id: 10, title: "Task", projectID: 1), projectLocalID: UUID())
+    }
+
     @Test
-    func `evaluation distinguishes unchanged already applied and conflicting task fields`() {
-        let projectID = UUID()
-        let task = VikunjaTask(id: 10, title: "Task", projectID: 1)
-        let base = TaskEditableFields(task, projectLocalID: projectID)
-        var desired = base
-        desired.priority = 3
-        #expect(TaskEditEvaluation.compare(base: base, desired: desired, current: base) == .unchanged)
-        #expect(TaskEditEvaluation.compare(base: base, desired: desired, current: desired) == .alreadyApplied)
-        var external = base
-        external.title = "External edit"
-        #expect(TaskEditEvaluation.compare(base: base, desired: desired, current: external) == .conflict)
-        #expect(TaskEditEvaluation.compare(base: base, desired: desired, current: nil) == .conflict)
+    func `merge pushes the local edit as is while the server still matches the base`() {
+        let base = Self.baseFields()
+        var local = base
+        local.priority = 3
+        #expect(TaskEditMerge.merge(base: base, local: local, server: base) == .merged(serverFields: []))
+    }
+
+    @Test
+    func `merge takes fields changed only on the server`() {
+        let base = Self.baseFields()
+        var local = base
+        local.priority = 3
+        var server = base
+        server.title = "External edit"
+        server.dueDate = Date(timeIntervalSince1970: 5000)
+        #expect(
+            TaskEditMerge.merge(base: base, local: local, server: server) == .merged(serverFields: [.title, .dueDate]),
+        )
+    }
+
+    @Test
+    func `merge reports only fields both sides changed to different values`() {
+        let base = Self.baseFields()
+        var local = base
+        local.priority = 3
+        local.title = "Local title"
+        local.isDone = true
+        var server = base
+        server.priority = 4
+        server.title = "Server title"
+        server.isDone = true
+        server.description = "Server description"
+        #expect(TaskEditMerge.merge(base: base, local: local, server: server) == .conflict([.priority, .title]))
+    }
+
+    @Test
+    func `merge treats a server that already holds the result as applied`() {
+        let base = Self.baseFields()
+        var local = base
+        local.priority = 3
+        #expect(TaskEditMerge.merge(base: base, local: local, server: local) == .alreadyApplied)
+        var server = local
+        server.title = "External edit"
+        #expect(TaskEditMerge.merge(base: base, local: local, server: server) == .alreadyApplied)
+        // An edit with no remaining local change has nothing to push either.
+        #expect(TaskEditMerge.merge(base: base, local: base, server: server) == .alreadyApplied)
+    }
+
+    @Test
+    func `merge reports a project conflict when the server task cannot be compared`() {
+        let base = Self.baseFields()
+        #expect(TaskEditMerge.merge(base: base, local: base, server: nil) == .conflict([.project]))
     }
 
     @Test

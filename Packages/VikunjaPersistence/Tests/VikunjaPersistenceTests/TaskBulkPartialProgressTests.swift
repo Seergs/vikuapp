@@ -7,6 +7,10 @@ struct TaskBulkPartialProgressTests {
     private static let changes: [TaskBulkChange] = [
         .completion(isDone: true), .dueDate(Date(timeIntervalSince1970: 1_900_000_000)),
     ]
+    /// A conflict needs the server to change the same field to a different
+    /// value. Completion can't: both sides changing a boolean agree.
+    private static let conflictingChanges: [TaskBulkChange] = [.dueDate(Date(timeIntervalSince1970: 1_900_000_000))]
+    fileprivate static let externalDueDate = Date(timeIntervalSince1970: 1_800_000_000)
 
     fileprivate struct Fixture {
         let directory: URL
@@ -65,13 +69,13 @@ struct TaskBulkPartialProgressTests {
         }
     }
 
-    @Test(arguments: Self.changes)
+    @Test(arguments: Self.conflictingChanges)
     func `all conflicting members stay recoverable without submitting an empty request`(_ change: TaskBulkChange) async throws {
         let fixture = try await fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         _ = try await fixture.local.apply(change, toTaskIDs: fixture.ids)
         for index in fixture.remote.tasks.indices {
-            fixture.remote.tasks[index].title = "External edit"
+            fixture.remote.tasks[index].dueDate = Self.externalDueDate
         }
         try await fixture.engine.drainTaskMutations()
         try await fixture.engine.drainTaskMutations()
@@ -79,6 +83,32 @@ struct TaskBulkPartialProgressTests {
         #expect(remaining.count == fixture.ids.count)
         #expect(remaining.allSatisfy { $0.needsConflictResolution && $0.canDiscardConflict && $0.retryCount == 0 })
         #expect(fixture.remote.bulkUpdateCalls.isEmpty)
+    }
+
+    @Test(arguments: Self.changes)
+    func `server edits to other fields merge instead of blocking the bulk change`(_ change: TaskBulkChange) async throws {
+        let fixture = try await fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        _ = try await fixture.local.apply(change, toTaskIDs: fixture.ids)
+        fixture.remote.tasks[0].title = "External edit"
+        fixture.remote.tasks[0].priority = .urgent
+        try await fixture.engine.drainTaskMutations()
+        #expect(try await queue(fixture).isEmpty)
+        #expect(fixture.remote.bulkUpdateCalls.map(\.ids) == [fixture.ids])
+        #expect(fixture.remote.tasks.allSatisfy { matches($0, change) })
+        #expect(fixture.remote.tasks[0].title == "External edit")
+        #expect(fixture.remote.tasks[0].priority == .urgent)
+    }
+
+    @Test
+    func `a task another client already completed does not conflict`() async throws {
+        let fixture = try await fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        _ = try await fixture.local.setCompletion(taskIDs: fixture.ids, isDone: true)
+        fixture.remote.tasks[0].isDone = true
+        try await fixture.engine.drainTaskMutations()
+        #expect(try await queue(fixture).isEmpty)
+        #expect(fixture.remote.tasks.map(\.isDone) == [true, true, true])
     }
 
     @Test(arguments: Self.changes)
@@ -98,14 +128,14 @@ struct TaskBulkPartialProgressTests {
         #expect(try await queue(fixture).isEmpty)
     }
 
-    @Test(arguments: Self.changes)
+    @Test(arguments: Self.conflictingChanges)
     func `only conflicting members remain while healthy members share one bulk submission`(_ change: TaskBulkChange) async throws {
         let fixture = try await fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         _ = try await fixture.local.apply(change, toTaskIDs: fixture.ids)
         let original = try await queue(fixture)
         let batchID = try TaskBulkIntent(item: #require(original.first)).batchID
-        fixture.remote.tasks[0].title = "External edit"
+        fixture.remote.tasks[0].dueDate = Self.externalDueDate
         try await fixture.engine.drainTaskMutations()
         let remaining = try await queue(fixture)
         #expect(remaining.count == 1)
@@ -115,7 +145,7 @@ struct TaskBulkPartialProgressTests {
         #expect(fixture.remote.bulkUpdateCalls.map(\.ids) == [Array(fixture.ids.dropFirst())])
         #expect(fixture.remote.tasks.dropFirst().allSatisfy { matches($0, change) })
         #expect(!matches(fixture.remote.tasks[0], change))
-        #expect(fixture.remote.tasks[0].title == "External edit")
+        #expect(fixture.remote.tasks[0].dueDate == Self.externalDueDate)
         #expect(fixture.remote.updatedTasks.isEmpty)
         #expect(try await fixture.store.pendingSyncOperations(accountID: fixture.accountID).count == 1)
     }
@@ -143,14 +173,14 @@ struct TaskBulkPartialProgressTests {
         #expect(fixture.remote.bulkUpdateCalls.map(\.ids) == [Array(fixture.ids.dropFirst())])
     }
 
-    @Test(arguments: Self.changes)
+    @Test(arguments: Self.conflictingChanges)
     func `a failed verification retries independently while an existing sibling conflict remains`(_ change: TaskBulkChange) async throws {
         let fixture = try await fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let remote = fixture.remote
         let failedID = fixture.ids[1]
         _ = try await fixture.local.apply(change, toTaskIDs: fixture.ids)
-        remote.tasks[0].title = "External edit"
+        remote.tasks[0].dueDate = Self.externalDueDate
         remote.fetchTaskResponse = { id in
             if id == failedID {
                 throw VikunjaError.notFound
@@ -171,12 +201,12 @@ struct TaskBulkPartialProgressTests {
         #expect(final.count == 1 && final[0].needsConflictResolution)
     }
 
-    @Test(arguments: Self.changes)
+    @Test(arguments: Self.conflictingChanges)
     func `a rejected subset preserves only its members for retry alongside the separate conflict`(_ change: TaskBulkChange) async throws {
         let fixture = try await fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         _ = try await fixture.local.apply(change, toTaskIDs: fixture.ids)
-        fixture.remote.tasks[0].title = "External edit"
+        fixture.remote.tasks[0].dueDate = Self.externalDueDate
         fixture.remote.bulkUpdateError = VikunjaError.server(message: "Rejected", statusCode: 403)
         try await fixture.engine.drainTaskMutations()
         let remaining = try await queue(fixture)
@@ -216,30 +246,30 @@ struct TaskBulkPartialProgressTests {
     func `an earlier conflict blocks only later intent for the same task`() async throws {
         let fixture = try await fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
-        _ = try await fixture.local.setCompletion(taskIDs: fixture.ids, isDone: true)
-        fixture.remote.tasks[0].title = "External edit"
-        try await fixture.engine.drainTaskMutations()
         let date = Date(timeIntervalSince1970: 1_900_000_000)
         _ = try await fixture.local.setDueDate(taskIDs: fixture.ids, dueDate: date)
+        fixture.remote.tasks[0].dueDate = Self.externalDueDate
+        try await fixture.engine.drainTaskMutations()
+        _ = try await fixture.local.setCompletion(taskIDs: fixture.ids, isDone: true)
         try await fixture.engine.drainTaskMutations()
         let submitted = Array(fixture.ids.dropFirst())
         #expect(fixture.remote.bulkUpdateCalls.map(\.ids) == [submitted, submitted])
         let remaining = try await queue(fixture)
         #expect(remaining.count == 2)
         #expect(remaining.filter(\.needsConflictResolution).count == 1)
-        #expect(remaining.first { $0.operation == .setDueDate }?.status == .pending)
-        #expect(fixture.remote.tasks[0].dueDate == nil)
-        #expect(fixture.remote.tasks.dropFirst().allSatisfy { $0.dueDate == date })
+        #expect(remaining.first { $0.operation == .setCompletion }?.status == .pending)
+        #expect(!fixture.remote.tasks[0].isDone)
+        #expect(fixture.remote.tasks.map(\.isDone) == [false, true, true])
     }
 
-    @Test(arguments: Self.changes)
+    @Test(arguments: Self.conflictingChanges)
     func `reopening preserves the conflict and sends only a deferred surviving member`(_ change: TaskBulkChange) async throws {
         let fixture = try await fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let remote = fixture.remote
         let waitingID = fixture.ids[1]
         _ = try await fixture.local.apply(change, toTaskIDs: fixture.ids)
-        remote.tasks[0].title = "External edit"
+        remote.tasks[0].dueDate = Self.externalDueDate
         remote.fetchTaskResponse = { id in
             if id == waitingID {
                 throw VikunjaError.server(message: "Denied", statusCode: 403)
@@ -348,8 +378,9 @@ extension DatabaseExecutionLifecycleTests {
         let helper = TaskBulkPartialProgressTests()
         let fixture = try await helper.fixture(lifecycle: lifecycle)
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
-        _ = try await fixture.local.setCompletion(taskIDs: fixture.ids, isDone: true)
-        fixture.remote.tasks[0].title = "External edit"
+        let date = Date(timeIntervalSince1970: 1_900_000_000)
+        _ = try await fixture.local.setDueDate(taskIDs: fixture.ids, dueDate: date)
+        fixture.remote.tasks[0].dueDate = TaskBulkPartialProgressTests.externalDueDate
         fixture.remote.beforeBulkUpdateResponse = {
             lifecycle.setForeground(false)
             throw CancellationError()

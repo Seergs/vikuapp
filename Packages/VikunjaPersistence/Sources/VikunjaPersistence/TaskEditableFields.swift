@@ -87,20 +87,84 @@ struct TaskEditableFields: Codable, Equatable, Sendable {
     }
 }
 
-/// Kept separate from transport and queue acknowledgement so a future conflict
-/// UI can use the same original/desired/current states without changing replay.
-enum TaskEditEvaluation: Equatable {
-    case unchanged
-    case alreadyApplied
-    case conflict
+/// One field a full task edit writes. Reported by `TaskEditMerge` so a
+/// conflict names only the fields both sides changed.
+enum TaskEditableField: CaseIterable, Hashable, Sendable {
+    case title
+    case description
+    case isDone
+    case dueDate
+    case priority
+    case project
+    case reminders
 
-    static func compare(
-        base: TaskEditableFields, desired: TaskEditableFields, current: TaskEditableFields?,
-    ) -> Self {
-        if current == desired {
-            return .alreadyApplied
+    /// Overwrites this field of `task` with the server's value. Copies the raw
+    /// task value rather than the normalized comparison value, so reminders
+    /// keep their server-derived timestamps.
+    func copy(from server: VikunjaTask, to task: inout VikunjaTask) {
+        switch self {
+        case .title: task.title = server.title
+        case .description: task.description = server.description
+        case .isDone: task.isDone = server.isDone
+        case .dueDate: task.dueDate = server.dueDate
+        case .priority: task.priority = server.priority
+        case .project: task.projectID = server.projectID
+        case .reminders: task.reminders = server.reminders
         }
-        return current == base ? .unchanged : .conflict
+    }
+}
+
+extension TaskEditableFields {
+    func hasSameValue(as other: Self, for field: TaskEditableField) -> Bool {
+        switch field {
+        case .title: title == other.title
+        case .description: description == other.description
+        case .isDone: isDone == other.isDone
+        case .dueDate: dueDate == other.dueDate
+        case .priority: priority == other.priority
+        case .project: projectLocalID == other.projectLocalID
+        case .reminders: reminders == other.reminders
+        }
+    }
+}
+
+/// Three-way merge of a queued task edit (`local`) against the server's
+/// current task (`server`), relative to the server state the edit started
+/// from (`base`). A field changed on only one side takes that side's value;
+/// only a field both sides changed to different values is a conflict.
+/// Kept separate from transport and queue acknowledgement so a conflict UI
+/// can reuse the same base/local/server states without changing replay.
+enum TaskEditMerge: Equatable {
+    /// Push the local edit, with `serverFields` taken from the server's
+    /// current task. Empty when the server still matches the base.
+    case merged(serverFields: Set<TaskEditableField>)
+    /// The server already holds the merged result, so nothing is pushed.
+    case alreadyApplied
+    /// Fields both sides changed to different values.
+    case conflict(Set<TaskEditableField>)
+
+    /// `server` is `nil` when the server task's project isn't cached locally;
+    /// its fields can't be compared, so that's reported as a project conflict.
+    static func merge(
+        base: TaskEditableFields, local: TaskEditableFields, server: TaskEditableFields?,
+    ) -> Self {
+        guard let server else { return .conflict([.project]) }
+        var serverFields: Set<TaskEditableField> = []
+        var conflicts: Set<TaskEditableField> = []
+        for field in TaskEditableField.allCases where !server.hasSameValue(as: base, for: field) {
+            if local.hasSameValue(as: base, for: field) {
+                serverFields.insert(field)
+            } else if !local.hasSameValue(as: server, for: field) {
+                conflicts.insert(field)
+            }
+        }
+        if !conflicts.isEmpty {
+            return .conflict(conflicts)
+        }
+        let matchesServer = TaskEditableField.allCases.allSatisfy {
+            serverFields.contains($0) || local.hasSameValue(as: server, for: $0)
+        }
+        return matchesServer ? .alreadyApplied : .merged(serverFields: serverFields)
     }
 }
 

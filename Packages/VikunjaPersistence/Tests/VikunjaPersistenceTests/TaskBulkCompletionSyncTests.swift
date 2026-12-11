@@ -286,18 +286,19 @@ struct TaskBulkCompletionSyncTests {
         #expect(try await queue(fixture).isEmpty)
     }
 
-    @Test func `one server conflict leaves only that task pending while its sibling completes`() async throws {
+    @Test func `a newer server edit to another field does not block completion`() async throws {
         let fixture = try await fixture()
         _ = try await fixture.local.setCompletion(taskIDs: fixture.tasks.map(\.id), isDone: true)
         fixture.remote.tasks[0].updated = fixture.remote.tasks[0].updated?.addingTimeInterval(10)
         fixture.remote.tasks[0].title = "Edited by another client"
         try await fixture.engine.pullTasks()
         try await fixture.engine.drainTaskMutations()
-        let items = try await queue(fixture)
-        #expect(items.count == 1)
-        #expect(items.allSatisfy { $0.needsConflictResolution && $0.canDiscardConflict })
-        #expect(fixture.remote.completionCalls.map(\.ids) == [[fixture.tasks[1].id]])
-        #expect(fixture.remote.tasks.map(\.isDone) == [false, true])
+        // Completion writes only `done`, and both sides agree on a boolean, so
+        // a field-level merge never turns it into a conflict.
+        #expect(try await queue(fixture).isEmpty)
+        #expect(fixture.remote.completionCalls.map(\.ids) == [fixture.tasks.map(\.id)])
+        #expect(fixture.remote.tasks.map(\.isDone) == [true, true])
+        #expect(fixture.remote.tasks[0].title == "Edited by another client")
     }
 
     @Test func `tasks created offline resolve their IDs before bulk upload`() async throws {

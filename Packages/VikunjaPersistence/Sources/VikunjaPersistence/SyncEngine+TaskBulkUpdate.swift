@@ -97,9 +97,14 @@ extension SyncEngine {
         let fields = try await localStore.read { db in
             try TaskEditableFields.server(current, accountID: self.accountID, db: db)
         }
-        return TaskEditEvaluation.compare(
-            base: base, desired: base.applying(candidate.intent.change), current: fields,
-        ) == .conflict
+        // The bulk endpoint writes only the changed field, so a server edit to
+        // any other field merges and is never overwritten.
+        if case .conflict = TaskEditMerge.merge(
+            base: base, local: base.applying(candidate.intent.change), server: fields,
+        ) {
+            return true
+        }
+        return false
     }
 
     private func acknowledgeTaskBulkBatch(_ batch: TaskBulkBatch, tasks: [VikunjaTask]) async throws {
