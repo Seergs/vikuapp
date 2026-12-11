@@ -103,9 +103,18 @@ public struct TaskDetailView: View {
                         }
                         .padding(.top, VikuSpacing.xxl)
                     default:
+                        if let reference = viewModel.conflict, let summary = viewModel.conflictSummary {
+                            TaskConflictBanner(message: summary) {
+                                router.push(.taskConflict(operationID: reference.operationID))
+                            }
+                            .padding(.top, VikuSpacing.sm)
+                            .padding(.bottom, VikuSpacing.sm)
+                            .transition(.opacity)
+                        }
                         loadedContent
                     }
                 }
+                .animation(reduceMotion ? nil : .default, value: viewModel.conflict?.operationID)
                 .padding(.horizontal, VikuSpacing.md)
                 .padding(.bottom, keyboardHeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -686,6 +695,7 @@ private struct TaskDetailLoading: ViewModifier {
         content
             .task { await viewModel.start() }
             .task { await viewModel.observeLocalChanges() }
+            .task { await viewModel.observeConflict() }
             .task { await viewModel.loadAttachments() }
     }
 }
