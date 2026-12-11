@@ -57,11 +57,13 @@ extension SyncEngine {
         }
         var ready: [TaskBulkCandidate] = []
         var conflicts: [TaskBulkCandidate] = []
+        var conflictingServerTasks: [Int64: VikunjaTask] = [:]
         for candidate in candidates {
             try Task.checkCancellation()
             do {
-                if try await taskBulkCandidateConflicts(candidate) {
+                if let server = try await taskBulkCandidateConflict(candidate) {
                     conflicts.append(candidate)
+                    conflictingServerTasks[candidate.item.id ?? 0] = server
                 } else {
                     ready.append(candidate)
                 }
@@ -73,8 +75,11 @@ extension SyncEngine {
                 try await markFailed(candidate.item, error: error)
             }
         }
-        let (batch, flaggedConflict) = try await localStore.write { [ready, conflicts] db in
-            try Self.claimTaskBulkBatch(ready: ready, conflicts: conflicts, accountID: self.accountID, db: db)
+        let (batch, flaggedConflict) = try await localStore.write { [ready, conflicts, conflictingServerTasks] db in
+            try Self.claimTaskBulkBatch(
+                ready: ready, conflicts: conflicts, serverTasks: conflictingServerTasks,
+                accountID: self.accountID, db: db,
+            )
         }
         guard let batch else { return flaggedConflict }
         do {
@@ -88,10 +93,11 @@ extension SyncEngine {
         return flaggedConflict
     }
 
-    private func taskBulkCandidateConflicts(_ candidate: TaskBulkCandidate) async throws -> Bool {
+    /// Returns the server task when the candidate conflicts with it.
+    private func taskBulkCandidateConflict(_ candidate: TaskBulkCandidate) async throws -> VikunjaTask? {
         // Legacy dates are evaluated at the final transaction, against the most
         // recently observed row. Their absent field snapshots cannot be invented.
-        guard let base = candidate.intent.baseFields else { return false }
+        guard let base = candidate.intent.baseFields else { return nil }
         let current = try await taskRepository.fetchTask(id: candidate.taskID)
         try Task.checkCancellation()
         let fields = try await localStore.read { db in
@@ -102,9 +108,9 @@ extension SyncEngine {
         if case .conflict = TaskEditMerge.merge(
             base: base, local: base.applying(candidate.intent.change), server: fields,
         ) {
-            return true
+            return current
         }
-        return false
+        return nil
     }
 
     private func acknowledgeTaskBulkBatch(_ batch: TaskBulkBatch, tasks: [VikunjaTask]) async throws {
@@ -187,7 +193,8 @@ extension SyncEngine {
     /// Re-read after network verification: edits, deletes, and new dependencies
     /// arriving during that read must not be claimed using an obsolete snapshot.
     private static func claimTaskBulkBatch(
-        ready: [TaskBulkCandidate], conflicts: [TaskBulkCandidate], accountID: UUID, db: Database,
+        ready: [TaskBulkCandidate], conflicts: [TaskBulkCandidate], serverTasks: [Int64: VikunjaTask],
+        accountID: UUID, db: Database,
     ) throws -> (TaskBulkBatch?, Bool) {
         let queue = try MutationQueueRecord.filter(Column("accountID") == accountID).fetchAll(db)
         let byID = Dictionary(uniqueKeysWithValues: queue.compactMap { item in item.id.map { ($0, item) } })
@@ -206,12 +213,16 @@ extension SyncEngine {
             if conflictingIDs.contains(id) || legacyConflict {
                 current.needsConflictResolution = true
                 flaggedConflict = true
-            } else {
-                // Retain pre-claim status in the snapshot, for interrupted writes.
-                items.append(current)
-                taskIDs.append(candidate.taskID)
-                current.status = .inFlight
+                try current.update(db)
+                if let server = serverTasks[id] {
+                    try cacheConflictingServerTask(server, targetLocalID: current.targetLocalID, db: db)
+                }
+                continue
             }
+            // Retain pre-claim status in the snapshot, for interrupted writes.
+            items.append(current)
+            taskIDs.append(candidate.taskID)
+            current.status = .inFlight
             try current.update(db)
         }
         guard let first = items.first else { return (nil, flaggedConflict) }

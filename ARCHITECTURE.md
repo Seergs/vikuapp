@@ -1091,6 +1091,17 @@ task whose project is not cached cannot be compared and counts as a project
 conflict. Legacy queue rows without `baseFields` keep the timestamp check.
 Bulk intents use the same merge for their single field.
 
+The server is the source of truth. When a conflict is flagged, the drain writes
+the server task it compared against to the cached row in the same transaction,
+so the row never depends on the follow-up pull. The person's unresolved values
+stay only in the conflicted queue row, which no longer protects the row from
+pulls. A newer edit of that task is made against the server version and queues
+as a separate row, so it never overwrites the conflict. No snapshot column is
+needed: `PendingSyncOperationsProviding.taskConflict(operationID:accountID:)`
+rebuilds a `TaskConflict` on demand from the queue row (base and local) and the
+server version (the base of a newer queued edit, otherwise the cached row). It
+carries typed values only; features build the wording.
+
 ## Bulk task updates
 
 `TaskBulkUpdateRepositoryProtocol` is separate from full task replacement. Its

@@ -686,10 +686,14 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
 
     private static func enqueueOrCoalesce(context: EnqueueContext, db: Database) throws {
         var encoded = try Self.encode(context.payload)
+        // A conflicted update keeps the person's unresolved values until they
+        // resolve it. A newer edit is made against the server version and
+        // queues separately, so coalescing must not overwrite that conflict.
         let existing = try MutationQueueRecord.fetchAll(db).first {
             $0.accountID == context.accountID && $0.entityType == .task && $0.targetLocalID == context.targetLocalID
                 && ($0.status == .pending || $0.status == .failed
                     || (context.operation == .create && $0.status == .inFlight)) && $0.operation == context.operation
+                && !(context.operation == .update && $0.needsConflictResolution)
         }
         if var existing {
             let decoder = JSONDecoder()

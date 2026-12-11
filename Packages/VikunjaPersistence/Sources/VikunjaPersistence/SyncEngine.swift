@@ -207,6 +207,37 @@ public actor SyncEngine {
         }
     }
 
+    /// Flags a task conflict and caches the server task it was detected
+    /// against in the same transaction. The server is the source of truth, so
+    /// the conflict UI compares the queued edit against this cached row
+    /// instead of depending on the follow-up pull succeeding.
+    func flagTaskConflict(_ item: MutationQueueRecord, server: VikunjaTask) async throws {
+        try await localStore.write { db in
+            guard var row = try MutationQueueRecord.fetchOne(db, key: item.id),
+                  row.payload == item.payload else { return }
+            row.needsConflictResolution = true
+            try row.update(db)
+            try Self.cacheConflictingServerTask(server, targetLocalID: item.targetLocalID, db: db)
+        }
+    }
+
+    /// Writes `task` to its cached row with the same protection rule a pull
+    /// uses: another queued edit for the task keeps its local values.
+    static func cacheConflictingServerTask(_ task: VikunjaTask, targetLocalID: UUID, db: Database) throws {
+        guard let remoteID = task.id.remoteValue,
+              let row = try TaskRecord.fetchOne(db, key: targetLocalID) else { return }
+        let projects = try ProjectRecord.filter(Column("accountID") == row.accountID).fetchAll(db)
+        try upsertTaskRows(
+            for: [task], accountID: row.accountID, localIDByRemoteID: [remoteID: targetLocalID],
+            projectLocalIDByRemoteID: Dictionary(
+                projects.compactMap { project in project.remoteID.map { ($0, project.localID) } },
+                uniquingKeysWith: { first, _ in first },
+            ),
+            protectedLocalIDs: queuedTargetLocalIDs(accountID: row.accountID, entityType: .task, db: db),
+            db: db,
+        )
+    }
+
     func markFailed(_ item: MutationQueueRecord, error: Error) async throws {
         try checkSyncInterruption(error)
         // Connectivity can disappear after the coordinator's reachability check.

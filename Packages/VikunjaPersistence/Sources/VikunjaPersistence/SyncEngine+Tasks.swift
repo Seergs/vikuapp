@@ -420,7 +420,7 @@ extension SyncEngine {
                 try await applyTaskPushResult(current, deleting: item)
                 return .pushed
             case .conflict:
-                try await flagConflict(item)
+                try await flagTaskConflict(item, server: current)
                 return .conflicted
             }
         } else if let baseUpdatedAt = payload.baseUpdatedAt, let serverUpdatedAt = currentRow.serverUpdatedAt,
@@ -693,10 +693,13 @@ extension SyncEngine {
             row.remoteID = remoteID
             row.serverUpdatedAt = task.updated
             let queued = try MutationQueueRecord.filter(Column("targetLocalID") == row.localID).fetchAll(db)
+            // A conflicted task edit no longer owns the row's values, matching
+            // the pull's protection rule, so it doesn't hold back this result.
             let hasNewerIntent = queued.contains {
                 $0.id != item.id
                     && [.create, .update, .moveBucket, .setTaskPosition, .delete, .setCompletion, .setDueDate]
                     .contains($0.operation)
+                    && (!$0.needsConflictResolution || [.moveBucket, .setTaskPosition].contains($0.operation))
             } || queued.first(where: { $0.id == item.id })?.payload != item.payload
             applyReminders = !hasNewerIntent
             if !hasNewerIntent {
