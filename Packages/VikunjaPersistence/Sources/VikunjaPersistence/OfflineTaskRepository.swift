@@ -115,6 +115,7 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
             let rows = try Self.accountRows(self.accountID, db: db)
             guard var row = Self.findRow(matching: task.id, in: rows) else { throw VikunjaError.notFound }
             let baseline = try TaskEditBaseline.capture(row, db: db)
+            let previous = try TaskEditableFields.cached(row, db: db)
             let projectRows = try Self.projectRows(self.accountID, db: db)
             guard let projectLocalID = Self.resolveProjectLocalID(matching: task.projectID, in: projectRows) else {
                 throw VikunjaError.notFound
@@ -157,6 +158,11 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
             // pending - that's the mutation this edit must update in place,
             // since `drainTaskUpdate` bails out on a row with no `remoteID` yet.
             let operation: MutationOperation = row.remoteID == nil ? .create : .update
+            if operation == .update {
+                try TaskConflictLifecycle.adoptNewerEdit(
+                    payload, previous: previous, targetLocalID: row.localID, accountID: self.accountID, db: db,
+                )
+            }
             try Self.enqueueOrCoalesce(context: EnqueueContext(
                 operation: operation,
                 targetLocalID: row.localID,
@@ -212,6 +218,9 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
             for var row in selected {
                 let baseline = try TaskEditBaseline.capture(row, db: db)
                 try Self.applyLocally(change, to: &row, db: db)
+                try TaskConflictLifecycle.adoptNewerBulkChange(
+                    change, targetLocalID: row.localID, accountID: self.accountID, db: db,
+                )
                 // A newer intent of the same kind replaces a pending one.
                 try MutationQueueRecord.filter(Column("accountID") == self.accountID)
                     .filter(Column("targetLocalID") == row.localID)

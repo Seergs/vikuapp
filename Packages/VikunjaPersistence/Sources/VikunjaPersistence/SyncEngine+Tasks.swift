@@ -294,6 +294,20 @@ extension SyncEngine {
     /// re-pull: a task mutation can be flagged `.conflicted` in
     /// `drainTaskUpdate`, exactly like a project's.
     public func drainTaskMutations(onlyTaskID: EntityID? = nil) async throws {
+        // A pull may have brought the server back in line with a conflicted
+        // edit, and this pass's own pushes can do the same. Each cleared edit
+        // drains normally in the pass that follows, at most once more.
+        try await localStore.write { db in try TaskConflictLifecycle.reevaluate(accountID: self.accountID, db: db) }
+        try await drainQueuedTaskMutations(onlyTaskID: onlyTaskID)
+        let cleared = try await localStore.write { db in
+            try TaskConflictLifecycle.reevaluate(accountID: self.accountID, db: db)
+        }
+        if cleared {
+            try await drainQueuedTaskMutations(onlyTaskID: onlyTaskID)
+        }
+    }
+
+    private func drainQueuedTaskMutations(onlyTaskID: EntityID?) async throws {
         try await recoverTaskBulkUpdates()
         try await recoverKanbanCreations()
         try await recoverKanbanMoves()
