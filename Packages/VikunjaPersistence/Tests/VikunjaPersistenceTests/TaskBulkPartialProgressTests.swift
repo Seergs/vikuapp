@@ -243,7 +243,7 @@ struct TaskBulkPartialProgressTests {
     }
 
     @Test
-    func `an earlier conflict blocks only later intent for the same task`() async throws {
+    func `an earlier field conflict does not block later intent for the same task`() async throws {
         let fixture = try await fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let date = Date(timeIntervalSince1970: 1_900_000_000)
@@ -252,14 +252,15 @@ struct TaskBulkPartialProgressTests {
         try await fixture.engine.drainTaskMutations()
         _ = try await fixture.local.setCompletion(taskIDs: fixture.ids, isDone: true)
         try await fixture.engine.drainTaskMutations()
+        // The unresolved due date no longer owns the row, so completion is sent.
         let submitted = Array(fixture.ids.dropFirst())
-        #expect(fixture.remote.bulkUpdateCalls.map(\.ids) == [submitted, submitted])
+        #expect(fixture.remote.bulkUpdateCalls.map(\.ids) == [submitted, fixture.ids])
         let remaining = try await queue(fixture)
-        #expect(remaining.count == 2)
-        #expect(remaining.filter(\.needsConflictResolution).count == 1)
-        #expect(remaining.first { $0.operation == .setCompletion }?.status == .pending)
-        #expect(!fixture.remote.tasks[0].isDone)
-        #expect(fixture.remote.tasks.map(\.isDone) == [false, true, true])
+        #expect(remaining.count == 1)
+        #expect(remaining.first?.operation == .setDueDate)
+        #expect(remaining.first?.needsConflictResolution == true)
+        #expect(fixture.remote.tasks.map(\.isDone) == [true, true, true])
+        #expect(fixture.remote.tasks[0].dueDate == Self.externalDueDate)
     }
 
     @Test(arguments: Self.conflictingChanges)

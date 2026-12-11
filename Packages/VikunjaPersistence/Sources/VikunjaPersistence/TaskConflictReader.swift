@@ -36,7 +36,7 @@ enum TaskConflictReader {
         )
     }
 
-    private static func versions(
+    static func versions(
         of item: MutationQueueRecord,
     ) throws -> (base: TaskEditableFields, local: TaskEditableFields)? {
         if item.operation == .update {

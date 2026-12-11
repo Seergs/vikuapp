@@ -1102,6 +1102,17 @@ rebuilds a `TaskConflict` on demand from the queue row (base and local) and the
 server version (the base of a newer queued edit, otherwise the cached row). It
 carries typed values only; features build the wording.
 
+A conflict holds back only the fields that collide. When it is detected, the
+drain pushes the fields only the edit changed, keeping the server's value for
+every other field, and then flags the conflict. A newer local edit or bulk
+change is the person's latest choice for each field it sets, so it replaces
+that field's unresolved value in the conflicted edit. Before and after each task
+drain, `TaskConflictLifecycle.reevaluate` merges every conflicted edit again
+against the latest known server version and clears the flag of those that no
+longer conflict; they then drain normally. An unresolved task edit never blocks
+bulk intents for its task. Kanban conflicts still do, because they keep owning
+the task's placement.
+
 ## Bulk task updates
 
 `TaskBulkUpdateRepositoryProtocol` is separate from full task replacement. Its
