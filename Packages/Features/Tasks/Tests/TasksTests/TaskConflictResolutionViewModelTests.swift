@@ -3,28 +3,6 @@ import Foundation
 import Testing
 import VikunjaCore
 
-private final class FakeTaskConflictResolver: TaskConflictResolving, @unchecked Sendable {
-    var cached: TaskConflict?
-    var refreshed: Result<TaskConflict?, Error> = .success(nil)
-    var resolveResult: TaskConflict?
-    private(set) var resolved: [(seen: TaskConflict, choices: [TaskConflictField: TaskConflictSide])] = []
-
-    func conflict(operationID _: Int64) async throws -> TaskConflict? {
-        cached
-    }
-
-    func refreshConflict(operationID _: Int64) async throws -> TaskConflict? {
-        try refreshed.get()
-    }
-
-    func resolveConflict(
-        operationID _: Int64, seen: TaskConflict, choices: [TaskConflictField: TaskConflictSide],
-    ) async throws -> TaskConflict? {
-        resolved.append((seen, choices))
-        return resolveResult
-    }
-}
-
 @MainActor
 struct TaskConflictResolutionViewModelTests {
     private static func values(title: String, priority: VikunjaTask.Priority = .unset) -> TaskConflictValues {

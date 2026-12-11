@@ -7,6 +7,11 @@ public protocol TaskConflictResolving: Sendable {
     /// longer a conflicted task edit, for example after a sync resolved it.
     func conflict(operationID id: Int64) async throws -> TaskConflict?
 
+    /// Follows whether task `taskID` has a conflicted edit that
+    /// `resolveConflict` can settle: emits it now and again whenever it
+    /// changes, and `nil` once there is none.
+    func observeConflict(taskID: EntityID) async -> AsyncThrowingStream<TaskConflictReference?, Error>
+
     /// Syncs the account first, so the comparison uses the server's latest
     /// version, then returns the conflict like `conflict(operationID:)`.
     /// Throws `VikunjaError.offline` without connectivity.
@@ -20,4 +25,15 @@ public protocol TaskConflictResolving: Sendable {
     func resolveConflict(
         operationID id: Int64, seen: TaskConflict, choices: [TaskConflictField: TaskConflictSide],
     ) async throws -> TaskConflict?
+}
+
+/// A resolvable task conflict and the queued operation that holds it.
+public struct TaskConflictReference: Hashable, Sendable {
+    public let operationID: Int64
+    public let conflict: TaskConflict
+
+    public init(operationID: Int64, conflict: TaskConflict) {
+        self.operationID = operationID
+        self.conflict = conflict
+    }
 }

@@ -28,6 +28,10 @@ public struct OfflineTaskConflictResolver: TaskConflictResolving {
         }
     }
 
+    public func observeConflict(taskID: EntityID) async -> AsyncThrowingStream<TaskConflictReference?, Error> {
+        await localStore.observeTaskConflict(taskID: taskID, accountID: accountID)
+    }
+
     public func refreshConflict(operationID id: Int64) async throws -> TaskConflict? {
         do {
             try await syncTrigger.refresh(scope: .account)

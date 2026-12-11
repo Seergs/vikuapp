@@ -236,6 +236,24 @@ public actor LocalStore {
         }
     }
 
+    /// Streams the resolvable conflict of task `taskID` whenever the queue
+    /// or the cached rows it is built from change.
+    public func observeTaskConflict(
+        taskID: EntityID, accountID: UUID,
+    ) -> AsyncThrowingStream<TaskConflictReference?, Error> {
+        notifications.observe()
+        let observation = ValueObservation.tracking { db in
+            try TaskConflictReader.reference(taskID: taskID, accountID: accountID, db: db)
+        }
+        .removeDuplicates()
+        let values = observation.values(in: dbPool)
+        return recoveringObservation { continuation in
+            for try await reference in values {
+                continuation.yield(reference)
+            }
+        }
+    }
+
     nonisolated func recoveringObservation<Value: Sendable>(
         consume: @escaping @Sendable (AsyncThrowingStream<Value, Error>.Continuation) async throws -> Void,
     ) -> AsyncThrowingStream<Value, Error> {

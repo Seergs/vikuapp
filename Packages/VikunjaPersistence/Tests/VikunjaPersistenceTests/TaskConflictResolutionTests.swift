@@ -209,4 +209,23 @@ struct TaskConflictResolutionTests {
         #expect(try await fixture.tasks.fetchTask(id: 10).dueDate == expected)
         #expect(try await fixture.pending().isEmpty)
     }
+
+    @Test
+    func `observing a task follows its conflict until it is resolved`() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let (id, conflict) = try await fixture.conflict()
+        var updates = await fixture.resolver.observeConflict(taskID: .remote(10)).makeAsyncIterator()
+
+        let first = try await updates.next()
+        _ = try await fixture.resolver.resolveConflict(
+            operationID: id, seen: conflict, choices: [.title: .server, .priority: .server],
+        )
+        let afterResolving = try await updates.next()
+
+        #expect(first == .some(TaskConflictReference(operationID: id, conflict: conflict)))
+        #expect(afterResolving == .some(nil))
+        let otherTask = await fixture.resolver.observeConflict(taskID: .remote(99))
+        #expect(try await otherTask.first { _ in true } == .some(nil))
+    }
 }
