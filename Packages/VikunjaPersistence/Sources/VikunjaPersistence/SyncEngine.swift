@@ -211,8 +211,22 @@ public actor SyncEngine {
     /// against in the same transaction. The server is the source of truth, so
     /// the conflict UI compares the queued edit against this cached row
     /// instead of depending on the follow-up pull succeeding.
-    func flagTaskConflict(_ item: MutationQueueRecord, server: VikunjaTask) async throws {
+    /// `afterPushingFrom` is the task's cached project when this drain already
+    /// pushed the edit's non-conflicting fields, so filtered Kanban views of
+    /// both projects refresh their membership like after any other push.
+    func flagTaskConflict(
+        _ item: MutationQueueRecord, server: VikunjaTask, afterPushingFrom pushedProjectLocalID: UUID? = nil,
+    ) async throws {
         try await localStore.write { db in
+            if let pushedProjectLocalID {
+                var projects: Set<UUID> = [pushedProjectLocalID]
+                if let destination = try TaskEditableFields.server(server, accountID: item.accountID, db: db) {
+                    projects.insert(destination.projectLocalID)
+                }
+                try KanbanViewRecord.markAutomaticMembershipForRefresh(
+                    accountID: item.accountID, projectIDs: projects, db: db,
+                )
+            }
             guard var row = try MutationQueueRecord.fetchOne(db, key: item.id),
                   row.payload == item.payload else { return }
             row.needsConflictResolution = true

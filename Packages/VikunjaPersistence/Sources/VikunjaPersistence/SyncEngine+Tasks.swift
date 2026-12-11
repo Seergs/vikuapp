@@ -407,27 +407,56 @@ extension SyncEngine {
             return .deferred // The new project hasn't synced yet — retry this item on a later pass.
         }
         var serverFields: (fields: Set<TaskEditableField>, task: VikunjaTask)?
+        var conflicted = false
         if let base = payload.baseFields {
             let current = try await taskRepository.fetchTask(id: .remote(remoteID))
             try Task.checkCancellation()
             let fields = try await localStore.read { db in
                 try TaskEditableFields.server(current, accountID: self.accountID, db: db)
             }
-            switch TaskEditMerge.merge(base: base, local: TaskEditableFields(payload), server: fields) {
+            let local = TaskEditableFields(payload)
+            switch TaskEditMerge.merge(base: base, local: local, server: fields) {
             case let .merged(fields):
                 serverFields = (fields, current)
             case .alreadyApplied:
                 try await applyTaskPushResult(current, deleting: item)
                 return .pushed
             case .conflict:
-                try await flagTaskConflict(item, server: current)
-                return .conflicted
+                // Fields only this edit changed don't wait for the person:
+                // push them now and leave only the colliding fields queued.
+                let localOnly = TaskEditableField.allCases.filter { field in
+                    fields?.hasSameValue(as: base, for: field) == true && !local.hasSameValue(as: base, for: field)
+                }
+                guard !localOnly.isEmpty else {
+                    try await flagTaskConflict(item, server: current)
+                    return .conflicted
+                }
+                serverFields = (Set(TaskEditableField.allCases).subtracting(localOnly), current)
+                conflicted = true
             }
         } else if let baseUpdatedAt = payload.baseUpdatedAt, let serverUpdatedAt = currentRow.serverUpdatedAt,
                   serverUpdatedAt.timeIntervalSince(baseUpdatedAt) > 1 {
             try await flagConflict(item)
             return .conflicted
         }
+        let task = Self.taskToPush(
+            payload, remoteID: remoteID, projectID: resolvedProjectID, serverFields: serverFields,
+        )
+        let updated = try await taskRepository.update(task)
+        if conflicted {
+            try await flagTaskConflict(item, server: updated, afterPushingFrom: currentRow.projectLocalID)
+            return .conflicted
+        }
+        try await applyTaskPushResult(updated, deleting: item)
+        return .pushed
+    }
+
+    /// The queued edit as a full task, with `serverFields` taken from the
+    /// server's current task.
+    private static func taskToPush(
+        _ payload: TaskCreateOrUpdatePayload, remoteID: Int, projectID: Int,
+        serverFields: (fields: Set<TaskEditableField>, task: VikunjaTask)?,
+    ) -> VikunjaTask {
         var task = VikunjaTask(
             id: .remote(remoteID),
             title: payload.title,
@@ -435,7 +464,7 @@ extension SyncEngine {
             isDone: payload.isDone,
             dueDate: payload.dueDate,
             priority: VikunjaTask.Priority(rawValue: payload.priority) ?? .unset,
-            projectID: .remote(resolvedProjectID),
+            projectID: .remote(projectID),
             reminders: payload.reminders ?? [],
         )
         if let serverFields {
@@ -443,9 +472,7 @@ extension SyncEngine {
                 field.copy(from: serverFields.task, to: &task)
             }
         }
-        let updated = try await taskRepository.update(task)
-        try await applyTaskPushResult(updated, deleting: item)
-        return .pushed
+        return task
     }
 
     private func drainTaskDelete(_ item: MutationQueueRecord) async throws -> DrainOutcome {
