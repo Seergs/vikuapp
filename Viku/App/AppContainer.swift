@@ -807,6 +807,19 @@ final class AppContainer {
         )
     }
 
+    func makeTaskConflictResolutionViewModel(
+        operationID: Int64, account: InstanceAccount,
+    ) -> TaskConflictResolutionViewModel {
+        TaskConflictResolutionViewModel(
+            operationID: operationID,
+            resolver: OfflineTaskConflictResolver(
+                localStore: localStore, accountID: account.id,
+                syncTrigger: accountSync(for: account), syncRequester: accountSync(for: account),
+            ),
+            toastPresenter: toastCenter,
+        )
+    }
+
     func makeNotificationsViewModel(account: InstanceAccount) -> NotificationsViewModel {
         let tokenProvider = tokenProvider(for: account)
         return NotificationsViewModel(

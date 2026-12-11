@@ -42,6 +42,7 @@ struct MainTabView: View {
     @State private var selection: AppTab = .home
     @State private var isTaskSelectionActive = false
     @State private var taskDetailPresentation: TaskDetailPresentation
+    @State private var taskConflictPresentation: TaskConflictPresentation
 
     /// Per-row pending-sync lookups for the whole shell. Kept as plain
     /// `@State` (not a shared store) because this shell is itself keyed by
@@ -100,11 +101,16 @@ struct MainTabView: View {
         self.activateWidgetAccount = activateWidgetAccount
         let presentation = TaskDetailPresentation()
         _taskDetailPresentation = State(initialValue: presentation)
-        _homeRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
-        _projectsRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
-        _calendarRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
-        _searchRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
-        _settingsRouter = State(initialValue: AppRouter(handleAppRoute: presentation.handleTabRoute))
+        let conflicts = TaskConflictPresentation()
+        _taskConflictPresentation = State(initialValue: conflicts)
+        let handleTabRoute = { (route: AppRoute) in
+            presentation.handleTabRoute(route) || conflicts.handleTabRoute(route)
+        }
+        _homeRouter = State(initialValue: AppRouter(handleAppRoute: handleTabRoute))
+        _projectsRouter = State(initialValue: AppRouter(handleAppRoute: handleTabRoute))
+        _calendarRouter = State(initialValue: AppRouter(handleAppRoute: handleTabRoute))
+        _searchRouter = State(initialValue: AppRouter(handleAppRoute: handleTabRoute))
+        _settingsRouter = State(initialValue: AppRouter(handleAppRoute: handleTabRoute))
         _todayViewModel = State(initialValue: container.makeTodayViewModel(account: account))
         _projectsViewModel = State(initialValue: container.makeProjectsListViewModel(account: account))
         _calendarViewModel = State(initialValue: container.makeCalendarViewModel(account: account))
@@ -113,6 +119,7 @@ struct MainTabView: View {
 
     var body: some View {
         @Bindable var taskDetailPresentation = taskDetailPresentation
+        @Bindable var taskConflictPresentation = taskConflictPresentation
         TabView(selection: $selection) {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: .home) {
                 NavigationStack(path: $homeRouter.path) {
@@ -297,6 +304,13 @@ struct MainTabView: View {
                 },
                 content: taskDetailCover,
             )
+        }
+        .sheet(item: $taskConflictPresentation.request) { request in
+            TaskConflictResolutionView {
+                container.makeTaskConflictResolutionViewModel(operationID: request.id, account: account)
+            }
+            .toastHost(container.toastCenter)
+            .vikuNativeSheetAppearance()
         }
         .environment(\.pendingSyncStatuses, pendingSyncStatuses)
         .environment(\.vikuIsOnline, isOnline)

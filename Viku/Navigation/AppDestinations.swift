@@ -35,6 +35,23 @@ final class TaskDetailPresentation {
     }
 }
 
+/// Tab routers present a task conflict's resolution as a sheet above the
+/// screen that asked for it, rather than pushing it onto that stack.
+@Observable
+final class TaskConflictPresentation {
+    struct Request: Identifiable {
+        let id: Int64
+    }
+
+    var request: Request?
+
+    func handleTabRoute(_ route: AppRoute) -> Bool {
+        guard case let .taskConflict(operationID) = route else { return false }
+        request = Request(id: operationID)
+        return true
+    }
+}
+
 /// Resolves cross-feature navigation in the tab stacks and task detail cover.
 extension View {
     func appDestinations(container: AppContainer, account: InstanceAccount) -> some View {
@@ -55,6 +72,12 @@ private func appDestination(_ route: AppRoute, container: AppContainer, account:
         TaskDetailDestination(container: container, account: account, task: task, project: project)
     case let .projectOverview(project):
         ProjectOverviewDestination(container: container, account: account, project: project)
+    case let .taskConflict(operationID):
+        // Tab routers present this as a sheet; a stack without that handler
+        // still shows the same screen.
+        TaskConflictResolutionView {
+            container.makeTaskConflictResolutionViewModel(operationID: operationID, account: account)
+        }
     }
 }
 
