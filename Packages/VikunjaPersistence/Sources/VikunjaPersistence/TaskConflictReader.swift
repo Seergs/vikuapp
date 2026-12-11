@@ -67,7 +67,19 @@ enum TaskConflictReader {
     }
 }
 
-private extension TaskEditableField {
+extension TaskEditableField {
+    init(_ field: TaskConflictField) {
+        self = switch field {
+        case .title: .title
+        case .description: .description
+        case .isDone: .isDone
+        case .dueDate: .dueDate
+        case .priority: .priority
+        case .project: .project
+        case .reminders: .reminders
+        }
+    }
+
     var conflictField: TaskConflictField {
         switch self {
         case .title: .title
