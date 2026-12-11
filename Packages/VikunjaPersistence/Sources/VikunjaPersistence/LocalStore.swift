@@ -290,6 +290,12 @@ public actor LocalStore {
             }
         }
     }
+
+    public func taskConflict(operationID id: Int64, accountID: UUID) async throws -> TaskConflict? {
+        try await read { db in
+            try TaskConflictReader.conflict(operationID: id, accountID: accountID, db: db)
+        }
+    }
 }
 
 extension LocalStore: PendingSyncOperationsProviding {}

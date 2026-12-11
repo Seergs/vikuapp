@@ -74,6 +74,10 @@ private final class ControlledLoadingQueue: PendingSyncOperationsProviding {
 
     func discardConflictedPendingSyncOperation(id _: Int64, accountID _: UUID) async throws {}
 
+    func taskConflict(operationID _: Int64, accountID _: UUID) async throws -> TaskConflict? {
+        nil
+    }
+
     #if DEBUG
     func clearPendingSyncQueue(accountID _: UUID) async throws {}
     #endif
