@@ -15,12 +15,22 @@ extension DeepLink {
         let project = components?.queryItems?.first { $0.name == "project" }?.value
         let projectID = project.flatMap(Int.init)
         let accountItem = components?.queryItems?.first { $0.name == "account" }
+        let accountID = accountItem?.value.flatMap(UUID.init(uuidString:))
+        if accountItem != nil, accountID == nil {
+            return nil
+        }
+
         switch components?.host {
+        case "today":
+            self = .taskWidget(destination: .today, accountID: accountID)
+        case "calendar":
+            self = .taskWidget(destination: .calendar, accountID: accountID)
+        case "quick-add" where project == nil && accountID != nil:
+            self = .taskWidget(destination: .quickAdd, accountID: accountID)
         case "quick-add" where accountItem == nil:
             self = .quickAdd(projectID: projectID)
         case "project", "quick-add":
-            guard let projectID, projectID > 0, let accountKey = accountItem?.value,
-                  let accountID = UUID(uuidString: accountKey) else { return nil }
+            guard let projectID, projectID > 0, let accountID else { return nil }
             self = .projectWidget(id: projectID, accountID: accountID, addTask: components?.host == "quick-add")
         default:
             return nil

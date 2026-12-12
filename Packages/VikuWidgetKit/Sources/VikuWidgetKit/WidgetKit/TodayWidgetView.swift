@@ -26,7 +26,16 @@ struct TodayWidgetView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .widgetDevBadge()
             .containerBackground(VikuColor.Surface.page, for: .widget)
-            .widgetURL(URL(string: "\(VikuWidgetConfig.urlScheme)://today"))
+            .widgetURL(destination)
+    }
+
+    private var destination: URL? {
+        switch entry.state {
+        case let .content(content):
+            widgetConnectionURL(destination: "today", accountID: content.accountID)
+        default:
+            widgetConnectionURL(destination: "today", accountID: nil)
+        }
     }
 
     @ViewBuilder
@@ -254,7 +263,7 @@ private struct TodayWidgetHeader: View {
             // it works here too — and with the extra room this size has, the
             // glyph can afford to be bigger than the `Link` version below.
             #if os(iOS)
-            Button(intent: QuickAddControlIntent()) {
+            Button(intent: QuickAddControlIntent(accountID: UUID(uuidString: content.accountID))) {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(VikuColor.brandPrimary)
@@ -273,7 +282,7 @@ private struct TodayWidgetHeader: View {
     }
 
     private var quickAddURL: URL? {
-        URL(string: "\(VikuWidgetConfig.urlScheme)://quick-add")
+        widgetConnectionURL(destination: "quick-add", accountID: content.accountID)
     }
 }
 

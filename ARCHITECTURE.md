@@ -451,9 +451,10 @@ navigation state; `RootView` only reacts to the *result* via
 
 ## 2c. External entry points: deep links and App Intents
 
-The Today widget, Lock Screen accessory widget, Control Center control, and
-Open Quick Add shortcut use the same router to open the quick-add sheet.
-Siri's Add Task shortcut saves a task in the background.
+Today and Calendar use the deep-link router to open their tab or the Quick Add
+sheet in the displayed connection. The Lock Screen accessory widget, Control
+Center control, and Open Quick Add shortcut open the same sheet. Siri's Add
+Task shortcut saves a task in the background.
 
 **`DeepLink` + `DeepLinkRouter` (`VikuNavigation`).** `DeepLink` is a
 dependency-free enum of external destinations for Quick Add, task notifications, and project widgets.
