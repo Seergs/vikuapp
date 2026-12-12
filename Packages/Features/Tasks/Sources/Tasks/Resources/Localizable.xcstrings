@@ -17,18 +17,18 @@
         }
       }
     },
-    "Changed %@": {
+    "You're seeing the Vikunja version. Your changes are still saved.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Changed %@"
+            "value": "You're seeing the Vikunja version. Your changes are still saved."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambió %@"
+            "value": "Estás viendo la versión de Vikunja. Tus cambios siguen guardados."
           }
         }
       }
@@ -113,18 +113,18 @@
         }
       }
     },
-    "There's another version in Vikunja": {
+    "This task has conflicting changes": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "There's another version in Vikunja"
+            "value": "This task has conflicting changes"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hay otra versión en Vikunja"
+            "value": "Esta tarea tiene cambios en conflicto"
           }
         }
       }
@@ -301,118 +301,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conéctate para agregar adjuntos."
-          }
-        }
-      }
-    },
-    "the description": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "the description"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "la descripción"
-          }
-        }
-      }
-    },
-    "the due date": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "the due date"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "la fecha límite"
-          }
-        }
-      }
-    },
-    "the priority": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "the priority"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "la prioridad"
-          }
-        }
-      }
-    },
-    "the project": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "the project"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "el proyecto"
-          }
-        }
-      }
-    },
-    "the reminders": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "the reminders"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "los recordatorios"
-          }
-        }
-      }
-    },
-    "the status": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "the status"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "el estado"
-          }
-        }
-      }
-    },
-    "the title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "the title"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "el título"
           }
         }
       }

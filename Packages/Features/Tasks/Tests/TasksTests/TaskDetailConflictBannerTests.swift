@@ -53,11 +53,16 @@ struct TaskDetailConflictBannerTests {
         #expect(viewModel.conflict == nil)
     }
 
-    @Test
-    func `keeps the latest conflict the observation reported`() async {
+    @Test(arguments: [
+        [.title: .conflict],
+        [.title: .conflict, .description: .conflict],
+    ] as [[TaskConflictField: TaskConflictFieldChange]])
+    func `shows the banner for one or more conflicting fields`(
+        changes: [TaskConflictField: TaskConflictFieldChange],
+    ) async {
         let resolver = FakeTaskConflictResolver()
         let viewModel = makeViewModel(resolver)
-        let reference = Self.reference([.title: .conflict])
+        let reference = Self.reference(changes)
         resolver.observed.continuation.yield(reference)
         resolver.observed.continuation.finish()
 
@@ -83,16 +88,18 @@ struct TaskDetailConflictBannerTests {
         let viewModel = makeViewModel(nil)
         await viewModel.observeConflict()
         #expect(viewModel.conflict == nil)
-        #expect(viewModel.conflictSummary == nil)
     }
 
     @Test
-    func `summary lists only the fields that need a decision`() {
-        let viewModel = makeViewModel(nil)
-        viewModel.conflict = Self.reference([.title: .conflict, .description: .conflict, .priority: .server])
-        #expect(viewModel.conflictSummary == "Changed the title and the description")
+    func `hides the banner when the latest edit has no conflicting fields`() async {
+        let resolver = FakeTaskConflictResolver()
+        let viewModel = makeViewModel(resolver)
+        resolver.observed.continuation.yield(Self.reference([.title: .conflict]))
+        resolver.observed.continuation.yield(Self.reference([.title: .server, .description: .local]))
+        resolver.observed.continuation.finish()
 
-        viewModel.conflict = Self.reference([.title: .conflict, .priority: .local])
-        #expect(viewModel.conflictSummary == "Changed the title")
+        await viewModel.observeConflict()
+
+        #expect(viewModel.conflict == nil)
     }
 }
