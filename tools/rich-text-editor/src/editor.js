@@ -50,11 +50,12 @@ export function createEditor(element, content, onUpdate = () => {}, imagePreview
   })
 }
 
+const headingLevels = [1, 2, 3, 4, 5, 6]
+
 const commands = {
   bold: editor => editor.chain().focus().toggleBold().run(),
   italic: editor => editor.chain().focus().toggleItalic().run(),
   underline: editor => editor.chain().focus().toggleUnderline().run(),
-  heading: editor => editor.chain().focus().toggleHeading({ level: 2 }).run(),
   bulletList: editor => editor.chain().focus().toggleBulletList().run(),
   orderedList: editor => editor.chain().focus().toggleOrderedList().run(),
   taskList: editor => editor.chain().focus().toggleTaskList().run(),
@@ -121,6 +122,8 @@ export function mountEditor(configuration) {
       focused: editor.isFocused,
       isEmpty: editor.isEmpty,
       active: Object.keys(commands).filter(name => editor.isActive(name)),
+      blockStyle: editor.isActive('paragraph') ? 0
+        : headingLevels.find(level => editor.isActive('heading', { level })) ?? null,
       canUndo: editor.can().undo(),
       canRedo: editor.can().redo(),
     }
@@ -196,12 +199,19 @@ export function mountEditor(configuration) {
     // Focus synchronously inside WebKit's native JavaScript call to show the iOS keyboard.
     input.focus()
   }
-  window.editorBridge.execute = (name, id) => {
+  window.editorBridge.execute = (name, id, blockStyle) => {
     if (documentID === null || id !== documentID || !editor.isEditable) return false
     if (name === 'dismissKeyboard') {
       blurEditor()
       publish()
       return true
+    }
+    if (name === 'setBlockStyle') {
+      if (blockStyle !== 0 && !headingLevels.includes(blockStyle)) return false
+      const chain = editor.chain().focus()
+      const result = blockStyle === 0 ? chain.setParagraph().run() : chain.setHeading({ level: blockStyle }).run()
+      publish()
+      return result
     }
     if (!Object.hasOwn(commands, name)) return false
     const result = commands[name](editor)

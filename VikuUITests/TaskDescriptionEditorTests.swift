@@ -72,6 +72,45 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertFalse(save.isEnabled)
     }
 
+    func testChangingHeadingStyleKeepsTheKeyboardReadyForTyping() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let detail = application.launch(scenario: .descriptionEditor).openTask("UI Test: Plan today")
+        let app = detail.app
+        let placeholder = app.buttons["Add description..."]
+        XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+        placeholder.tap()
+
+        let editor = app.webViews.firstMatch.textViews.firstMatch
+        let heading = app.buttons["Heading"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        editor.typeText("Title")
+        heading.tap()
+        let heading1 = app.buttons["Heading 1"]
+        XCTAssertTrue(heading1.waitForExistence(timeout: 5))
+        heading1.tap()
+        let headingSelected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Heading 1"), object: heading,
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [headingSelected], timeout: 5), .completed)
+        assertFormattingBarAboveKeyboard(in: app)
+        editor.typeText(" with more text")
+
+        heading.tap()
+        let paragraph = app.buttons["Paragraph"]
+        XCTAssertTrue(paragraph.waitForExistence(timeout: 5))
+        paragraph.tap()
+        let paragraphSelected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Paragraph"), object: heading,
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [paragraphSelected], timeout: 5), .completed)
+        assertFormattingBarAboveKeyboard(in: app)
+        let editorText = (editor.value as? String)?.trimmingCharacters(in: .newlines)
+        XCTAssertEqual(editorText, "Title with more text")
+    }
+
     private func dismissKeyboard(in app: XCUIApplication) {
         let button = app.buttons["Hide Keyboard"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))

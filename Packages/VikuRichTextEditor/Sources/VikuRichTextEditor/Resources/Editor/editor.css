@@ -26,8 +26,13 @@ body {
   color: var(--secondary);
   pointer-events: none;
 }
-h1, h2, h3 { line-height: 1.25; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin-block: var(--space-md) var(--space-xs); }
+h1 { font-size: calc(var(--heading-size) * 1.27); }
 h2 { font-size: var(--heading-size); }
+h3 { font-size: max(var(--font-size), calc(var(--heading-size) * 0.9)); }
+h4 { font-size: 1em; }
+h5 { font-size: 0.94em; }
+h6 { font-size: 0.88em; }
 a { color: var(--brand); }
 pre { overflow-x: auto; padding: var(--space-sm); background: var(--card); border-radius: var(--radius); }
 blockquote { margin-inline: 0; padding-inline-start: var(--space-md); border-inline-start: var(--space-xs) solid var(--brand); }

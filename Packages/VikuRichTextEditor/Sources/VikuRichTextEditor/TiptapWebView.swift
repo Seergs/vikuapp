@@ -96,9 +96,20 @@ struct TiptapWebView {
                   command.documentID == document.id, command.id != lastCommandID
             else { return }
             lastCommandID = command.id
+            var arguments: [String: Any] = [
+                "documentID": command.documentID.uuidString,
+                "blockStyle": NSNull(),
+            ]
+            switch command.command {
+            case let .button(button):
+                arguments["command"] = button.rawValue
+            case let .blockStyle(style):
+                arguments["command"] = "setBlockStyle"
+                arguments["blockStyle"] = style.rawValue
+            }
             webView.callAsyncJavaScript(
-                "return window.editorBridge.execute(command, documentID)",
-                arguments: ["command": command.command.rawValue, "documentID": command.documentID.uuidString],
+                "return window.editorBridge.execute(command, documentID, blockStyle)",
+                arguments: arguments,
                 in: nil, in: .page,
             ) { [weak self] result in
                 guard let self, !stopped, command.documentID == document.id, command.id == lastCommandID else { return }

@@ -107,6 +107,22 @@
         }
       }
     },
+    "Heading %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heading %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encabezado %lld"
+          }
+        }
+      }
+    },
     "Hide Keyboard": {
       "localizations": {
         "en": {
@@ -161,6 +177,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Numeración"
+          }
+        }
+      }
+    },
+    "Paragraph": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraph"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Párrafo"
           }
         }
       }
