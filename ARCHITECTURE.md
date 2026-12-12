@@ -1489,6 +1489,12 @@ with pending deletions. The widget displays pending items assigned directly to
 the selected project, by due date first and then by task ID, with undated items
 last. Removed connections and unavailable projects have their own widget states.
 
+Today stores an optional connection UUID per instance. Their shared
+connection picker reads saved accounts from the Keychain. New and upgraded
+instances follow the active connection until a connection is chosen in Edit Widget.
+Pinned timelines, completion, widget links, and Quick Add use the UUID
+from that instance. The app icon badge still follows the active connection.
+
 Widget reloads are requests, not a guarantee that every configured widget will
 redraw immediately. WidgetKit guarantees a timeline reload for the widget that
 performs an interaction; other configured widgets may be scheduled under their

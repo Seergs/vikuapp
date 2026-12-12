@@ -33,6 +33,8 @@ struct TodayWidgetView: View {
         switch entry.state {
         case let .content(content):
             widgetConnectionURL(destination: "today", accountID: content.accountID)
+        case .accountRemoved:
+            nil
         default:
             widgetConnectionURL(destination: "today", accountID: nil)
         }
@@ -46,6 +48,12 @@ struct TodayWidgetView: View {
                 systemImage: "link.circle",
                 title: String(localized: "Not connected", bundle: .module),
                 message: String(localized: "Open Viku to add your instance.", bundle: .module),
+            )
+        case .accountRemoved:
+            WidgetMessage(
+                systemImage: "link.circle",
+                title: String(localized: "Connection removed", bundle: .module),
+                message: String(localized: "Choose another connection in Edit Widget.", bundle: .module),
             )
         case .needsAuth:
             WidgetMessage(
@@ -238,6 +246,12 @@ private struct TodayWidgetHeader: View {
                 .textCase(.uppercase)
                 .kerning(0.4)
                 .foregroundStyle(VikuColor.textSecondary)
+            if content.showsConnectionName, !content.accountName.isEmpty {
+                Text(verbatim: content.accountName)
+                    .font(VikuFont.caption2)
+                    .foregroundStyle(VikuColor.textSecondary)
+                    .lineLimit(1)
+            }
             Spacer(minLength: 0)
             if content.hasPendingChanges {
                 Image(systemName: "arrow.triangle.2.circlepath")
