@@ -125,7 +125,7 @@ struct ProjectWidgetView: View {
                     if let selection = content.selection {
                         WidgetTaskToggle(
                             taskID: task.id, accountID: selection.accountID.uuidString,
-                            sourceKind: VikuWidgetConfig.projectWidgetKind, title: task.title,
+                            title: task.title,
                             isDone: false, color: color,
                         )
                     } else {

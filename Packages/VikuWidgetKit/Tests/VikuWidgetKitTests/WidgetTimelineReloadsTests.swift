@@ -9,42 +9,11 @@ struct WidgetTimelineReloadsTests {
         VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind, VikuWidgetConfig.projectWidgetKind,
     ]
 
-    @Test(arguments: [VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind])
-    func `successful interaction explicitly reloads only the other kind`(source: String) async throws {
+    @Test func `successful interaction refreshes other instances of every task widget`() async throws {
         let requests = ReloadKindRequests()
         let reloads = WidgetTimelineReloads { await requests.append($0) }
-        try await reloads.duringInteraction(sourceKind: source) {
+        try await reloads.duringInteraction {
             await reloads.request()
-            await reloads.request()
-        }
-        let allTaskKinds = Self.allTaskKinds
-        #expect(await requests.values == [allTaskKinds.subtracting([source])])
-        await reloads.request()
-        #expect(await requests.values == [allTaskKinds.subtracting([source]), allTaskKinds])
-    }
-
-    @Test(arguments: [
-        VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind, VikuWidgetConfig.projectWidgetKind,
-    ])
-    func `overlap with another kind cannot leave an earlier source stale`(secondSource: String) async throws {
-        let requests = ReloadKindRequests()
-        let reloads = WidgetTimelineReloads { await requests.append($0) }
-        try await reloads.duringInteraction(sourceKind: VikuWidgetConfig.todayWidgetKind) {
-            try await reloads.duringInteraction(sourceKind: secondSource) {
-                await reloads.request()
-            }
-            await reloads.request()
-        }
-        let expected: Set<String> = secondSource == VikuWidgetConfig.todayWidgetKind
-            ? Self.allTaskKinds.subtracting([VikuWidgetConfig.todayWidgetKind])
-            : Self.allTaskKinds
-        #expect(await requests.values == [expected])
-    }
-
-    @Test func `project interaction requests a reload for other configured project instances`() async throws {
-        let requests = ReloadKindRequests()
-        let reloads = WidgetTimelineReloads { await requests.append($0) }
-        try await reloads.duringInteraction(sourceKind: VikuWidgetConfig.projectWidgetKind) {
             await reloads.request()
         }
         #expect(await requests.values == [Self.allTaskKinds])
@@ -54,7 +23,7 @@ struct WidgetTimelineReloadsTests {
         let requests = ReloadKindRequests()
         let reloads = WidgetTimelineReloads { await requests.append($0) }
         await #expect(throws: CancellationError.self) {
-            try await reloads.duringInteraction(sourceKind: VikuWidgetConfig.todayWidgetKind) {
+            try await reloads.duringInteraction {
                 await reloads.request()
                 throw CancellationError()
             }
@@ -62,18 +31,18 @@ struct WidgetTimelineReloadsTests {
         #expect(await requests.values == [Self.allTaskKinds])
     }
 
-    @Test func `rejected interaction does not affect the next successful source`() async throws {
+    @Test func `rejected interaction does not affect the next successful interaction`() async throws {
         let requests = ReloadKindRequests()
         let reloads = WidgetTimelineReloads { await requests.append($0) }
         await #expect(throws: VikunjaError.self) {
-            try await reloads.duringInteraction(sourceKind: VikuWidgetConfig.todayWidgetKind) {
+            try await reloads.duringInteraction {
                 throw VikunjaError.notFound
             }
         }
-        try await reloads.duringInteraction(sourceKind: VikuWidgetConfig.calendarWidgetKind) {
+        try await reloads.duringInteraction {
             await reloads.request()
         }
-        #expect(await requests.values == [Self.allTaskKinds.subtracting([VikuWidgetConfig.calendarWidgetKind])])
+        #expect(await requests.values == [Self.allTaskKinds])
     }
 
     @Test func `local acceptance and sync completion issue one cross-widget request`() async throws {

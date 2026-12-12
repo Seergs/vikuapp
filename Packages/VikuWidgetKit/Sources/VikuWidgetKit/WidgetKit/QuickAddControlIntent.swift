@@ -1,5 +1,6 @@
 #if canImport(AppIntents)
 import AppIntents
+import Foundation
 import VikuNavigation
 
 /// Opens the app's quick-add task sheet from the Control Center control
@@ -16,11 +17,22 @@ public struct QuickAddControlIntent: AppIntent {
     public static let openAppWhenRun = true
     public static let isDiscoverable = false
 
+    @Parameter(title: "Connection")
+    var accountID: String?
+
     public init() {}
+
+    init(accountID: UUID?) {
+        self.accountID = accountID?.uuidString
+    }
 
     @MainActor
     public func perform() async throws -> some IntentResult {
-        DeepLinkRouter.shared.open(.quickAdd(projectID: nil))
+        if let accountID, let id = UUID(uuidString: accountID) {
+            DeepLinkRouter.shared.open(.taskWidget(destination: .quickAdd, accountID: id))
+        } else {
+            DeepLinkRouter.shared.open(.quickAdd(projectID: nil))
+        }
         return .result()
     }
 }

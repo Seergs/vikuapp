@@ -5,7 +5,6 @@ import Foundation
 /// finish; local acceptance and sync callbacks must not issue duplicate reloads.
 public actor WidgetTimelineReloads {
     private var interactions: Set<UUID> = []
-    private var sourceKinds: Set<String> = []
     private var needsReload = false
     private let taskKinds: Set<String> = [
         VikuWidgetConfig.todayWidgetKind, VikuWidgetConfig.calendarWidgetKind, VikuWidgetConfig.projectWidgetKind,
@@ -22,17 +21,14 @@ public actor WidgetTimelineReloads {
     }
 
     public func duringInteraction(
-        sourceKind: String? = nil, _ operation: @Sendable () async throws -> Void,
+        _ operation: @Sendable () async throws -> Void,
     ) async throws {
         let id = UUID()
         interactions.insert(id)
-        sourceKinds.insert(sourceKind ?? "")
         do {
             try await operation()
             await finish(id)
         } catch {
-            // A failed intent has no guaranteed automatic source reload.
-            sourceKinds.insert("")
             await finish(id)
             throw error
         }
@@ -41,15 +37,10 @@ public actor WidgetTimelineReloads {
     private func finish(_ id: UUID) async {
         interactions.remove(id)
         guard interactions.isEmpty else { return }
-        let sources = sourceKinds
-        sourceKinds.removeAll()
         guard needsReload else { return }
         needsReload = false
-        // The source Project instance reloads automatically, but a second
-        // instance may display the same project and still need an explicit request.
-        // Mixed origins can also leave an earlier source showing stale data.
-        let automaticKinds = sources.subtracting([VikuWidgetConfig.projectWidgetKind])
-        let kinds = sources.count == 1 ? taskKinds.subtracting(automaticKinds) : taskKinds
-        await reload(kinds)
+        // WidgetKit reloads the interacted instance. Other instances of
+        // any task kind can also show the edited task.
+        await reload(taskKinds)
     }
 }

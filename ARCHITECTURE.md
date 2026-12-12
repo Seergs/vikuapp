@@ -451,9 +451,10 @@ navigation state; `RootView` only reacts to the *result* via
 
 ## 2c. External entry points: deep links and App Intents
 
-The Today widget, Lock Screen accessory widget, Control Center control, and
-Open Quick Add shortcut use the same router to open the quick-add sheet.
-Siri's Add Task shortcut saves a task in the background.
+Today and Calendar use the deep-link router to open their tab or the Quick Add
+sheet in the displayed connection. The Lock Screen accessory widget, Control
+Center control, and Open Quick Add shortcut open the same sheet. Siri's Add
+Task shortcut saves a task in the background.
 
 **`DeepLink` + `DeepLinkRouter` (`VikuNavigation`).** `DeepLink` is a
 dependency-free enum of external destinations for Quick Add, task notifications, and project widgets.
@@ -1494,14 +1495,9 @@ performs an interaction; other configured widgets may be scheduled under their
 own refresh budgets. Opening the containing app changes the scheduling context.
 See [Keeping a widget up to date](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date).
 An interaction batches local acceptance and sync callbacks until its bounded work
-finishes. A successful interaction from one known task-widget kind explicitly
-reloads the other task-widget kinds. Project interactions also request a reload
-of their own kind so that other separately configured instances can update.
-The intent carries its source kind from the rendered row. Unknown origins
-(including older archived intents), failed intents and overlapping interactions
-from different kinds explicitly reload all task-widget kinds to cover an
-earlier source's already-completed automatic refresh. These requests do not reload
-Quick Add widgets or Control Center controls, whose content did not change.
+finishes. When data changed, it requests reloads for all task-widget kinds,
+including the originating kind because another configured instance can show the
+same task. These requests skip Quick Add widgets and Control Center controls.
 Overlapping interactions flush together, and cancellation flushes accepted
 changes without leaving batching active. This reduces redundant requests; it does
 not bypass WidgetKit's scheduling or prove that an observed delay is budget-related.

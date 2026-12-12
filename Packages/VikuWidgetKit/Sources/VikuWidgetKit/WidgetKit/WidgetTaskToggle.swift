@@ -8,7 +8,6 @@ import WidgetKit
 struct WidgetTaskToggle: View {
     let taskID: Int
     let accountID: String
-    let sourceKind: String
     let title: String
     let isDone: Bool
     let color: Color
@@ -16,7 +15,7 @@ struct WidgetTaskToggle: View {
     var body: some View {
         #if os(iOS)
         Toggle(isOn: isDone, intent: ToggleTaskDoneIntent(
-            taskID: taskID, accountID: accountID, isDone: !isDone, sourceKind: sourceKind,
+            taskID: taskID, accountID: accountID, isDone: !isDone,
         )) {
             Text(verbatim: title)
         }

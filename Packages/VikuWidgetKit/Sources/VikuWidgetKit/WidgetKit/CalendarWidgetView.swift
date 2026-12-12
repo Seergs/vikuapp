@@ -18,7 +18,16 @@ struct CalendarWidgetView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .widgetDevBadge()
             .containerBackground(VikuColor.Surface.page, for: .widget)
-            .widgetURL(URL(string: "\(VikuWidgetConfig.urlScheme)://calendar"))
+            .widgetURL(destination)
+    }
+
+    private var destination: URL? {
+        switch entry.state {
+        case let .content(content):
+            widgetConnectionURL(destination: "calendar", accountID: content.accountID)
+        default:
+            widgetConnectionURL(destination: "calendar", accountID: nil)
+        }
     }
 
     @ViewBuilder
@@ -84,7 +93,7 @@ private struct CalendarWidgetBody: View {
                     .foregroundStyle(VikuColor.textTertiary)
                     .accessibilityLabel(Text("Showing saved data", bundle: .module))
             }
-            if let url = URL(string: "\(VikuWidgetConfig.urlScheme)://quick-add") {
+            if let url = widgetConnectionURL(destination: "quick-add", accountID: content.accountID) {
                 Link(destination: url) {
                     Image(systemName: "plus.circle.fill")
                         .font(.system(size: 16, weight: .semibold))
@@ -230,7 +239,7 @@ private struct CalendarWidgetTaskRow: View {
 
     private var toggle: some View {
         WidgetTaskToggle(
-            taskID: task.id, accountID: accountID, sourceKind: VikuWidgetConfig.calendarWidgetKind, title: task.title,
+            taskID: task.id, accountID: accountID, title: task.title,
             isDone: task.isDone, color: projectColor,
         )
     }
