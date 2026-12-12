@@ -12,37 +12,26 @@ public struct CalendarEntry: TimelineEntry, Sendable {
     }
 }
 
-/// Drives `CalendarWidget`. Each refresh runs `CalendarSnapshotLoader` once and
-/// schedules the next one `VikuWidgetConfig.refreshInterval` out — same coarse
-/// cadence as `TodayTimelineProvider`; the app nudges
-/// `WidgetCenter.reloadAllTimelines()` after a task edit for anything more
-/// immediate.
-public struct CalendarTimelineProvider: TimelineProvider {
-    public init() {}
-
-    public func placeholder(in _: Context) -> CalendarEntry {
-        CalendarEntry(date: Date(), state: .content(.placeholder))
+struct CalendarTimelineProvider: AppIntentTimelineProvider {
+    func placeholder(in _: Context) -> CalendarEntry {
+        CalendarEntry(date: .now, state: .content(.placeholder))
     }
 
-    public func getSnapshot(in context: Context, completion: @escaping @Sendable (CalendarEntry) -> Void) {
+    func snapshot(for configuration: WidgetConnectionIntent, in context: Context) async -> CalendarEntry {
         if context.isPreview {
-            completion(CalendarEntry(date: Date(), state: .content(.placeholder)))
-            return
+            return placeholder(in: context)
         }
-        Task {
-            let state = await VikuWidgetEnvironment.makeCalendarSnapshotLoader().loadLocalState() ?? .unavailable
-            completion(CalendarEntry(date: Date(), state: state))
-        }
+        let loader = VikuWidgetEnvironment.makeCalendarSnapshotLoader()
+        let state = await loader.loadLocalState(accountID: configuration.connection?.id) ?? .unavailable
+        return CalendarEntry(date: .now, state: state)
     }
 
-    public func getTimeline(in _: Context, completion: @escaping @Sendable (Timeline<CalendarEntry>) -> Void) {
-        Task {
-            let now = Date()
-            let state = await VikuWidgetEnvironment.makeCalendarSnapshotLoader().loadState()
-            let next = now.addingTimeInterval(VikuWidgetConfig.refreshInterval)
-            let timeline = Timeline(entries: [CalendarEntry(date: now, state: state)], policy: .after(next))
-            completion(timeline)
-        }
+    func timeline(for configuration: WidgetConnectionIntent, in _: Context) async -> Timeline<CalendarEntry> {
+        let loader = VikuWidgetEnvironment.makeCalendarSnapshotLoader()
+        let state = await loader.loadState(accountID: configuration.connection?.id)
+        let entry = CalendarEntry(date: .now, state: state)
+        let nextRefresh = entry.date.addingTimeInterval(VikuWidgetConfig.refreshInterval)
+        return Timeline(entries: [entry], policy: .after(nextRefresh))
     }
 }
 #endif

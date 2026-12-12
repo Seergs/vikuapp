@@ -26,47 +26,62 @@ public struct CalendarSnapshotLoader: Sendable {
         self.synchronize = synchronize
     }
 
-    public func loadState() async -> CalendarWidgetState {
-        let account = try? await accountStore.activeAccount()
-        if let snapshot = await localSnapshotProvider.loadSnapshot(accountID: account?.id),
-           let lastPulledAt = snapshot.lastPulledAt, lastPulledAt <= now(),
-           now().timeIntervalSince(lastPulledAt) < VikuWidgetConfig.refreshInterval {
-            return contentState(snapshot: snapshot, account: account, forceStale: false)
-        }
-        var failed = false
-        var needsAuth = account?.needsReauthentication == true
-        if let account, let synchronize, !Task.isCancelled {
-            do { try await synchronize(account.id) } catch {
-                failed = !(error is CancellationError)
-                if let error = error as? VikunjaError {
-                    needsAuth = needsAuth || error == .unauthorized || error == .sessionExpired
-                }
-            }
-        }
-        if let local = await localContentState(account: account, forceStale: failed) {
-            return local
-        }
-        if account == nil {
-            return .notConnected
-        }
-        return needsAuth ? .needsAuth : .unavailable
+    public func loadState(accountID: UUID? = nil) async -> CalendarWidgetState {
+        await load(accountID: accountID, allowSync: true) ?? .unavailable
     }
 
     /// No networking, including widget gallery previews and the app icon badge.
-    public func loadLocalState() async -> CalendarWidgetState? {
-        let account = try? await accountStore.activeAccount()
-        return await localContentState(account: account, forceStale: false)
+    public func loadLocalState(accountID: UUID? = nil) async -> CalendarWidgetState? {
+        await load(accountID: accountID, allowSync: false)
     }
 
-    private func localContentState(account: InstanceAccount?, forceStale: Bool) async -> CalendarWidgetState? {
-        guard let snapshot = await localSnapshotProvider.loadSnapshot(accountID: account?.id) else {
-            return nil
+    private func load(accountID: UUID?, allowSync: Bool) async -> CalendarWidgetState? {
+        do {
+            guard var connection = try await WidgetConnection.resolve(accountID, in: accountStore) else {
+                return .accountRemoved
+            }
+            var snapshot = await localSnapshotProvider.loadSnapshot(accountID: connection.account?.id)
+            var failed = false
+            var needsAuth = connection.account?.needsReauthentication == true
+            if allowSync, let account = connection.account, let synchronize, !Task.isCancelled,
+               !isRecent(snapshot?.lastPulledAt) {
+                do { try await synchronize(account.id) } catch {
+                    failed = !(error is CancellationError)
+                    if let error = error as? VikunjaError {
+                        needsAuth = needsAuth || error == .unauthorized || error == .sessionExpired
+                    }
+                }
+                if let accountID {
+                    guard let current = try await WidgetConnection.resolve(accountID, in: accountStore) else {
+                        return .accountRemoved
+                    }
+                    connection = current
+                }
+                snapshot = await localSnapshotProvider.loadSnapshot(accountID: account.id)
+            }
+            if let snapshot {
+                return contentState(snapshot: snapshot, connection: connection, forceStale: failed)
+            }
+            if !allowSync {
+                return nil
+            }
+            if connection.account == nil {
+                return .notConnected
+            }
+            return needsAuth ? .needsAuth : .unavailable
+        } catch {
+            return .unavailable
         }
-        return contentState(snapshot: snapshot, account: account, forceStale: forceStale)
+    }
+
+    private func isRecent(_ lastPulledAt: Date?) -> Bool {
+        guard let lastPulledAt else { return false }
+        let age = now().timeIntervalSince(lastPulledAt)
+        return age >= 0 && age < VikuWidgetConfig.refreshInterval
     }
 
     private func contentState(
-        snapshot: LocalTaskSnapshot, account: InstanceAccount?, forceStale: Bool,
+        snapshot: LocalTaskSnapshot, connection: WidgetConnection, forceStale: Bool,
     ) -> CalendarWidgetState {
         let projectsByID = Dictionary(
             uniqueKeysWithValues: snapshot.projects.map { ($0.id, $0) },
@@ -75,12 +90,13 @@ public struct CalendarSnapshotLoader: Sendable {
         var content = CalendarWidgetContent.make(
             month: month,
             projectsByID: projectsByID,
-            accountName: account?.displayName ?? "",
-            accountID: account?.id.uuidString ?? "",
+            accountName: connection.account?.displayName ?? "",
+            accountID: connection.account?.id.uuidString ?? "",
             now: now(),
             taskLimit: taskLimit,
         )
         let age = now().timeIntervalSince(snapshot.lastPulledAt ?? now())
+        content.showsConnectionName = connection.showsName
         content.hasPendingChanges = snapshot.hasPendingChanges
         content.isStale = forceStale || snapshot.lastPulledAt == nil || age > VikuWidgetConfig.refreshInterval * 2
         return .content(content)

@@ -1489,7 +1489,7 @@ with pending deletions. The widget displays pending items assigned directly to
 the selected project, by due date first and then by task ID, with undated items
 last. Removed connections and unavailable projects have their own widget states.
 
-Today stores an optional connection UUID per instance. Their shared
+Today and Calendar store an optional connection UUID per instance. Their shared
 connection picker reads saved accounts from the Keychain. New and upgraded
 instances follow the active connection until a connection is chosen in Edit Widget.
 Pinned timelines, completion, widget links, and Quick Add use the UUID

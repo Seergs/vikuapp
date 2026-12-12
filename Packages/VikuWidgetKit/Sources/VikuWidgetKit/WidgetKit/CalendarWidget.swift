@@ -9,7 +9,11 @@ public struct CalendarWidget: Widget {
     public init() {}
 
     public var body: some WidgetConfiguration {
-        StaticConfiguration(kind: VikuWidgetConfig.calendarWidgetKind, provider: CalendarTimelineProvider()) { entry in
+        AppIntentConfiguration(
+            kind: VikuWidgetConfig.calendarWidgetKind,
+            intent: WidgetConnectionIntent.self,
+            provider: CalendarTimelineProvider(),
+        ) { entry in
             CalendarWidgetView(entry: entry)
         }
         .configurationDisplayName(Text("Calendar", bundle: .module))
