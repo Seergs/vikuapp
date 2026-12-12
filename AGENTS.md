@@ -2,6 +2,30 @@
 
 Shared instructions for coding agents working in this repository.
 
+## Product philosophy
+
+Viku should help people get tasks out of their heads, see what needs their
+attention, and get on with their day. Judge every user-facing change by how
+easily someone can reach their goal and how confidently they can use the app.
+
+- **Start with what the person came to do.** Before changing a flow, identify
+  the goal, the context in which someone will use it, and what success looks like
+  on screen. Let those answers guide what to build and what belongs in the UI.
+  An available server capability is a reason to explore a feature. A clear
+  benefit in everyday use is the reason to surface it.
+- **Make common actions easy to find and quick to finish.** Give the next likely
+  action a clear place, use sensible defaults, and group advanced controls where
+  people can find them when needed. Prefer familiar iOS patterns so navigation,
+  gestures, and controls behave as people expect.
+- **Speak in terms of tasks, projects, and outcomes.** Use everyday language
+  and keep server and sync details in context. When a change is waiting to sync
+  or something fails, explain what happened, whether the person's work is safe,
+  and what they can do next.
+- **Review the whole experience.** Walk through the flow from the first tap to
+  the result. Check that actions give timely feedback, input survives
+  interruptions where possible, and mistakes are easy to recover from. Check
+  how the flow works with Dynamic Type, VoiceOver, and Reduce Motion.
+
 ## Solve the root cause
 
 - Investigate the real root cause before changing code. Compare viable solutions instead of defaulting to a patch or workaround.
