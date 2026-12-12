@@ -7,9 +7,12 @@ import AVFoundation
 import UIKit
 #endif
 
+@MainActor
 struct AttachmentSourceModifier: ViewModifier {
-    let viewModel: TaskDetailViewModel
     @Binding var isChoosingAttachmentSource: Bool
+    var imagesOnly = false
+    let onPick: @MainActor (@escaping @MainActor () async throws -> PickedFile?) async -> Void
+    let onReadFailure: @MainActor () -> Void
     @State private var isShowingFileImporter = false
     @State private var isShowingPhotos = false
     @State private var selectedPhoto: PhotosPickerItem?
@@ -23,17 +26,21 @@ struct AttachmentSourceModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
-                Text("Add Attachment", bundle: .module),
+                imagesOnly ? Text("Insert Image", bundle: .module) : Text("Add Attachment", bundle: .module),
                 isPresented: $isChoosingAttachmentSource,
             ) {
                 sourceActions
                 Button(role: .cancel) {} label: {
                     Text("Cancel", bundle: .module)
                 }
+            } message: {
+                if imagesOnly {
+                    Text("Images are uploaded as attachments. Save to update the description.", bundle: .module)
+                }
             }
             .fileImporter(
                 isPresented: $isShowingFileImporter,
-                allowedContentTypes: [.item],
+                allowedContentTypes: imagesOnly ? [.image] : [.item],
                 allowsMultipleSelection: false,
                 onCompletion: importFile,
             )
@@ -98,18 +105,22 @@ struct AttachmentSourceModifier: ViewModifier {
         switch result {
         case let .success(urls):
             if let url = urls.first {
-                Task { await viewModel.attachFile(at: url) }
+                Task {
+                    await onPick {
+                        await Task.detached { PickedFile(contentsOf: url) }.value
+                    }
+                }
             }
         case let .failure(error):
             if (error as? CocoaError)?.code != .userCancelled {
-                viewModel.reportAttachmentReadFailure()
+                onReadFailure()
             }
         }
     }
 
     private func importPhoto() async {
         guard let photo = selectedPhoto else { return }
-        await viewModel.prepareAttachment {
+        await onPick {
             try await photo.loadTransferable(type: PickedFile.self)
         }
         if selectedPhoto == photo {
@@ -178,7 +189,7 @@ struct AttachmentSourceModifier: ViewModifier {
         switch capture {
         case let .photo(image):
             Task {
-                await viewModel.prepareAttachment {
+                await onPick {
                     // UIKit supplies an image for a camera capture. Encode it at
                     // full resolution and maximum JPEG quality.
                     await Task.detached {
@@ -189,7 +200,7 @@ struct AttachmentSourceModifier: ViewModifier {
                 }
             }
         case .unreadable:
-            viewModel.reportAttachmentReadFailure()
+            onReadFailure()
         case .cancelled, nil:
             break
         }

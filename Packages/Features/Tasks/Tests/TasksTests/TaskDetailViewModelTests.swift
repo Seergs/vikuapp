@@ -1477,6 +1477,46 @@ struct TaskDetailViewModelTests {
         #expect(toastPresenter.shownMessages.first?.message == message)
     }
 
+    #if DEBUG
+    @Test
+    func `inserting a description image confirms an attachment without editing the task`() async throws {
+        let repository = FakeTaskRepository()
+        let attachments = FakeTaskAttachmentRepository()
+        let task = VikunjaTask(id: 7, title: "Write report", description: "<p>Saved</p>", projectID: 1)
+        let instance = try #require(URL(string: "https://example.test/vikunja/api/v2/"))
+        let viewModel = TaskDetailViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            task: task, project: Project(id: 1, title: "Work"),
+            repository: repository, labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            commentRepository: FakeTaskCommentRepository(), attachmentRepository: attachments,
+            projectRepository: FakeProjectRepository(), toastPresenter: FakeToastPresenter(),
+            instanceURL: instance,
+        )
+        await viewModel.loadAttachments()
+        let image = PickedFile(data: Data([1, 2, 3]), fileName: "image.png", mimeType: "image/png")
+
+        attachments.isOffline = true
+        await #expect(throws: VikunjaError.offline) { try await viewModel.uploadDescriptionImage(image) }
+        #expect(attachments.uploaded.isEmpty)
+        #expect(viewModel.attachments.isEmpty)
+
+        attachments.isOffline = false
+        attachments.uploadError = TaskAttachmentUploadError.tooLarge
+        await #expect(throws: TaskAttachmentUploadError.tooLarge) { try await viewModel.uploadDescriptionImage(image) }
+        #expect(viewModel.attachments.isEmpty)
+        #expect(!viewModel.isUploadingAttachment)
+
+        attachments.uploadError = nil
+        let source = try await viewModel.uploadDescriptionImage(image)
+        #expect(source == "https://example.test/vikunja/api/v1/tasks/7/attachments/100")
+        #expect(InlineImageSource.resolve(source, instanceURL: instance) == .attachment(taskID: 7, attachmentID: 100))
+        #expect(attachments.uploaded.map(\.taskID) == [7])
+        #expect(viewModel.attachments.map(\.fileName) == ["image.png"])
+        #expect(viewModel.task.description == "<p>Saved</p>")
+    }
+    #endif
+
     @Test
     func `attachment data returns the repository bytes`() async {
         let attachmentRepository = FakeTaskAttachmentRepository()

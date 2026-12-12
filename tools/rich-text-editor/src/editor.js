@@ -94,9 +94,10 @@ export function mountEditor(configuration) {
   let originalDocument
   let lastState = ''
   let importing = false
+  let insertingImage = false
   const editor = createEditor(root, '', () => {
     // Selection, focus and import events carry no serialized document.
-    if (!importing && documentID !== null) {
+    if (!importing && !insertingImage && documentID !== null) {
       updatePlaceholderVisibility()
       publish(editor.state.doc.eq(originalDocument) ? originalHTML : editor.getHTML())
     }
@@ -198,6 +199,25 @@ export function mountEditor(configuration) {
     if (documentID !== id || !editor.isEditable || !editor.isEmpty) return
     // Focus synchronously inside WebKit's native JavaScript call to show the iOS keyboard.
     input.focus()
+  }
+  window.editorBridge.insertImage = (id, source) => {
+    if (id !== documentID || transitioningDocumentID !== null || !source) return null
+    const before = editor.state.doc
+    // Keep selected text and use the selection retained while the native picker is open.
+    insertingImage = true
+    try {
+      editor.commands.insertContentAt(editor.state.selection.to, {
+        type: 'image',
+        attrs: { src: '#', 'data-src': source },
+      })
+    } finally {
+      insertingImage = false
+    }
+    if (editor.state.doc.eq(before)) return null
+    updatePlaceholderVisibility()
+    publish()
+    // The native caller receives the edit before it enables Save again.
+    return editor.getHTML()
   }
   window.editorBridge.execute = (name, id, blockStyle) => {
     if (documentID === null || id !== documentID || !editor.isEditable) return false

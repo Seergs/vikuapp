@@ -244,6 +244,35 @@ struct BundledEditorTests {
         #expect(events.values == [.ready(documentID: original.id), .changed(documentID: original.id, html: editedHTML)])
     }
 
+    @Test
+    func `native image insertion publishes draft HTML before acknowledging completion`() async throws {
+        let document = RichTextEditor.Document(html: "")
+        let events = EditorEvents()
+        var editor = Self.editor(document, events: events)
+        let coordinator = editor.makeCoordinator()
+        let webView = coordinator.makeWebView()
+        defer { coordinator.detach(webView) }
+        try await events.wait(for: .ready(documentID: document.id))
+
+        let source = "https://example.test/api/v1/tasks/7/attachments/100"
+        let request = RichTextEditor.ImageInsertion(documentID: document.id, source: source)
+        editor.imageInsertion = request
+        coordinator.update(webView, with: editor)
+        coordinator.update(webView, with: editor)
+        let finished = RichTextEditor.Event.imageInsertionFinished(requestID: request.id, inserted: true)
+        try await events.wait(for: finished)
+
+        #expect(events.values.count == 3)
+        guard case let .changed(documentID, html) = events.values.dropFirst().first else {
+            Issue.record("Expected the draft change before the insertion acknowledgement")
+            return
+        }
+        #expect(documentID == document.id)
+        #expect(html.components(separatedBy: "<img").count == 2)
+        #expect(html.contains("data-src=\"\(source)\""))
+        #expect(events.values.last == finished)
+    }
+
     private static var configuration: TiptapConfiguration {
         TiptapConfiguration(palette: .standard, environment: EnvironmentValues(), bodySize: 17, headingSize: 22)
     }

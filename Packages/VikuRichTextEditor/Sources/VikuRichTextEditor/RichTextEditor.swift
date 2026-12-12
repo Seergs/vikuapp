@@ -21,12 +21,24 @@ public struct RichTextEditor: View {
     /// Resolves an original image reference to bytes for display inside the editor.
     public typealias ImagePreviewLoader = @Sendable (String) async throws -> Data
 
+    public struct ImageInsertion: Sendable {
+        public let id = UUID()
+        public let documentID: UUID
+        public let source: String
+
+        public init(documentID: UUID, source: String) {
+            self.documentID = documentID
+            self.source = source
+        }
+    }
+
     public enum Event: Sendable, Equatable {
         case ready(documentID: UUID)
         /// Emitted for edits only. Initial HTML normalization never emits this event.
         case changed(documentID: UUID, html: String)
         /// The caller can recreate the view with its latest HTML to retry.
         case failed(documentID: UUID)
+        case imageInsertionFinished(requestID: UUID, inserted: Bool)
     }
 
     private let document: Document
@@ -34,6 +46,7 @@ public struct RichTextEditor: View {
     private let focusesEmptyDocument: Bool
     private let animatesDocumentReplacement: Bool
     private let loadImagePreview: ImagePreviewLoader?
+    private let imageInsertion: ImageInsertion?
     private let onEvent: @MainActor (Event) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -55,6 +68,7 @@ public struct RichTextEditor: View {
         focusesEmptyDocument: Bool = false,
         animatesDocumentReplacement: Bool = false,
         loadImagePreview: ImagePreviewLoader? = nil,
+        imageInsertion: ImageInsertion? = nil,
         onEvent: @escaping @MainActor (Event) -> Void,
     ) {
         self.document = document
@@ -62,6 +76,7 @@ public struct RichTextEditor: View {
         self.focusesEmptyDocument = focusesEmptyDocument
         self.animatesDocumentReplacement = animatesDocumentReplacement
         self.loadImagePreview = loadImagePreview
+        self.imageInsertion = imageInsertion
         self.onEvent = onEvent
     }
 
@@ -72,6 +87,7 @@ public struct RichTextEditor: View {
                 isEditable: isEnabled, placeholder: placeholder,
             ),
             command: command,
+            imageInsertion: imageInsertion,
             document: document,
             focusesEmptyDocument: focusesEmptyDocument,
             animatesDocumentReplacement: animatesDocumentReplacement && !reduceMotion,

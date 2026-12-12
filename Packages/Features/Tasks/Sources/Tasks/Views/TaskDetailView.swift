@@ -347,6 +347,8 @@ public struct TaskDetailView: View {
                         session: session,
                         inlineImageLoader: viewModel.inlineImageLoader,
                         currentDescription: { viewModel.task.description },
+                        checkImageUpload: viewModel.checkDescriptionImageUpload,
+                        uploadImage: viewModel.uploadDescriptionImage,
                         onSave: { draft, originalHTML in
                             try await viewModel.saveDescriptionEdit(draft, replacing: originalHTML, for: session.taskID)
                         },
@@ -373,7 +375,11 @@ public struct TaskDetailView: View {
                 ),
             )
             .modifier(
-                AttachmentSourceModifier(viewModel: viewModel, isChoosingAttachmentSource: $isChoosingAttachmentSource),
+                AttachmentSourceModifier(
+                    isChoosingAttachmentSource: $isChoosingAttachmentSource,
+                    onPick: viewModel.prepareAttachment,
+                    onReadFailure: viewModel.reportAttachmentReadFailure,
+                ),
             )
             .sheet(item: $relationEditStep) { step in
                 switch step {
