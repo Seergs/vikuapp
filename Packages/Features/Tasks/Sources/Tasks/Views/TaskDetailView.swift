@@ -26,6 +26,7 @@ public struct TaskDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vikuPalette) private var palette
     @Environment(\.pendingSyncStatuses) private var pendingSyncStatuses
+    @State private var hasFinishedBannerEntryDelay = false
     @State private var isShowingDueDatePicker = false
     @State private var reminderSheet: ReminderSheet?
     @State private var isShowingLabelPicker = false
@@ -88,6 +89,7 @@ public struct TaskDetailView: View {
     }
 
     public var body: some View {
+        let bannerConflict = hasFinishedBannerEntryDelay ? viewModel.conflict : nil
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -103,18 +105,19 @@ public struct TaskDetailView: View {
                         }
                         .padding(.top, VikuSpacing.xxl)
                     default:
-                        if let reference = viewModel.conflict, let summary = viewModel.conflictSummary {
+                        if let reference = bannerConflict, let summary = viewModel.conflictSummary {
                             TaskConflictBanner(message: summary) {
                                 router.push(.taskConflict(operationID: reference.operationID))
                             }
                             .padding(.top, VikuSpacing.sm)
                             .padding(.bottom, VikuSpacing.sm)
+                            .accessibilityIdentifier("taskDetail.conflictBanner")
                             .transition(.opacity)
                         }
                         loadedContent
                     }
                 }
-                .animation(reduceMotion ? nil : .default, value: viewModel.conflict?.operationID)
+                .animation(reduceMotion ? nil : .default, value: bannerConflict?.operationID)
                 .padding(.horizontal, VikuSpacing.md)
                 .padding(.bottom, keyboardHeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -218,6 +221,17 @@ public struct TaskDetailView: View {
             )
             #endif
             .modifier(TaskDetailLoading(viewModel: viewModel))
+            .task {
+                guard !hasFinishedBannerEntryDelay else { return }
+                // Let the detail's 450 ms entry slide settle before inserting the banner.
+                do {
+                    try await Task.sleep(for: .milliseconds(500))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                hasFinishedBannerEntryDelay = true
+            }
             #if os(iOS)
             .onReceive(
                 NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification),

@@ -125,6 +125,8 @@ final class ConnectivityScenarioTests: XCTestCase {
         try await control.setOnline(false)
 
         let detail = today.openTask("UI Test: Plan today")
+        let banner = application.app.descendants(matching: .any)["taskDetail.conflictBanner"]
+        XCTAssertFalse(banner.exists)
         detail.selectLowPriority()
         try await control.editRemotePriority(taskID: 1, priority: 2)
         try await control.setOnline(true)
@@ -135,6 +137,9 @@ final class ConnectivityScenarioTests: XCTestCase {
         let snapshot = try await control.tasks()
         XCTAssertEqual(snapshot.records.first { $0.id == 1 }?.priority, 2)
         XCTAssertEqual(snapshot.attempts(for: .updateTask), 0)
+
+        _ = AppPage(app: application.app).showToday().openTask("UI Test: Plan today")
+        XCTAssertTrue(banner.waitForExistence(timeout: 5))
     }
 
     func testServerOutageAndUnauthorizedMutationKeepDeviceOnline() async throws {
