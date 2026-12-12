@@ -230,7 +230,7 @@ private struct CalendarWidgetTaskRow: View {
 
     private var toggle: some View {
         WidgetTaskToggle(
-            taskID: task.id, accountID: accountID, sourceKind: VikuWidgetConfig.calendarWidgetKind, title: task.title,
+            taskID: task.id, accountID: accountID, title: task.title,
             isDone: task.isDone, color: projectColor,
         )
     }
