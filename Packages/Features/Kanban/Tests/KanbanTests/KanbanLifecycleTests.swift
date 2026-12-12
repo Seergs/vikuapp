@@ -203,18 +203,24 @@ struct KanbanLifecycleTests {
         #expect(viewModel.loadState.failureMessage != nil)
     }
 
-    @Test func `failed refresh preserves cached columns and pending local tasks`() async {
+    @Test(arguments: [false, true])
+    func `an incomplete refresh preserves cached columns and reports its outcome`(conflictsOnly: Bool) async {
         let repository = FakeBucketRepository()
         let pending = VikunjaTask(id: .local(UUID()), title: "Pending", projectID: 1)
         repository.buckets = [KanbanBucket(id: 1, title: "Cached", tasks: [pending])]
         let sync = TestScreenSync()
-        sync.refreshError = .network("Server unreachable")
+        sync.onRefresh = {
+            if conflictsOnly {
+                throw SyncConflictsPending()
+            }
+            throw VikunjaError.network("Server unreachable")
+        }
         let toast = FakeToastPresenter()
         let viewModel = model(repository, sync: sync, toast: toast)
         await viewModel.start()
         #expect(viewModel.loadState == .loaded)
         #expect(viewModel.buckets.first?.tasks == [pending])
-        #expect(toast.shownMessages.map(\.style) == [.error])
+        #expect(toast.shownMessages.map(\.style) == [conflictsOnly ? .info : .error])
     }
 
     @Test func `cancelled initial refresh can be started again`() async {

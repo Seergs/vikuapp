@@ -135,6 +135,9 @@ public final class PendingSyncViewModel {
         }
         do {
             try await syncTrigger.refresh(scope: .account)
+        } catch let conflicts as SyncConflictsPending {
+            guard !Task.isCancelled else { return }
+            toastPresenter.show(conflicts.localizedDescription, style: .info)
         } catch { showActionError(error) }
     }
 

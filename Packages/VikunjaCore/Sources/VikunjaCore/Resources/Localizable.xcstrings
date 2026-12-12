@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Some changes need your review. Go to Pending Sync in Settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some changes need your review. Go to Pending Sync in Settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay cambios que requieren tu revisión. Ve a Ajustes → Sincronización pendiente."
+          }
+        }
+      }
+    },
     "The file is too large.": {
       "localizations": {
         "en": {

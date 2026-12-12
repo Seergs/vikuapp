@@ -83,6 +83,18 @@ extension MutationQueueRecord: FetchableRecord, MutablePersistableRecord {
 }
 
 extension MutationQueueRecord {
+    var isBlockedByConflict: Bool {
+        guard needsConflictResolution else { return false }
+        // Kanban also uses the flag to pause writes after rejection or an unconfirmed response.
+        if lastError.flatMap(KanbanCreationFailure.init(rawValue:)) != nil {
+            return false
+        }
+        if let moveFailure = lastError.flatMap(KanbanMoveFailure.init(rawValue:)) {
+            return moveFailure == .conflict
+        }
+        return true
+    }
+
     var canDiscardConflict: Bool {
         needsConflictResolution
             && lastError.flatMap(KanbanCreationFailure.init(rawValue:)) == nil

@@ -527,8 +527,8 @@ struct SyncCoordinatorTests {
         #expect(factory.projectRepository(for: account.baseURL).fetchProjectsCallCount == 1)
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func `overlapping refreshes for two boards keep their results separate`() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func `overlapping refreshes report the failure for its own board`(withConflict: Bool) async throws {
         let store = try LocalStore(directory: temporaryDirectory())
         let accountStore = FakeAccountStore()
         let factory = FakeInstanceClientFactory()
@@ -552,6 +552,18 @@ struct SyncCoordinatorTests {
             localStore: store, accountStore: accountStore, clientFactory: factory,
             reachability: reachability, tokenProvider: { _ in { nil } },
         )
+        if withConflict {
+            let remote = factory.taskRepository(for: account.baseURL)
+            remote.tasks = [VikunjaTask(id: 5, title: "Original", projectID: 1)]
+            try await coordinator.refresh(accountID: account.id, scope: .account)
+            let local = OfflineTaskRepository(
+                localStore: store, accountID: account.id, syncRequester: NoopKanbanSyncRequester(),
+            )
+            var task = try await local.fetchTask(id: 5)
+            task.title = "Mine"
+            _ = try await local.update(task)
+            remote.tasks[0].title = "Theirs"
+        }
         let first = Task {
             defer { downloadStarted.continuation.finish() }
             try await coordinator.refresh(accountID: account.id, scope: .kanban(projectID: 1, viewID: 10))
@@ -563,7 +575,11 @@ struct SyncCoordinatorTests {
         await #expect(throws: VikunjaError.unauthorized) {
             try await coordinator.refresh(accountID: account.id, scope: .kanban(projectID: 1, viewID: 11))
         }
-        try await first.value
+        if withConflict {
+            await #expect(throws: SyncConflictsPending.self) { try await first.value }
+        } else {
+            try await first.value
+        }
         let requests = await factory.boardRepository.requestedViews
         #expect(requests == [10, 11])
     }

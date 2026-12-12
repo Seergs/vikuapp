@@ -105,12 +105,14 @@ public actor SyncEngine {
         if let firstError {
             throw firstError
         }
-        let hasPendingWork = try await localStore.read { db in
-            try MutationQueueRecord.fetchAll(db).contains { $0.accountID == self.accountID }
+        let remaining = try await localStore.read { db in
+            try MutationQueueRecord.filter(Column("accountID") == self.accountID).fetchAll(db)
         }
-        if hasPendingWork {
-            throw SyncIncompleteError()
+        guard !remaining.isEmpty else { return }
+        if remaining.allSatisfy(\.isBlockedByConflict) {
+            throw SyncConflictsPending()
         }
+        throw SyncIncompleteError()
     }
 
     // MARK: - Draining queued mutations
@@ -285,8 +287,7 @@ public actor SyncEngine {
     }
 }
 
-/// The remote reads may succeed while queued uploads fail or need conflict
-/// resolution. Never report such a pass as a fully successful refresh.
+/// Some queued uploads failed or are still waiting to be sent after the refresh.
 struct SyncIncompleteError: LocalizedError {
     var errorDescription: String? {
         String(localized: "Some changes could not be synced. Check Pending Sync in Settings.", bundle: .module)

@@ -229,11 +229,31 @@ struct TaskConflictDetailsTests {
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         try await titleConflict(fixture)
 
-        await #expect(throws: SyncIncompleteError.self) { try await fixture.engine.synchronize() }
+        await #expect(throws: SyncConflictsPending.self) { try await fixture.engine.synchronize() }
 
         let operations = try await fixture.store.pendingSyncOperations(accountID: fixture.accountID)
         #expect(operations.count == 1)
         #expect(operations.first?.needsConflictResolution == true)
+    }
+
+    @Test(arguments: [false, true])
+    func `a failed upload reports incomplete sync even with a conflict`(withConflict: Bool) async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        if withConflict {
+            try await titleConflict(fixture)
+        } else {
+            try await fixture.engine.synchronize()
+        }
+        _ = try await fixture.tasks.create(VikunjaTask(id: .local(UUID()), title: "Draft", projectID: 1))
+        fixture.network.createError = VikunjaError.unauthorized
+
+        await #expect(throws: SyncIncompleteError.self) { try await fixture.engine.synchronize() }
+
+        let operations = try await fixture.store.pendingSyncOperations(accountID: fixture.accountID)
+        #expect(operations.count == (withConflict ? 2 : 1))
+        #expect(operations.contains { $0.status == .failed && !$0.needsConflictResolution })
+        #expect(operations.contains(where: \.needsConflictResolution) == withConflict)
     }
 
     @Test

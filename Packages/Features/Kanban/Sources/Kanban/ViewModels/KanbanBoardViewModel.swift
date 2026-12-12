@@ -138,23 +138,32 @@ public final class KanbanBoardViewModel {
         }
         defer { finishRefresh(selection: selection) }
         do {
-            try await trigger.refresh(scope: .kanban(projectID: project.id, viewID: preferredViewID))
+            do {
+                try await trigger.refresh(scope: .kanban(projectID: project.id, viewID: preferredViewID))
+            } catch let conflicts as SyncConflictsPending {
+                guard selection == selectionVersion, !Task.isCancelled else { return }
+                toastPresenter.show(conflicts.localizedDescription, style: .info)
+            }
             guard selection == selectionVersion, !Task.isCancelled else { return }
             // An online response without a board is not an offline-cache miss.
             missingSnapshotState = .failure(message(VikunjaError.notFound))
             await load()
         } catch is CancellationError {
         } catch {
-            guard selection == selectionVersion, !Task.isCancelled else { return }
-            await load()
-            guard selection == selectionVersion, !Task.isCancelled else { return }
-            if hasSnapshot {
-                show(error)
-            } else if boardCatalog?.isEmpty != true {
-                missingSnapshotState = (error as? VikunjaError) == .offline
-                    ? .loaded : .failure(message(error))
-                loadState = missingSnapshotState ?? .idle
-            }
+            await handleRefreshFailure(error, selection: selection)
+        }
+    }
+
+    private func handleRefreshFailure(_ error: any Error, selection: Int) async {
+        guard selection == selectionVersion, !Task.isCancelled else { return }
+        await load()
+        guard selection == selectionVersion, !Task.isCancelled else { return }
+        if hasSnapshot {
+            show(error)
+        } else if boardCatalog?.isEmpty != true {
+            missingSnapshotState = (error as? VikunjaError) == .offline
+                ? .loaded : .failure(message(error))
+            loadState = missingSnapshotState ?? .idle
         }
     }
 
