@@ -86,11 +86,17 @@ final class TaskDescriptionEditorTests: XCTestCase {
         let heading = app.buttons["Heading"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertTrue(heading.waitForExistence(timeout: 5))
-        editor.typeText("Title")
+        editor.typeText("###### Title")
+        let heading6 = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Heading 6"), object: heading,
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [heading6], timeout: 5), .completed)
+
         heading.tap()
-        let heading1 = app.buttons["Heading 1"]
-        XCTAssertTrue(heading1.waitForExistence(timeout: 5))
-        heading1.tap()
+        XCTAssertTrue(app.buttons["Heading 4"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Heading 5"].exists)
+        XCTAssertFalse(app.buttons["Heading 6"].exists)
+        app.buttons["Heading 1"].tap()
         let headingSelected = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", "Heading 1"), object: heading,
         )

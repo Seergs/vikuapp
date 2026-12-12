@@ -347,3 +347,19 @@ test('block style commands apply H1–H6, preserve the selection, and restore pa
   assert.equal(messages.at(-1).html, headingHTML)
   editor.destroy()
 })
+
+test('typing five or six hashes followed by a space creates the matching heading', () => {
+  const editor = editorFor('<p></p>')
+  for (const level of [5, 6]) {
+    editor.commands.setContent(`<p>${'#'.repeat(level)}</p>`)
+    const position = level + 1
+    editor.commands.setTextSelection(position)
+    const handled = editor.view.someProp('handleTextInput', handler =>
+      handler(editor.view, position, position, ' ', () => editor.state.tr.insertText(' ')),
+    )
+    assert.equal(handled, true)
+    editor.commands.insertContent('Heading')
+    assert.equal(parse(editor.getHTML()).body.firstElementChild.outerHTML, `<h${level}>Heading</h${level}>`)
+  }
+  editor.destroy()
+})

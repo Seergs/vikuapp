@@ -55,7 +55,7 @@ struct TiptapFormattingBar: View {
                     }
                 },
             )) {
-                ForEach(TiptapBlockStyle.allCases, id: \.self) { style in
+                ForEach(TiptapBlockStyle.menuStyles, id: \.self) { style in
                     Label {
                         style.title
                     } icon: {
@@ -98,6 +98,8 @@ struct TiptapFormattingBar: View {
 }
 
 private extension TiptapBlockStyle {
+    static let menuStyles: [Self] = [.paragraph, .heading1, .heading2, .heading3, .heading4]
+
     var isHeading: Bool {
         self != .paragraph
     }
@@ -114,10 +116,10 @@ private extension TiptapBlockStyle {
         Self.headingIcons[self] ?? Image(systemName: "paragraphsign")
     }
 
-    /// Native menus require an image for each option. SF Symbols has no H1–H6 glyphs.
+    /// Native menus require an image for each option. SF Symbols has no H1–H4 glyphs.
     @MainActor
     private static let headingIcons: [Self: Image] = Dictionary(
-        uniqueKeysWithValues: allCases.filter(\.isHeading).map { style in
+        uniqueKeysWithValues: menuStyles.filter(\.isHeading).map { style in
             let renderer = ImageRenderer(content: Text(verbatim: "H\(style.rawValue)")
                 .font(VikuFont.caption.weight(.semibold))
                 .foregroundStyle(.black))

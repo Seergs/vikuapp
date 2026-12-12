@@ -20,7 +20,7 @@ struct TiptapEditorState: Decodable, Equatable {
     }
 }
 
-enum TiptapBlockStyle: Int, CaseIterable, Decodable {
+enum TiptapBlockStyle: Int, Decodable {
     case paragraph = 0
     case heading1
     case heading2
