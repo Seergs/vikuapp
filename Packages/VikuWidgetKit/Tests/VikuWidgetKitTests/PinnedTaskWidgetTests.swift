@@ -7,7 +7,7 @@ import VikunjaPersistence
 struct PinnedTaskWidgetTests {
     private static let now = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
 
-    @Test func `pinned Today scopes snapshots and offline refreshes to their connections`() async throws {
+    @Test func `pinned widgets scope snapshots and offline refreshes to their connections`() async throws {
         let work = try InstanceAccount(displayName: "Work", baseURL: #require(URL(string: "https://work.example.com")))
         let personal = try InstanceAccount(displayName: "Personal", baseURL: #require(URL(string: "https://personal.example.com")))
         let store = FakeAccountStore(account: work)
@@ -23,6 +23,22 @@ struct PinnedTaskWidgetTests {
                 throw VikunjaError.offline
             },
         )
+        let calendar = CalendarSnapshotLoader(
+            accountStore: store, localSnapshotProvider: cache, now: { Self.now },
+            synchronize: { id in
+                #expect(id == personal.id)
+                throw VikunjaError.offline
+            },
+        )
+
+        try await store.setActiveAccount(id: work.id)
+        guard case let .content(personalContent) = await calendar.loadState(accountID: personal.id) else {
+            Issue.record("Expected pinned Calendar content")
+            return
+        }
+        #expect(personalContent.accountID == personal.id.uuidString)
+        #expect(personalContent.todayTasks.map(\.title) == ["Personal task"])
+        #expect(personalContent.showsConnectionName)
 
         try await store.setActiveAccount(id: personal.id)
         guard case let .content(workContent) = await today.loadState(accountID: work.id),
@@ -36,7 +52,8 @@ struct PinnedTaskWidgetTests {
 
         try await store.removeAccount(id: work.id)
         #expect(await today.loadState(accountID: work.id) == .accountRemoved)
-        guard case let .content(remainingContent)? = await today.loadLocalState(accountID: personal.id) else {
+        #expect(await calendar.loadLocalState(accountID: work.id) == .accountRemoved)
+        guard case let .content(remainingContent)? = await calendar.loadLocalState(accountID: personal.id) else {
             Issue.record("Expected remaining connection's content")
             return
         }

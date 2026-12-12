@@ -71,6 +71,7 @@ public struct CalendarWidgetTask: Sendable, Hashable, Codable, Identifiable {
 /// like `TodayWidgetContent`.
 public struct CalendarWidgetContent: Sendable, Hashable, Codable {
     public var accountID: String = ""
+    var showsConnectionName = false
     public var hasPendingChanges: Bool = false
     public let accountName: String
     public let generatedAt: Date
@@ -174,6 +175,7 @@ public struct CalendarWidgetContent: Sendable, Hashable, Codable {
 public enum CalendarWidgetState: Sendable, Hashable {
     /// No active account configured.
     case notConnected
+    case accountRemoved
     /// The server rejected the stored token (401).
     case needsAuth
     /// The refresh failed and there's no cached snapshot to fall back on.
