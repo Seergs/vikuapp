@@ -12,37 +12,26 @@ public struct TodayEntry: TimelineEntry, Sendable {
     }
 }
 
-/// Drives `TodayWidget`. Each refresh runs `TodaySnapshotLoader` once and
-/// schedules the next one `VikuWidgetConfig.refreshInterval` out — WidgetKit
-/// only grants a bounded number of refreshes per day, so the cadence stays
-/// coarse and the app nudges `WidgetCenter.reloadTimelines(ofKind:)` after a
-/// task edit for anything more immediate.
-public struct TodayTimelineProvider: TimelineProvider {
-    public init() {}
-
-    public func placeholder(in _: Context) -> TodayEntry {
-        TodayEntry(date: Date(), state: .content(.placeholder))
+struct TodayTimelineProvider: AppIntentTimelineProvider {
+    func placeholder(in _: Context) -> TodayEntry {
+        TodayEntry(date: .now, state: .content(.placeholder))
     }
 
-    public func getSnapshot(in context: Context, completion: @escaping @Sendable (TodayEntry) -> Void) {
+    func snapshot(for configuration: WidgetConnectionIntent, in context: Context) async -> TodayEntry {
         if context.isPreview {
-            completion(TodayEntry(date: Date(), state: .content(.placeholder)))
-            return
+            return placeholder(in: context)
         }
-        Task {
-            let state = await VikuWidgetEnvironment.makeSnapshotLoader().loadLocalState() ?? .unavailable
-            completion(TodayEntry(date: Date(), state: state))
-        }
+        let loader = VikuWidgetEnvironment.makeSnapshotLoader()
+        let state = await loader.loadLocalState(accountID: configuration.connection?.id) ?? .unavailable
+        return TodayEntry(date: .now, state: state)
     }
 
-    public func getTimeline(in _: Context, completion: @escaping @Sendable (Timeline<TodayEntry>) -> Void) {
-        Task {
-            let now = Date()
-            let state = await VikuWidgetEnvironment.makeSnapshotLoader().loadState()
-            let next = now.addingTimeInterval(VikuWidgetConfig.refreshInterval)
-            let timeline = Timeline(entries: [TodayEntry(date: now, state: state)], policy: .after(next))
-            completion(timeline)
-        }
+    func timeline(for configuration: WidgetConnectionIntent, in _: Context) async -> Timeline<TodayEntry> {
+        let loader = VikuWidgetEnvironment.makeSnapshotLoader()
+        let state = await loader.loadState(accountID: configuration.connection?.id)
+        let entry = TodayEntry(date: .now, state: state)
+        let nextRefresh = entry.date.addingTimeInterval(VikuWidgetConfig.refreshInterval)
+        return Timeline(entries: [entry], policy: .after(nextRefresh))
     }
 }
 #endif
