@@ -35,6 +35,8 @@ public struct OfflineTaskConflictResolver: TaskConflictResolving {
     public func refreshConflict(operationID id: Int64) async throws -> TaskConflict? {
         do {
             try await syncTrigger.refresh(scope: .account)
+        } catch is SyncConflictsPending {
+            // The pull completed while this conflict is still open.
         } catch is SyncIncompleteError {
             // Expected while this conflict is open; the pull still ran.
         }

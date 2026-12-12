@@ -5,7 +5,7 @@ import VikunjaCore
 
 private struct FailingSyncTrigger: SyncTriggering {
     var hasSnapshot = true
-    var error: VikunjaError = .offline
+    var error: any Error = VikunjaError.offline
 
     func hasInitialSnapshot() async throws -> Bool {
         hasSnapshot
@@ -79,10 +79,30 @@ struct LocalScreenSyncTests {
     }
 
     @Test
+    func `explicit refresh reports conflicts as information and reloads local data`() async {
+        let toast = FakeToastPresenter()
+        let conflicts = SyncConflictsPending()
+        let sync = LocalScreenSync(
+            trigger: FailingSyncTrigger(error: conflicts), localData: NoLocalChanges(), toastPresenter: toast,
+        )
+        var reloadCount = 0
+
+        let canLoadOnlineResources = await sync.refresh { reloadCount += 1 }
+
+        #expect(canLoadOnlineResources)
+        #expect(reloadCount == 1)
+        #expect(toast.shownMessages.count == 1)
+        #expect(toast.shownMessages.first?.message == conflicts.localizedDescription)
+        #expect(toast.shownMessages.first?.style == .info)
+        #expect(sync.lastRefreshFailureMessage == nil)
+    }
+
+    @Test
     func `automatic refresh still reports server rejection`() async {
         let toast = FakeToastPresenter()
         let sync = LocalScreenSync(
-            trigger: FailingSyncTrigger(error: .unauthorized), localData: NoLocalChanges(), toastPresenter: toast,
+            trigger: FailingSyncTrigger(error: VikunjaError.unauthorized),
+            localData: NoLocalChanges(), toastPresenter: toast,
         )
 
         await sync.start(scope: .task(.remote(1)), reload: {}, onInitialFailure: { _ in })

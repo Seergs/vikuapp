@@ -56,6 +56,12 @@ public final class LocalScreenSync {
             initialFailureMessage = nil
             await reload()
         } catch is CancellationError {
+        } catch let conflicts as SyncConflictsPending {
+            guard !Task.isCancelled else { return }
+            isPreparingInitialSnapshot = false
+            initialFailureMessage = nil
+            toastPresenter.show(conflicts.localizedDescription, style: .info)
+            await reload()
         } catch {
             guard !Task.isCancelled else { return }
             recordRefreshFailure(error)
@@ -92,6 +98,10 @@ public final class LocalScreenSync {
             initialFailureMessage = nil
         } catch is CancellationError {
             return false
+        } catch let conflicts as SyncConflictsPending {
+            guard !Task.isCancelled else { return false }
+            initialFailureMessage = nil
+            toastPresenter.show(conflicts.localizedDescription, style: .info)
         } catch {
             guard !Task.isCancelled else { return false }
             recordRefreshFailure(error)

@@ -16,6 +16,7 @@ public actor SyncCoordinator {
 
     private struct BoardRefreshFailures: Error {
         let errors: [SyncScope: any Error]
+        let conflicts: SyncConflictsPending?
     }
 
     private struct Work {
@@ -156,6 +157,10 @@ public actor SyncCoordinator {
         } catch let failure as BoardRefreshFailures {
             if let error = failure.errors[scope] {
                 throw error
+            }
+            if let conflicts = failure.conflicts {
+                try Task.checkCancellation()
+                throw conflicts
             }
         } catch {
             if task.isCancelled {
@@ -322,11 +327,24 @@ public actor SyncCoordinator {
             }
             break
         }
-        if let failure = failure ?? threadFailures.values.first {
-            throw failure
+        try reportRefreshOutcome(accountFailure: failure, threadFailures: threadFailures, boardFailures: boardFailures)
+    }
+
+    private func reportRefreshOutcome(
+        accountFailure: (any Error)?, threadFailures: [EntityID: any Error], boardFailures: [SyncScope: any Error],
+    ) throws {
+        let conflicts = accountFailure as? SyncConflictsPending
+        if let accountFailure, conflicts == nil {
+            throw accountFailure
+        }
+        if let error = threadFailures.values.first {
+            throw error
         }
         if !boardFailures.isEmpty {
-            throw BoardRefreshFailures(errors: boardFailures)
+            throw BoardRefreshFailures(errors: boardFailures, conflicts: conflicts)
+        }
+        if let conflicts {
+            throw conflicts
         }
     }
 

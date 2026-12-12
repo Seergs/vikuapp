@@ -361,12 +361,33 @@ extension PendingSyncViewModelTests {
         #expect(model.operations == [failed])
         #expect(model.canSyncNow)
         #expect(toast.shownMessages.map(\.message) == [VikunjaError.offline.displayMessage])
+        #expect(toast.shownMessages.first?.style == .error)
 
         trigger.error = CancellationError()
         await model.syncNow()
         #expect(model.canSyncNow)
         #expect(toast.shownMessages.count == 1)
         #expect(trigger.scopes == [.account, .account])
+    }
+
+    @Test func `manual sync shows an informational toast when only conflicts remain`() async {
+        let provider = FakePendingSyncOperationsProvider()
+        provider.snapshots = [[operation(status: .failed)]]
+        let toast = FakeToastPresenter()
+        let trigger = FakePendingSyncTrigger()
+        let conflicts = SyncConflictsPending()
+        trigger.error = conflicts
+        let model = PendingSyncViewModel(
+            provider: provider, accountID: UUID(), toastPresenter: toast, syncTrigger: trigger,
+        )
+        await model.observe()
+
+        await model.syncNow()
+
+        #expect(trigger.scopes == [.account])
+        #expect(toast.shownMessages.count == 1)
+        #expect(toast.shownMessages.first?.message == conflicts.localizedDescription)
+        #expect(toast.shownMessages.first?.style == .info)
     }
 }
 
