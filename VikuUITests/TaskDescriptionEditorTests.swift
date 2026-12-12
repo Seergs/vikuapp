@@ -72,7 +72,7 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertFalse(save.isEnabled)
     }
 
-    func testCancellingImageSelectionKeepsTheDescriptionDraft() {
+    func testClosingImageMenuKeepsTheDescriptionDraft() {
         continueAfterFailure = false
         let application = UITestApp()
         defer { application.terminate() }
@@ -88,12 +88,12 @@ final class TaskDescriptionEditorTests: XCTestCase {
         let insertImage = app.buttons["descriptionEditor.insertImage"]
         XCTAssertTrue(insertImage.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         insertImage.tap()
-        let picker = app.sheets.firstMatch
-        XCTAssertTrue(picker.buttons["Photo Library"].waitForExistence(timeout: 5))
-        XCTAssertTrue(picker.buttons["Files"].exists)
-        // SwiftUI can present the source dialog without a Cancel button.
+        let photos = app.buttons["Photo Library"].firstMatch
+        XCTAssertTrue(photos.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Files"].firstMatch.exists)
+        XCTAssertFalse(app.sheets.firstMatch.exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
-        XCTAssertTrue(picker.buttons["Photo Library"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(photos.waitForNonExistence(timeout: 5))
 
         let savedDraft = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", "Keep this draft"), object: editor,

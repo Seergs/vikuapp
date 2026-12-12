@@ -22,7 +22,7 @@ struct EditDescriptionSheet: View {
     @Environment(\.vikuPalette) private var palette
     @State private var submission = TaskComposerSubmission()
     @State private var imageUpload = TaskComposerSubmission()
-    @State private var isChoosingImage = false
+    @State private var imageSource: AttachmentSource?
     @State private var imageInsertion: RichTextEditor.ImageInsertion?
     @State private var pendingImage: PendingImage?
     @State private var imageError: String?
@@ -82,14 +82,6 @@ struct EditDescriptionSheet: View {
                     }
                     .accessibilityLabel(Text("Cancel", bundle: .module))
                     .disabled(isBusy)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(action: chooseImage) {
-                        Image(systemName: "photo.badge.plus")
-                    }
-                    .accessibilityLabel(Text("Insert Image", bundle: .module))
-                    .accessibilityIdentifier("descriptionEditor.insertImage")
-                    .disabled(session.phase != .ready || loading.isVisible || isBusy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if submission.showsProgress {
@@ -158,7 +150,7 @@ struct EditDescriptionSheet: View {
         }
         #endif
         .modifier(AttachmentSourceModifier(
-            isChoosingAttachmentSource: $isChoosingImage,
+            source: $imageSource,
             imagesOnly: true,
             onPick: pickImage,
             onReadFailure: {
@@ -297,6 +289,7 @@ struct EditDescriptionSheet: View {
                     animatesDocumentReplacement: isReplacing,
                     loadImagePreview: imagePreviewLoader,
                     imageInsertion: imageInsertion,
+                    imageMenu: AnyView(AttachmentSourceActions(onSelect: chooseImage)),
                     onEvent: receiveEditorEvent,
                 )
                 .id(session.editorInstanceID)
@@ -370,7 +363,7 @@ struct EditDescriptionSheet: View {
         }
     }
 
-    private func chooseImage() {
+    private func chooseImage(_ source: AttachmentSource) {
         guard !isBusy, session.phase == .ready else { return }
         imageUpload.submit {
             do {
@@ -381,7 +374,9 @@ struct EditDescriptionSheet: View {
                 return false
             }
         } onSuccess: { canChoose in
-            isChoosingImage = canChoose
+            if canChoose {
+                imageSource = source
+            }
         }
     }
 

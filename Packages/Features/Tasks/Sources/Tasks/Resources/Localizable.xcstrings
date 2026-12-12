@@ -1,26 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Insert Image": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Insertar imagen"
-          }
-        }
-      }
-    },
-    "Images are uploaded as attachments. Save to update the description.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las imágenes se suben como adjuntos. Toca Guardar para actualizar la descripción."
-          }
-        }
-      }
-    },
     "Uploading image…": {
       "localizations": {
         "es": {

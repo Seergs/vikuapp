@@ -9,7 +9,8 @@ import UIKit
 
 @MainActor
 struct AttachmentSourceModifier: ViewModifier {
-    @Binding var isChoosingAttachmentSource: Bool
+    var isChoosingAttachmentSource: Binding<Bool>?
+    var source: Binding<AttachmentSource?>?
     var imagesOnly = false
     let onPick: @MainActor (@escaping @MainActor () async throws -> PickedFile?) async -> Void
     let onReadFailure: @MainActor () -> Void
@@ -26,17 +27,18 @@ struct AttachmentSourceModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .confirmationDialog(
-                imagesOnly ? Text("Insert Image", bundle: .module) : Text("Add Attachment", bundle: .module),
-                isPresented: $isChoosingAttachmentSource,
+                Text("Add Attachment", bundle: .module),
+                isPresented: isChoosingAttachmentSource ?? .constant(false),
             ) {
-                sourceActions
+                AttachmentSourceActions(onSelect: present)
                 Button(role: .cancel) {} label: {
                     Text("Cancel", bundle: .module)
                 }
-            } message: {
-                if imagesOnly {
-                    Text("Images are uploaded as attachments. Save to update the description.", bundle: .module)
-                }
+            }
+            .onChange(of: source?.wrappedValue) { _, selected in
+                guard let selected else { return }
+                source?.wrappedValue = nil
+                present(selected)
             }
             .fileImporter(
                 isPresented: $isShowingFileImporter,
@@ -78,27 +80,17 @@ struct AttachmentSourceModifier: ViewModifier {
             #endif
     }
 
-    @ViewBuilder
-    private var sourceActions: some View {
-        Button {
+    private func present(_ selected: AttachmentSource) {
+        switch selected {
+        case .files:
             isShowingFileImporter = true
-        } label: {
-            Label(String(localized: "Files", bundle: .module), systemImage: "folder")
-        }
-        Button {
+        case .photos:
             isShowingPhotos = true
-        } label: {
-            Label(String(localized: "Photo Library", bundle: .module), systemImage: "photo.on.rectangle")
-        }
         #if os(iOS)
-        if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            Button {
-                Task { await openCamera() }
-            } label: {
-                Label(String(localized: "Take Photo", bundle: .module), systemImage: "camera")
-            }
-        }
+        case .camera:
+            Task { await openCamera() }
         #endif
+        }
     }
 
     private func importFile(_ result: Result<[URL], any Error>) {
@@ -206,4 +198,38 @@ struct AttachmentSourceModifier: ViewModifier {
         }
     }
     #endif
+}
+
+enum AttachmentSource {
+    case files
+    case photos
+    #if os(iOS)
+    case camera
+    #endif
+}
+
+struct AttachmentSourceActions: View {
+    let onSelect: (AttachmentSource) -> Void
+
+    var body: some View {
+        Button {
+            onSelect(.files)
+        } label: {
+            Label(String(localized: "Files", bundle: .module), systemImage: "folder")
+        }
+        Button {
+            onSelect(.photos)
+        } label: {
+            Label(String(localized: "Photo Library", bundle: .module), systemImage: "photo.on.rectangle")
+        }
+        #if os(iOS)
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            Button {
+                onSelect(.camera)
+            } label: {
+                Label(String(localized: "Take Photo", bundle: .module), systemImage: "camera")
+            }
+        }
+        #endif
+    }
 }

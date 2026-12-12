@@ -47,6 +47,7 @@ public struct RichTextEditor: View {
     private let animatesDocumentReplacement: Bool
     private let loadImagePreview: ImagePreviewLoader?
     private let imageInsertion: ImageInsertion?
+    private let imageMenu: AnyView?
     private let onEvent: @MainActor (Event) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -69,6 +70,7 @@ public struct RichTextEditor: View {
         animatesDocumentReplacement: Bool = false,
         loadImagePreview: ImagePreviewLoader? = nil,
         imageInsertion: ImageInsertion? = nil,
+        imageMenu: AnyView? = nil,
         onEvent: @escaping @MainActor (Event) -> Void,
     ) {
         self.document = document
@@ -77,6 +79,7 @@ public struct RichTextEditor: View {
         self.animatesDocumentReplacement = animatesDocumentReplacement
         self.loadImagePreview = loadImagePreview
         self.imageInsertion = imageInsertion
+        self.imageMenu = imageMenu
         self.onEvent = onEvent
     }
 
@@ -119,7 +122,7 @@ public struct RichTextEditor: View {
                         .font(VikuFont.footnote)
                         .foregroundStyle(palette.semanticDangerText)
                 }
-                TiptapFormattingBar(state: presentation) { formatting in
+                TiptapFormattingBar(state: presentation, imageMenu: imageMenu) { formatting in
                     commandFailed = false
                     command = TiptapCommandRequest(documentID: document.id, command: formatting)
                 }
