@@ -1494,14 +1494,9 @@ performs an interaction; other configured widgets may be scheduled under their
 own refresh budgets. Opening the containing app changes the scheduling context.
 See [Keeping a widget up to date](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date).
 An interaction batches local acceptance and sync callbacks until its bounded work
-finishes. A successful interaction from one known task-widget kind explicitly
-reloads the other task-widget kinds. Project interactions also request a reload
-of their own kind so that other separately configured instances can update.
-The intent carries its source kind from the rendered row. Unknown origins
-(including older archived intents), failed intents and overlapping interactions
-from different kinds explicitly reload all task-widget kinds to cover an
-earlier source's already-completed automatic refresh. These requests do not reload
-Quick Add widgets or Control Center controls, whose content did not change.
+finishes. When data changed, it requests reloads for all task-widget kinds,
+including the originating kind because another configured instance can show the
+same task. These requests skip Quick Add widgets and Control Center controls.
 Overlapping interactions flush together, and cancellation flushes accepted
 changes without leaving batching active. This reduces redundant requests; it does
 not bypass WidgetKit's scheduling or prove that an observed delay is budget-related.

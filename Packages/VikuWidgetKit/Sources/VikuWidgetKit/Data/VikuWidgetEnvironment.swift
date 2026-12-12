@@ -62,9 +62,9 @@ public enum VikuWidgetEnvironment {
     }
 
     public static func duringWidgetInteraction(
-        sourceKind: String, _ operation: @Sendable () async throws -> Void,
+        _ operation: @Sendable () async throws -> Void,
     ) async throws {
-        try await timelineReloads.duringInteraction(sourceKind: sourceKind, operation)
+        try await timelineReloads.duringInteraction(operation)
     }
 
     private static let coordinator: SyncCoordinator? = {

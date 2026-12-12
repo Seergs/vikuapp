@@ -21,16 +21,12 @@ public struct ToggleTaskDoneIntent: AppIntent {
     @Parameter(title: "Completed")
     public var isDone: Bool
 
-    @Parameter(title: "Widget Kind", default: "")
-    public var sourceKind: String
-
     public init() {}
 
-    public init(taskID: Int, accountID: String, isDone: Bool, sourceKind: String = "") {
+    public init(taskID: Int, accountID: String, isDone: Bool) {
         self.taskID = taskID
         self.accountID = accountID
         self.isDone = isDone
-        self.sourceKind = sourceKind
     }
 
     public func perform() async throws -> some IntentResult {
@@ -38,7 +34,7 @@ public struct ToggleTaskDoneIntent: AppIntent {
         let completion = try await VikuWidgetEnvironment.makeCompletion(accountID: accountID, taskID: taskID)
         let taskID = taskID
         let isDone = isDone
-        try await VikuWidgetEnvironment.duringWidgetInteraction(sourceKind: sourceKind) {
+        try await VikuWidgetEnvironment.duringWidgetInteraction {
             try await completion.setCompletion(taskID: taskID, isDone: isDone)
         }
         return .result()

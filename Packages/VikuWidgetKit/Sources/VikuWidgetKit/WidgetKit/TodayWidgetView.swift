@@ -199,7 +199,7 @@ private struct TodayWidgetRow: View {
 
     private var toggle: some View {
         WidgetTaskToggle(
-            taskID: task.id, accountID: accountID, sourceKind: VikuWidgetConfig.todayWidgetKind, title: task.title,
+            taskID: task.id, accountID: accountID, title: task.title,
             isDone: task.isDone, color: projectColor,
         )
     }
