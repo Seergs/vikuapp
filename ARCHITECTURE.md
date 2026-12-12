@@ -114,6 +114,8 @@ vikunja-ios/
     │       ├── ViewState/        # ScreenLoadState<Value> (idle/loading/loaded(Value)/failure)
     │       └── Components/       # VikuStatusView (empty/error state), View.vikuSectionHeader()
     │
+    ├── VikuRichTextEditor/     # HTML editing with a native toolbar and a bundled WebKit adapter
+    │
     └── Features/
         ├── Onboarding/            # "connect to your instance" — built end to end
         ├── Home/                  # "Today" tab — built end to end (every project's tasks, by due date)
@@ -143,8 +145,12 @@ This is what protects the app when Vikunja's API changes:
   tokens). Holds the cross-feature view primitives that aren't tokens
   (`ScreenLoadState<Value>`, `VikuStatusView`, `View.vikuSectionHeader()`), so
   they live in one place instead of being copied per feature.
+- `VikuRichTextEditor` → depends only on `VikuDesignSystem`. Its SwiftUI API
+  accepts an HTML snapshot and emits document-scoped readiness, edits, and
+  failures. The caller owns persistence, synchronization, and recovery.
+  Tiptap, WebKit, and the bridge stay internal to the package.
 - `Features/*` → depend on `VikunjaCore` (protocols + models), `VikuNavigation`,
-  `VikuDesignSystem`, and `VikuUI` as each needs. None **ever** import
+  `VikuDesignSystem`, and shared UI packages as each needs. None **ever** import
   `VikunjaNetworking` directly.
   Views use `VikuDesignSystem` tokens (`VikuColor`, `VikuFont`,
   `VikuSpacing`, `VikuRadius`) instead of hardcoding colors, fonts,
@@ -842,8 +848,21 @@ Open threads:
   them togglable/creatable like the other relation kinds is unfinished.
 - **Comment rich text**: descriptions and comments render through the
   read-only `RichTextView` (including embedded images), but editing a comment
-  still sends plain text back, which drops its formatting and images. There's
-  no rich-text editor yet.
+  still sends plain text back, which drops its formatting and images.
+- **Description editor**: in `DEBUG` builds, tapping the description opens a
+  sheet backed by `VikuRichTextEditor`. TaskDetail shows the saved task
+  description, with a separate status and Continue action for any draft.
+  Draft revisions carry their edit time and are stored per account and local
+  task UUID, so assigning a remote ID leaves the draft attached to its task.
+  Edits write promptly and coalesce while a local write is in progress.
+  Closing the sheet offers to keep or discard a draft. Save checks the
+  draft revision and the task description in the same
+  transaction that updates the cached task, queues its edit and clears the
+  draft. A newer local description requires explicit confirmation before
+  replacement. Pending Sync retains failed or conflicting server updates.
+  The editor uses the same account-scoped loader as TaskDetail for inline
+  image previews. The preview stays in the editing view, so an unavailable
+  image retains its original attachment reference when saved offline.
 - **`SessionManager`** (a single source of truth for the active account's live
   `APIClient` + `CapabilityProvider`) and **OIDC** are still unbuilt — today
   each `AppContainer` factory builds its own repository per screen from the
@@ -872,9 +891,11 @@ colors still belong to the content. Custom accent-filled controls must use
 Keep the native presentation background uncovered: do not add a full-page palette
 background, replace `presentationBackground`, or simulate glass with extra effects
 in utility sheets. Native `List`/`Form` surfaces and localized field/card fills
-remain appropriate. The What's New sheet, including its guide/history pages, is
-an intentional content-oriented exception and retains the full theme palette.
-System-owned file import and QuickLook presentations retain system styling.
+remain appropriate. The What's New sheet, including its guide/history pages,
+and the description editor are full-screen content views that retain the full
+theme palette. The editor uses the palette's page background for its
+presentation. System-owned file import and QuickLook presentations retain
+system styling.
 
 The utility sheet inventory is: Quick Add; create/edit project; rename filter;
 create/edit label; duplicate task; edit comment; due date; reminder; label picker;

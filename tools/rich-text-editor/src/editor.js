@@ -64,6 +64,12 @@ const commands = {
   redo: editor => editor.chain().focus().redo().run(),
 }
 
+function configurePlaceholder(input, placeholder = '') {
+  input.dataset.placeholder = placeholder
+  if (placeholder) input.setAttribute('aria-placeholder', placeholder)
+  else input.removeAttribute('aria-placeholder')
+}
+
 export function mountEditor(configuration) {
   for (const [key, value] of Object.entries(configuration.theme)) {
     document.documentElement.style.setProperty(`--${key}`, value)
@@ -71,6 +77,7 @@ export function mountEditor(configuration) {
   document.documentElement.lang = configuration.language
   const mounted = window.editorBridge.editor
   if (mounted) {
+    configurePlaceholder(mounted.view.dom, configuration.placeholder)
     if (mounted.isEditable !== configuration.isEditable) {
       mounted.setEditable(configuration.isEditable, false)
       if (!configuration.isEditable) mounted.view.dom.blur()
@@ -89,6 +96,7 @@ export function mountEditor(configuration) {
   const editor = createEditor(root, '', () => {
     // Selection, focus and import events carry no serialized document.
     if (!importing && documentID !== null) {
+      updatePlaceholderVisibility()
       publish(editor.state.doc.eq(originalDocument) ? originalHTML : editor.getHTML())
     }
   }, {
@@ -100,12 +108,18 @@ export function mountEditor(configuration) {
   input.setAttribute('aria-label', configuration.editorLabel)
   input.setAttribute('role', 'textbox')
   input.setAttribute('aria-multiline', 'true')
+  configurePlaceholder(input, configuration.placeholder)
+
+  function updatePlaceholderVisibility() {
+    input.classList.toggle('is-empty', editor.isEmpty)
+  }
 
   function publish(html) {
     if (documentID === null || importing || documentID === transitioningDocumentID) return
     const state = {
       documentID,
       focused: editor.isFocused,
+      isEmpty: editor.isEmpty,
       active: Object.keys(commands).filter(name => editor.isActive(name)),
       canUndo: editor.can().undo(),
       canRedo: editor.can().redo(),
@@ -118,19 +132,26 @@ export function mountEditor(configuration) {
     )
   }
 
+  function blurEditor() {
+    // Tiptap defers blur to the next animation frame, which can undo an autofocus
+    // requested by the native bridge after the import is reported as ready.
+    input.blur()
+    window.getSelection()?.removeAllRanges()
+  }
+
   window.editorBridge.editor = editor
   function importDocument(html, id) {
     importing = true
     documentID = null
     try {
-      editor.commands.blur()
-      input.blur()
+      blurEditor()
       if (!editor.commands.setContent(html, { parseOptions: { preserveWhitespace: true } })) {
         throw new Error('Could not load editor document')
       }
       editor.view.updateState(EditorState.create({
         schema: editor.schema, doc: editor.state.doc, plugins: editor.state.plugins,
       }))
+      updatePlaceholderVisibility()
       originalHTML = html
       originalDocument = editor.state.doc
       documentID = id
@@ -170,11 +191,15 @@ export function mountEditor(configuration) {
     importDocument(html, id)
     publish()
   }
+  window.editorBridge.focusEmptyDocument = id => {
+    if (documentID !== id || !editor.isEditable || !editor.isEmpty) return
+    // Focus synchronously inside WebKit's native JavaScript call to show the iOS keyboard.
+    input.focus()
+  }
   window.editorBridge.execute = (name, id) => {
     if (documentID === null || id !== documentID || !editor.isEditable) return false
     if (name === 'dismissKeyboard') {
-      editor.commands.blur()
-      input.blur()
+      blurEditor()
       publish()
       return true
     }

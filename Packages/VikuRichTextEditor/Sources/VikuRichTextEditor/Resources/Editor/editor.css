@@ -17,6 +17,15 @@ body {
 }
 .tiptap { flex: 1; outline: none; }
 .tiptap > :first-child { margin-top: 0; }
+.tiptap.is-empty[data-placeholder] { position: relative; }
+.tiptap.is-empty[data-placeholder]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  color: var(--secondary);
+  pointer-events: none;
+}
 h1, h2, h3 { line-height: 1.25; }
 h2 { font-size: var(--heading-size); }
 a { color: var(--brand); }
