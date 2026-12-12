@@ -196,10 +196,34 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   const messages = []
   window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
   const configuration = { language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: { text: 'black' } }
-  mountEditor(configuration)
+  mountEditor({ ...configuration, placeholder: 'Add description...' })
   const bridge = window.editorBridge
   const editor = bridge.editor
+  const input = editor.view.dom
   assert.equal(bridge.execute('bold', 'first'), false)
+
+  bridge.loadDocument('<p></p>', 'empty')
+  assert.equal(input.getAttribute('aria-placeholder'), 'Add description...')
+  assert.ok(input.classList.contains('is-empty'))
+  assert.equal(messages.at(-1).isEmpty, true)
+  assert.equal(messages.at(-1).html, undefined)
+  assert.equal(editor.getHTML(), '<p></p>')
+  bridge.focusEmptyDocument('stale')
+  assert.notEqual(document.activeElement, input)
+  bridge.focusEmptyDocument('empty')
+  await new Promise(requestAnimationFrame)
+  assert.equal(document.activeElement, input)
+  editor.commands.insertContentAt(1, 'A description')
+  assert.ok(!input.classList.contains('is-empty'))
+  editor.commands.undo()
+  assert.ok(input.classList.contains('is-empty'))
+
+  bridge.loadDocument('<img src="#" data-src="/api/v1/tasks/2/attachments/1">', 'image')
+  assert.ok(!input.classList.contains('is-empty'))
+  assert.equal(messages.at(-1).isEmpty, false)
+  bridge.focusEmptyDocument('image')
+  assert.notEqual(document.activeElement, input)
+
   const source = '<h2>Real task</h2><p><b>Original</b> two  spaces</p>'
   bridge.loadDocument(source, 'first')
   assert.ok(editor.getHTML().includes('two  spaces'))

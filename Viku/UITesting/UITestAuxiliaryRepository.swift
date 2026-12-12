@@ -125,6 +125,13 @@ actor UITestAuxiliaryRepository: AuthServiceProtocol, LabelRepositoryProtocol, U
                 return data
             }
         }
+        if taskID == 2, id == 7,
+           let data = Data(base64Encoded: UITestFixtures.attachmentPNG, options: .ignoreUnknownCharacters) {
+            return data
+        }
+        if taskID == 2, id == 8 {
+            throw VikunjaError.offline
+        }
         throw UITestFixtureError.unsupported("downloadAttachment")
     }
 
