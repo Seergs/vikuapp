@@ -105,8 +105,8 @@ public struct TaskDetailView: View {
                         }
                         .padding(.top, VikuSpacing.xxl)
                     default:
-                        if let reference = bannerConflict, let summary = viewModel.conflictSummary {
-                            TaskConflictBanner(message: summary) {
+                        if let reference = bannerConflict {
+                            TaskConflictBanner {
                                 router.push(.taskConflict(operationID: reference.operationID))
                             }
                             .padding(.top, VikuSpacing.sm)

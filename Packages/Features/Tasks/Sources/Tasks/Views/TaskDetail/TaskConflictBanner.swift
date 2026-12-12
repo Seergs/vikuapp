@@ -1,33 +1,40 @@
 import SwiftUI
 import VikuDesignSystem
 
-/// Tells a person this task has another version on the server and opens the
-/// resolution sheet. Amber in every theme, see `VikuColor.ConflictBanner`.
+/// Explains which task edits need review and opens the resolution sheet.
 struct TaskConflictBanner: View {
-    let message: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let onReview: () -> Void
 
     private typealias Colors = VikuColor.ConflictBanner
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: VikuRadius.lg, style: .continuous)
-        HStack(alignment: .center, spacing: VikuSpacing.sm) {
-            // Mirrored so the top arrow points right, as in the design.
-            Image(systemName: "arrow.left.arrow.right")
-                .font(VikuFont.footnote.weight(.semibold))
-                .scaleEffect(x: -1)
-                .padding(.trailing, VikuSpacing.xs)
-                .foregroundStyle(Colors.icon)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                Text("There's another version in Vikunja", bundle: .module)
-                    .font(VikuFont.subheadline.weight(.semibold))
-                    .foregroundStyle(Colors.title)
-                Text(verbatim: message)
-                    .font(VikuFont.footnote)
-                    .foregroundStyle(Colors.message)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: VikuSpacing.sm))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: VikuSpacing.sm))
+        layout {
+            HStack(alignment: .center, spacing: VikuSpacing.sm) {
+                // Mirrored so the top arrow points right, as in the design.
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(VikuFont.footnote.weight(.semibold))
+                    .scaleEffect(x: -1)
+                    .padding(.trailing, VikuSpacing.xs)
+                    .foregroundStyle(Colors.icon)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
+                    Text("This task has conflicting changes", bundle: .module)
+                        .font(VikuFont.subheadline.weight(.semibold))
+                        .foregroundStyle(Colors.title)
+                    Text("You're seeing the Vikunja version. Your changes are still saved.", bundle: .module)
+                        .font(VikuFont.footnote)
+                        .foregroundStyle(Colors.message)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onReview) {
                 Text("Review", bundle: .module)
                     .font(VikuFont.subheadline.weight(.semibold))
@@ -42,6 +49,5 @@ struct TaskConflictBanner: View {
         .padding(VikuSpacing.md)
         .background(Colors.background, in: shape)
         .overlay { shape.strokeBorder(Colors.border, lineWidth: 0.5) }
-        .accessibilityElement(children: .combine)
     }
 }
