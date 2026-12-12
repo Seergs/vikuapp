@@ -28,6 +28,42 @@ final class ProjectWidgetLinkTests: XCTestCase {
         quickAdd.assertSelectedProject("UI Test Project")
     }
 
+    func testTodayAndCalendarLinksOpenTheirTabsInTheWidgetConnection() throws {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        launchInSecondConnection(application)
+
+        let app = application.app
+        try openConnectionLink("calendar", in: app)
+        let calendar = app.tabBars.buttons["Calendar"]
+        XCTAssertTrue(calendar.wait(for: \.isSelected, toEqual: true, timeout: 5))
+
+        try openConnectionLink("today", in: app)
+        let home = app.tabBars.buttons["Home"]
+        XCTAssertTrue(home.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        TodayPage(app: app).assertTaskVisible("UI Test: Plan today")
+    }
+
+    func testQuickAddLinkWithoutProjectOpensInTheWidgetConnection() throws {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        launchInSecondConnection(application)
+
+        let app = application.app
+        try openConnectionLink("quick-add", in: app)
+        let quickAdd = QuickAddPage(app: app)
+        quickAdd.assertVisible()
+        quickAdd.assertSelectedProject("UI Test Project")
+    }
+
+    private func openConnectionLink(_ destination: String, in app: XCUIApplication) throws {
+        app.launchEnvironment["VIKU_UI_TEST_MODE"] = "resume"
+        let url = try XCTUnwrap(URL(string: "viku-dev://\(destination)?account=00000000-0000-0000-0000-000000000001"))
+        app.open(url)
+    }
+
     private func launchInSecondConnection(_ application: UITestApp) {
         application.launch(scenario: .multiAccount).assertFixtureVisible()
         let app = application.app

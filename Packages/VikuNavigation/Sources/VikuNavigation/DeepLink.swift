@@ -4,8 +4,7 @@ import Observation
 /// An external entry point resolved into an in-app destination: quick-add —
 /// reached from the Today widget's "add" button, a `viku://quick-add` URL
 /// (Shortcuts, other apps), the Siri shortcut, or a Control Center control —
-/// or a tapped push notification resolving to a task. A `today` link will be
-/// added here once its in-app routing exists.
+/// a widget opening its destination, or a tapped push notification resolving to a task.
 ///
 /// URL parsing lives in the app target (`DeepLink.init?(url:)`), since the
 /// `viku` scheme string is defined in `VikuWidgetKit`; this enum stays
@@ -16,6 +15,13 @@ public enum DeepLink: Equatable, Sendable {
     /// Present the tab-bar quick-add sheet, defaulting to the given project
     /// when supplied.
     case quickAdd(projectID: Int?, accountID: UUID? = nil)
+    public enum TaskWidgetDestination: Equatable, Sendable {
+        case today
+        case calendar
+        case quickAdd
+    }
+
+    case taskWidget(destination: TaskWidgetDestination, accountID: UUID?)
     /// Open the widget's project or its quick-add composer in the owning connection.
     case projectWidget(id: Int, accountID: UUID, addTask: Bool)
     /// Open a task's detail screen. `accountKey` is the `InstanceAccount.id`

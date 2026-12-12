@@ -257,7 +257,9 @@ struct MainTabView: View {
             await handleTaskDeepLink(container.deepLinkRouter.pending)
         }
         .task(id: container.deepLinkRouter.pending) {
-            await handleProjectWidgetLink(container.deepLinkRouter.pending)
+            let link = container.deepLinkRouter.pending
+            await handleProjectWidgetLink(link)
+            await handleTaskWidgetLink(link)
         }
         // Keeps the row indicators live for as long as this shell is up:
         // a queued edit shows up on enqueue and disappears the moment its
@@ -425,6 +427,33 @@ struct MainTabView: View {
         _ = taskDetailPresentation.handleTabRoute(.taskDetail(task, project))
     }
 
+    private func handleTaskWidgetLink(_ link: DeepLink?) async {
+        guard case let .taskWidget(destination, accountID) = link else { return }
+        let router = container.deepLinkRouter
+        guard !Task.isCancelled, router.pending == link else { return }
+
+        if let accountID, account.id != accountID {
+            do {
+                // The destination is consumed by the selected account's shell.
+                try await activateWidgetAccount(accountID)
+            } catch {
+                guard !Task.isCancelled, router.pending == link else { return }
+                router.clear()
+                container.toastCenter.show(String(localized: "Couldn't open the widget’s connection."), style: .error)
+            }
+            return
+        }
+
+        switch destination {
+        case .quickAdd:
+            break // QuickAddOverlay consumes the destination for this account.
+        case .today, .calendar:
+            taskDetailPresentation.flow = nil
+            selection = destination == .today ? .home : .calendar
+            router.clear()
+        }
+    }
+
     private func handleProjectWidgetLink(_ link: DeepLink?) async {
         guard case let .projectWidget(id, accountID, addTask) = link else { return }
         let router = container.deepLinkRouter
@@ -570,9 +599,19 @@ private struct QuickAddOverlay: View {
     }
 
     private func handleDeepLink(_ link: DeepLink?) {
-        guard handlesDeepLinks, case let .quickAdd(projectID, accountID) = link,
-              accountID == nil || accountID == account.id else { return }
-        let project = isTaskDetailVisible ? nil : container.quickAddContext.preselectedProject
+        guard handlesDeepLinks else { return }
+        let projectID: Int?
+        let project: Project?
+        switch link {
+        case let .quickAdd(id, accountID) where accountID == nil || accountID == account.id:
+            projectID = id
+            project = isTaskDetailVisible ? nil : container.quickAddContext.preselectedProject
+        case let .taskWidget(.quickAdd, accountID) where accountID == account.id:
+            projectID = nil
+            project = nil
+        default:
+            return
+        }
         presented = PresentedQuickAdd(
             viewModel: container.makeQuickAddTaskViewModel(
                 preselectedProjectID: projectID.map(EntityID.remote) ?? project?.id,
