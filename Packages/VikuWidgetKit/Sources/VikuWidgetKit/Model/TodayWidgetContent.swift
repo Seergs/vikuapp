@@ -39,6 +39,7 @@ public struct TodayWidgetTask: Sendable, Hashable, Codable, Identifiable {
 /// back to the last good render (`isStale == true`).
 public struct TodayWidgetContent: Sendable, Hashable, Codable {
     public var accountID: String = ""
+    var showsConnectionName = false
     public var hasPendingChanges: Bool = false
     public let accountName: String
     public let generatedAt: Date
@@ -123,6 +124,7 @@ public enum TodayWidgetState: Sendable, Hashable {
     /// No active account configured — the user hasn't finished onboarding, or
     /// deleted their last connection.
     case notConnected
+    case accountRemoved
     /// The server rejected the stored token (401). The user needs to re-add
     /// the connection in Settings.
     case needsAuth

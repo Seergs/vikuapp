@@ -3,13 +3,17 @@ import SwiftUI
 import WidgetKit
 
 /// The "Today" home-screen widget: overdue / due-today / upcoming tasks from
-/// the active Vikunja account. Add `TodayWidget()` to the extension's
+/// the configured Vikunja account. Add `TodayWidget()` to the extension's
 /// `WidgetBundle`.
 public struct TodayWidget: Widget {
     public init() {}
 
     public var body: some WidgetConfiguration {
-        StaticConfiguration(kind: VikuWidgetConfig.todayWidgetKind, provider: TodayTimelineProvider()) { entry in
+        AppIntentConfiguration(
+            kind: VikuWidgetConfig.todayWidgetKind,
+            intent: WidgetConnectionIntent.self,
+            provider: TodayTimelineProvider(),
+        ) { entry in
             TodayWidgetView(entry: entry)
         }
         .configurationDisplayName(Text("Today", bundle: .module))

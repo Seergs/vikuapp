@@ -1,6 +1,18 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Connection" : {
+      "comment" : "Title and parameter label for choosing a widget's connection.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexión"
+          }
+        }
+      }
+    },
     "Project" : {
       "comment" : "Title, parameter label, and project entity type for the widget configuration.",
       "extractionState" : "manual",
