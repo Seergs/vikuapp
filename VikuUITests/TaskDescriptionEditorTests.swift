@@ -72,6 +72,36 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertFalse(save.isEnabled)
     }
 
+    func testClosingImageMenuKeepsTheDescriptionDraft() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let detail = application.launch(scenario: .descriptionEditor).openTask("UI Test: Plan today")
+        let app = detail.app
+        let placeholder = app.buttons["Add description..."]
+        XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+        placeholder.tap()
+
+        let editor = app.webViews.firstMatch.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.typeText("Keep this draft")
+        let insertImage = app.buttons["descriptionEditor.insertImage"]
+        XCTAssertTrue(insertImage.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        insertImage.tap()
+        let photos = app.buttons["Photo Library"].firstMatch
+        XCTAssertTrue(photos.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Files"].firstMatch.exists)
+        XCTAssertFalse(app.sheets.firstMatch.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(photos.waitForNonExistence(timeout: 5))
+
+        let savedDraft = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Keep this draft"), object: editor,
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [savedDraft], timeout: 5), .completed)
+        XCTAssertTrue(app.navigationBars["Edit Description"].buttons["Save"].isEnabled)
+    }
+
     func testChangingHeadingStyleKeepsTheKeyboardReadyForTyping() {
         continueAfterFailure = false
         let application = UITestApp()

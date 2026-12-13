@@ -12,6 +12,8 @@ struct EditDescriptionSheet: View {
     let session: DescriptionEditSession
     let inlineImageLoader: (any InlineImageLoading)?
     let currentDescription: () -> String?
+    let checkImageUpload: () async throws -> Void
+    let uploadImage: (PickedFile) async throws -> String
     let onSave: (TaskDescriptionDraft, String?) async throws -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,6 +21,11 @@ struct EditDescriptionSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.vikuPalette) private var palette
     @State private var submission = TaskComposerSubmission()
+    @State private var imageUpload = TaskComposerSubmission()
+    @State private var imageSource: AttachmentSource?
+    @State private var imageInsertion: RichTextEditor.ImageInsertion?
+    @State private var pendingImage: PendingImage?
+    @State private var imageError: String?
     @State private var loading = LoadingPresentation()
     @State private var isClosingOrDiscarding = false
     @State private var showsCloseOptions = false
@@ -31,6 +38,11 @@ struct EditDescriptionSheet: View {
     private let hasPresented = true
     #endif
 
+    private enum PendingImage {
+        case file(PickedFile)
+        case uploaded(source: String)
+    }
+
     private struct DescriptionConflict {
         let html: String?
     }
@@ -40,7 +52,8 @@ struct EditDescriptionSheet: View {
     }
 
     private var isBusy: Bool {
-        submission.isSubmitting || isClosingOrDiscarding || session.phase == .replacingDescription
+        submission.isSubmitting || imageUpload.isSubmitting || imageInsertion != nil
+            || isClosingOrDiscarding || session.phase == .replacingDescription
     }
 
     private var canSave: Bool {
@@ -51,6 +64,7 @@ struct EditDescriptionSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 editorError
+                imageStatus
                 draftBar
                 editorContent
             }
@@ -135,6 +149,15 @@ struct EditDescriptionSheet: View {
                 .accessibilityHidden(true)
         }
         #endif
+        .modifier(AttachmentSourceModifier(
+            source: $imageSource,
+            imagesOnly: true,
+            onPick: pickImage,
+            onReadFailure: {
+                pendingImage = nil
+                reportImageError(TaskDetailViewModel.DescriptionImageUploadError.unreadable)
+            },
+        ))
         .presentationDetents([.large])
         .presentationBackground(palette.pageBackground)
         .interactiveDismissDisabled(session.hasDraftToRemove || isBusy)
@@ -158,7 +181,10 @@ struct EditDescriptionSheet: View {
                 session.persistDraft()
             }
         }
-        .onDisappear { submission.cancel() }
+        .onDisappear {
+            submission.cancel()
+            imageUpload.cancel()
+        }
     }
 
     @ViewBuilder
@@ -262,7 +288,9 @@ struct EditDescriptionSheet: View {
                     focusesEmptyDocument: hasPresented && isReady && session.focusesEmptyDescription,
                     animatesDocumentReplacement: isReplacing,
                     loadImagePreview: imagePreviewLoader,
-                    onEvent: session.receive,
+                    imageInsertion: imageInsertion,
+                    imageMenu: AnyView(AttachmentSourceActions(onSelect: chooseImage)),
+                    onEvent: receiveEditorEvent,
                 )
                 .id(session.editorInstanceID)
                 .opacity(isReplacing || isReady ? 1 : 0)
@@ -308,6 +336,138 @@ struct EditDescriptionSheet: View {
                 .buttonStyle(.bordered)
         }
         .padding(VikuSpacing.md)
+    }
+
+    @ViewBuilder
+    private var imageStatus: some View {
+        if imageUpload.showsProgress {
+            ProgressView {
+                Text("Uploading image…", bundle: .module)
+            }
+            .font(VikuFont.footnote)
+            .padding(VikuSpacing.sm)
+        } else if let imageError {
+            HStack(spacing: VikuSpacing.sm) {
+                Text(verbatim: imageError)
+                    .foregroundStyle(palette.semanticDangerText)
+                Spacer(minLength: 0)
+                if let pendingImage {
+                    Button(String(localized: "Retry", bundle: .module)) {
+                        insertImage(pendingImage)
+                    }
+                    .disabled(isBusy || session.phase != .ready)
+                }
+            }
+            .font(VikuFont.callout)
+            .padding(VikuSpacing.md)
+        }
+    }
+
+    private func chooseImage(_ source: AttachmentSource) {
+        guard !isBusy, session.phase == .ready else { return }
+        imageUpload.submit {
+            do {
+                try await checkImageUpload()
+                return true
+            } catch {
+                reportImageError(error)
+                return false
+            }
+        } onSuccess: { canChoose in
+            if canChoose {
+                imageSource = source
+            }
+        }
+    }
+
+    private func pickImage(_ load: @escaping @MainActor () async throws -> PickedFile?) async {
+        guard !isBusy, session.phase == .ready else { return }
+        imageError = nil
+        pendingImage = nil
+        imageUpload.submit {
+            do {
+                guard let file = try await load() else {
+                    throw TaskDetailViewModel.DescriptionImageUploadError.unreadable
+                }
+                try Task.checkCancellation()
+                await uploadPickedImage(file)
+            } catch {
+                reportImageError(error)
+            }
+            return true
+        } onSuccess: { _ in }
+    }
+
+    private func insertImage(_ image: PendingImage) {
+        guard !isBusy, session.phase == .ready else { return }
+        imageError = nil
+        switch image {
+        case let .file(file):
+            imageUpload.submit {
+                await uploadPickedImage(file)
+                return true
+            } onSuccess: { _ in }
+        case let .uploaded(source):
+            insertUploadedImage(source)
+        }
+    }
+
+    private func uploadPickedImage(_ file: PickedFile) async {
+        pendingImage = .file(file)
+        do {
+            let source = try await uploadImage(file)
+            try Task.checkCancellation()
+            pendingImage = .uploaded(source: source)
+            insertUploadedImage(source)
+        } catch {
+            reportImageError(error)
+        }
+    }
+
+    private func insertUploadedImage(_ source: String) {
+        guard session.phase == .ready else {
+            reportInsertionFailure()
+            return
+        }
+        imageInsertion = .init(documentID: session.document.id, source: source)
+    }
+
+    private func receiveEditorEvent(_ event: RichTextEditor.Event) {
+        session.receive(event)
+        switch event {
+        case let .imageInsertionFinished(requestID, inserted) where requestID == imageInsertion?.id:
+            imageInsertion = nil
+            if inserted {
+                pendingImage = nil
+            } else {
+                reportInsertionFailure()
+            }
+        case let .failed(documentID) where documentID == imageInsertion?.documentID:
+            imageInsertion = nil
+            reportInsertionFailure()
+        default:
+            break
+        }
+    }
+
+    private func reportInsertionFailure() {
+        imageError = String(localized: "Image uploaded, but it couldn't be inserted.", bundle: .module)
+    }
+
+    private func reportImageError(_ error: any Error) {
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
+        imageError = switch error {
+        case TaskDetailViewModel.DescriptionImageUploadError.taskNotSynced:
+            String(localized: "Sync this task before inserting images.", bundle: .module)
+        case TaskDetailViewModel.DescriptionImageUploadError.unreadable:
+            String(localized: "Couldn't read the selected image.", bundle: .module)
+        case VikunjaError.offline:
+            String(localized: "Connect to insert images.", bundle: .module)
+        case let error as TaskAttachmentUploadError:
+            error.localizedDescription
+        default:
+            String(localized: "Couldn't upload the image.", bundle: .module)
+        }
     }
 
     private func closeEditor() {

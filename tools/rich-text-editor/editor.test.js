@@ -363,3 +363,34 @@ test('typing five or six hashes followed by a space creates the matching heading
   }
   editor.destroy()
 })
+
+test('confirmed attachments insert into the current document and survive reopening without replacing selected text', () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  const configuration = { language: 'en', editorLabel: 'Rich text editor', isEditable: false, theme: {} }
+  mountEditor(configuration)
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  const source = 'https://example.test/subpath/api/v1/tasks/1/attachments/2'
+
+  bridge.loadDocument('<p>Keep this text</p><p>Last paragraph</p>', 'draft')
+  editor.commands.setTextSelection({ from: 1, to: 15 })
+  assert.equal(bridge.insertImage('stale', source), null)
+  const html = bridge.insertImage('draft', source)
+  const content = parse(html).body.children
+  assert.deepEqual([...content].map(el => el.tagName), ['P', 'IMG', 'P'])
+  assert.equal(content[0].textContent, 'Keep this text')
+  assert.equal(content[1].getAttribute('src'), '#')
+  assert.equal(content[1].dataset.src, source)
+  assert.equal(messages.at(-1).html, undefined, 'native bridge receives the insertion HTML as its result')
+
+  mountEditor({ ...configuration, isEditable: true })
+  editor.commands.undo()
+  assert.equal(messages.at(-1).html, '<p>Keep this text</p><p>Last paragraph</p>')
+  bridge.loadDocument(html, 'reopened')
+  assert.equal(parse(editor.getHTML()).querySelector('img').dataset.src, source)
+  bridge.loadDocument('', 'empty')
+  assert.equal(parse(bridge.insertImage('empty', source)).querySelector('img').dataset.src, source)
+  editor.destroy()
+})

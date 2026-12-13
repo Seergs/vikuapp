@@ -612,6 +612,7 @@ final class AppContainer {
             syntaxStore: quickAddSyntaxStore(account: account),
             taskChangeBroadcaster: taskChangeCenter,
             descriptionDraftRepository: repository,
+            instanceURL: account.baseURL,
         )
     }
 

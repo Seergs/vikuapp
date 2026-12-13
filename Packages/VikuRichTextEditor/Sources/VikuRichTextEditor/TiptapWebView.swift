@@ -11,6 +11,7 @@ struct TiptapWebView {
 
     let configuration: TiptapConfiguration
     let command: TiptapCommandRequest?
+    var imageInsertion: RichTextEditor.ImageInsertion?
     let document: RichTextEditor.Document
     var focusesEmptyDocument = false
     var animatesDocumentReplacement = false
@@ -38,6 +39,7 @@ struct TiptapWebView {
         private var loadingDocumentID: UUID?
         private var readyDocumentID: UUID?
         private var lastCommandID: UUID?
+        private var lastImageInsertionID: UUID?
         private var requestedInitialFocus = false
         private var editorState: TiptapEditorState?
 
@@ -92,6 +94,7 @@ struct TiptapWebView {
                 requestedInitialFocus = true
                 focusEmptyDocument(in: webView)
             }
+            insertImage(view.imageInsertion, in: webView)
             guard let command = view.command, command.documentID == readyDocumentID,
                   command.documentID == document.id, command.id != lastCommandID
             else { return }
@@ -116,6 +119,29 @@ struct TiptapWebView {
                 if (try? result.get()) as? Bool != true {
                     onUpdate(.commandFailed)
                 }
+            }
+        }
+
+        private func insertImage(_ request: RichTextEditor.ImageInsertion?, in webView: WKWebView) {
+            guard let request, request.documentID == document.id,
+                  request.documentID == readyDocumentID, request.id != lastImageInsertionID
+            else { return }
+
+            lastImageInsertionID = request.id
+            webView.callAsyncJavaScript(
+                "return window.editorBridge.insertImage(documentID, source)",
+                arguments: ["documentID": request.documentID.uuidString, "source": request.source],
+                in: nil, in: .page,
+            ) { [weak self] result in
+                guard let self, !stopped, request.documentID == document.id,
+                      request.id == lastImageInsertionID
+                else { return }
+
+                let html = (try? result.get()) as? String
+                if let html {
+                    onUpdate(.event(.changed(documentID: request.documentID, html: html)))
+                }
+                onUpdate(.event(.imageInsertionFinished(requestID: request.id, inserted: html != nil)))
             }
         }
 

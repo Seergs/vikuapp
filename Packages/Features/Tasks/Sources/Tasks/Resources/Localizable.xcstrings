@@ -1,6 +1,66 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Uploading image…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subiendo imagen…"
+          }
+        }
+      }
+    },
+    "Image uploaded, but it couldn't be inserted.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La imagen se subió como adjunto, pero no se pudo insertar."
+          }
+        }
+      }
+    },
+    "Sync this task before inserting images.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincroniza esta tarea antes de insertar imágenes."
+          }
+        }
+      }
+    },
+    "Couldn't read the selected image.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer la imagen seleccionada."
+          }
+        }
+      }
+    },
+    "Connect to insert images.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conéctate para insertar imágenes."
+          }
+        }
+      }
+    },
+    "Couldn't upload the image.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo subir la imagen."
+          }
+        }
+      }
+    },
     "Continue": {
       "localizations": {
         "es": {
