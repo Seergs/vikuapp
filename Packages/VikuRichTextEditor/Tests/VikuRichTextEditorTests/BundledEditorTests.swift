@@ -113,6 +113,60 @@ struct BundledEditorTests {
         #expect(result == "compact")
     }
 
+    @Test
+    func `code blocks scroll long lines and preserve explicit line breaks`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run(#"""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        document.body.style.width = '320px';
+        const longLine = '    let value = "' + 'x'.repeat(100) + '";';
+        const source = longLine + '\n    return value;';
+        bridge.loadDocument('<pre><code>' + source + '</code></pre><p>' + longLine + '</p>', 'code');
+        const editor = bridge.editor;
+        const block = editor.view.dom.querySelector('pre');
+        const code = block.querySelector('code');
+        const paragraph = editor.view.dom.querySelector('p');
+        function characterRect(element, offset) {
+            const range = document.createRange();
+            range.setStart(element.firstChild, offset);
+            range.setEnd(element.firstChild, offset + 1);
+            return range.getBoundingClientRect();
+        }
+        const first = characterRect(code, 4);
+        const last = characterRect(code, longLine.length - 1);
+        const next = characterRect(code, longLine.length + 5);
+        const paragraphWraps = characterRect(paragraph, longLine.length - 1).top >
+            characterRect(paragraph, 4).top;
+
+        block.scrollLeft = block.scrollWidth;
+        const viewport = block.getBoundingClientRect();
+        const lastAfterScroll = characterRect(code, longLine.length - 1);
+        const scrollsWithinBlock = block.scrollWidth > block.clientWidth && block.scrollLeft > 0 &&
+            lastAfterScroll.right <= viewport.right && paragraph.getBoundingClientRect().left === viewport.left;
+
+        editor.view.focus();
+        editor.commands.setTextSelection(1 + longLine.length);
+        block.scrollLeft = 0;
+        editor.view.dispatch(editor.state.tr.insertText(' // edited').scrollIntoView());
+        const caret = editor.view.coordsAtPos(editor.state.selection.head);
+        const rightEdge = block.getBoundingClientRect().right;
+        const saved = new DOMParser().parseFromString(editor.getHTML(), 'text/html');
+        const checks = {
+            longLineStaysTogether: first.top === last.top && last.right > viewport.right,
+            explicitLineBreak: next.top > first.top && next.left === first.left,
+            scrollsWithinBlock,
+            paragraphWraps,
+            caretStaysVisible: block.scrollLeft > 0 && caret.right <= rightEdge,
+            preservesCode: saved.querySelector('pre code').textContent ===
+                longLine + ' // edited\n    return value;',
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
+        """#, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
     @Test(arguments: [ColorScheme.light, .dark])
     func `table cells use compact spacing and subtle theme colors`(scheme: ColorScheme) async throws {
         let host = WebViewTestHost()
