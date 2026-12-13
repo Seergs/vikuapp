@@ -10,6 +10,7 @@ nonisolated enum UITestScenario: String, Codable {
     case multiAccount
     case capabilityLimited
     case descriptionEditor
+    case longDescriptionEditor
 
     var instances: [InstanceAccount] {
         let primary = Self.account(number: 1, name: "UI Test Account", host: "ui-testing.invalid")
@@ -65,6 +66,16 @@ nonisolated enum UITestFixtures {
         </ul>
         """
         let imageOnly = #"<p><img src="/api/v2/tasks/2/attachments/1" alt="Test image"></p>"#
+        let overdueDescription: String
+        switch scenario {
+        case .descriptionEditor:
+            overdueDescription = imageDescription
+        case .longDescriptionEditor:
+            let paragraphs = (1 ... 40).map { "<p>Paragraph \($0) in a long description.</p>" }.joined()
+            overdueDescription = "<p>Start of the description</p>\(paragraphs)<p>End of the description</p>"
+        default:
+            overdueDescription = imageOnly
+        }
         return [
             VikunjaTask(
                 id: 1, title: "UI Test: Plan today",
@@ -74,7 +85,7 @@ nonisolated enum UITestFixtures {
             ),
             VikunjaTask(
                 id: 2, title: "UI Test: Review overdue",
-                description: scenario == .descriptionEditor ? imageDescription : imageOnly,
+                description: overdueDescription,
                 dueDate: calendar.date(byAdding: .day, value: -1, to: noon), projectID: 1,
             ),
         ]

@@ -162,6 +162,7 @@ function installCaretVisibility(editor) {
   const { view } = editor
   const viewport = window.visualViewport
   let resizeTimer
+  let bottomOcclusion = 0
 
   function schedule() {
     window.clearTimeout(resizeTimer)
@@ -173,7 +174,8 @@ function installCaretVisibility(editor) {
       if (height <= 0 || !(selection instanceof TextSelection) || !selection.empty) return
 
       const visibleTop = viewport?.offsetTop ?? 0
-      const visibleBottom = visibleTop + height
+      const visibleBottom = visibleTop + height - bottomOcclusion
+      if (visibleBottom <= visibleTop) return
       const caret = view.coordsAtPos(selection.head)
       if (caret.top < visibleTop) {
         window.scrollBy(0, Math.floor(caret.top - visibleTop))
@@ -190,6 +192,17 @@ function installCaretVisibility(editor) {
     viewport?.removeEventListener('resize', schedule)
     window.clearTimeout(resizeTimer)
   })
+
+  return height => {
+    if (bottomOcclusion === height) return
+    bottomOcclusion = height
+    document.documentElement.style.setProperty('--bottom-occlusion', `${height}px`)
+    view.setProps({
+      scrollThreshold: { top: 0, right: 0, bottom: height, left: 0 },
+      scrollMargin: { top: 5, right: 5, bottom: height + 5, left: 5 },
+    })
+    if (height > 0) schedule()
+  }
 }
 
 function installCodeKeyboard(editor, refreshNativeKeyboard) {
@@ -240,6 +253,7 @@ export function mountEditor(configuration) {
   const mounted = window.editorBridge.editor
   if (mounted) {
     configurePlaceholder(mounted.view.dom, configuration.placeholder)
+    window.editorBridge.setBottomOcclusion(configuration.bottomOcclusion ?? 0)
     window.editorBridge.refreshTableControls()
     if (mounted.isEditable !== configuration.isEditable) {
       mounted.setEditable(configuration.isEditable, false)
@@ -269,7 +283,8 @@ export function mountEditor(configuration) {
     load: source => window.webkit?.messageHandlers?.editorImage?.postMessage(source),
   }, configuration.tableLabels)
   editor.setEditable(configuration.isEditable, false)
-  installCaretVisibility(editor)
+  window.editorBridge.setBottomOcclusion = installCaretVisibility(editor)
+  window.editorBridge.setBottomOcclusion(configuration.bottomOcclusion ?? 0)
   const tableControls = installTableControls(editor, () => documentID)
   window.editorBridge.refreshTableControls = tableControls.refresh
   window.editorBridge.executeTableAction = tableControls.execute

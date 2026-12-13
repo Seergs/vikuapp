@@ -11,6 +11,7 @@ final class UITestApp {
         case multiAccount
         case capabilityLimited
         case descriptionEditor
+        case longDescriptionEditor
     }
 
     struct Presentation {
