@@ -3,20 +3,33 @@ import Foundation
 /// Editor presentation and the current HTML draft; no credentials enter WebKit.
 struct TiptapEditorState: Decodable, Equatable {
     let focused: Bool
+    let toolbarActive: Bool
     let isEmpty: Bool?
-    let active: [String]
+    let formatPanelOpen: Bool
+    let hasTextSelection: Bool
+    let inTable: Bool
+    let hasHeaderRow: Bool
+    let active: Set<TiptapFormattingButton>
+    let availableCommands: Set<TiptapFormattingButton>
     let blockStyle: TiptapBlockStyle?
-    let canUndo: Bool
-    let canRedo: Bool
     let documentID: UUID
     var html: String?
 
-    func isEnabled(_ button: TiptapFormattingButton) -> Bool {
-        switch button {
-        case .undo: canUndo
-        case .redo: canRedo
-        default: true
+    enum ToolbarMode {
+        case base
+        case text
+        case table
+        case format
+    }
+
+    var toolbarMode: ToolbarMode {
+        if formatPanelOpen {
+            return .format
         }
+        if hasTextSelection {
+            return .text
+        }
+        return inTable ? .table : .base
     }
 }
 
@@ -33,19 +46,33 @@ enum TiptapBlockStyle: Int, Decodable {
 enum TiptapFormattingCommand: Equatable {
     case button(TiptapFormattingButton)
     case blockStyle(TiptapBlockStyle)
+    case openFormatPanel
+    case closeFormatPanel
 }
 
-enum TiptapFormattingButton: String {
+enum TiptapFormattingButton: String, Decodable {
     case bold
     case italic
     case underline
+    case strike
+    case code
     case bulletList
     case orderedList
     case taskList
+    case indent
+    case outdent
+    case blockquote
     case codeBlock
+    case horizontalRule
     case table
-    case undo
-    case redo
+    case addRowAfter
+    case addColumnAfter
+    case addRowBefore
+    case addColumnBefore
+    case toggleHeaderRow
+    case deleteRow
+    case deleteColumn
+    case deleteTable
     case dismissKeyboard
 }
 

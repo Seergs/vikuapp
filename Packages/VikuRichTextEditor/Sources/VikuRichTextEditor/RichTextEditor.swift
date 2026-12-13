@@ -115,7 +115,7 @@ public struct RichTextEditor: View {
 
     @ViewBuilder
     private var toolbar: some View {
-        if let presentation, presentation.documentID == document.id, showsToolbar(presentation) {
+        if isEnabled, let presentation, presentation.documentID == document.id, showsToolbar(presentation) {
             VStack(spacing: VikuSpacing.xs) {
                 if commandFailed {
                     Text("Could not apply formatting.", bundle: .module)
@@ -134,7 +134,7 @@ public struct RichTextEditor: View {
 
     private func showsToolbar(_ state: TiptapEditorState) -> Bool {
         #if os(iOS)
-        state.focused
+        state.toolbarActive || state.formatPanelOpen
         #else
         true
         #endif
