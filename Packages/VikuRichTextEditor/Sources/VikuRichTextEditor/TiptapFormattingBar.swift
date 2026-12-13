@@ -4,6 +4,7 @@ import VikuDesignSystem
 /// SwiftUI controls float above the keyboard using the host's keyboard safe area.
 struct TiptapFormattingBar: View {
     let state: TiptapEditorState
+    let imageMenu: AnyView?
     let onCommand: (TiptapFormattingCommand) -> Void
     @Environment(\.vikuPalette) private var palette
 
@@ -37,6 +38,17 @@ struct TiptapFormattingBar: View {
                 }
             }
             .scrollIndicators(.hidden)
+            if let imageMenu {
+                Menu {
+                    imageMenu
+                } label: {
+                    toolbarIcon("photo.badge.plus")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityLabel(Text("Insert Image", bundle: .module))
+                .accessibilityIdentifier("descriptionEditor.insertImage")
+            }
             #if os(iOS)
             commandButton(.dismissKeyboard)
             #endif

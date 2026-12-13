@@ -864,6 +864,12 @@ Open threads:
   The editor uses the same account-scoped loader as TaskDetail for inline
   image previews. The preview stays in the editing view, so an unavailable
   image retains its original attachment reference when saved offline.
+  Insert Image uses the native attachment picker and requires a connection
+  and a synced task. A confirmed upload adds the file to the task's attachments
+  immediately. The editor inserts only the reference into the local draft.
+  Discard and undo remove references from the draft; the uploaded file remains
+  in Attachments. Retrying an insertion that failed after confirmation reuses
+  that attachment.
 - **`SessionManager`** (a single source of truth for the active account's live
   `APIClient` + `CapabilityProvider`) and **OIDC** are still unbuilt — today
   each `AppContainer` factory builds its own repository per screen from the

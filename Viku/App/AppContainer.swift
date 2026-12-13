@@ -613,6 +613,7 @@ final class AppContainer {
             taskChangeBroadcaster: taskChangeCenter,
             conflictResolver: taskConflictResolver(for: account),
             descriptionDraftRepository: repository,
+            instanceURL: account.baseURL,
         )
     }
 
