@@ -166,8 +166,18 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertTrue(addColumn.isEnabled)
         XCTAssertTrue(app.staticTexts["Table"].exists)
         XCTAssertFalse(insert.exists)
-        addRow.tap()
-        addColumn.tap()
+        let webView = app.webViews.firstMatch
+        let appendRow = webView.buttons["Append Row"]
+        let appendColumn = webView.buttons["Append Column"]
+        XCTAssertTrue(appendRow.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(appendColumn.isHittable)
+        appendRow.tap()
+        appendColumn.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+
+        chooseTableAction("Move Right", from: "Column Actions", in: app)
+        chooseTableAction("Move Left", from: "Column Actions", in: app)
+        chooseTableAction("Insert Below", from: "Row Actions", in: app)
 
         let tableOptions = app.buttons["Table Options"]
         tableOptions.tap()
@@ -189,6 +199,18 @@ final class TaskDescriptionEditorTests: XCTestCase {
         deleteTable.tap()
         XCTAssertTrue(insert.waitForExistence(timeout: 5))
         XCTAssertFalse(addRow.exists)
+    }
+
+    private func chooseTableAction(_ action: String, from menu: String, in app: XCUIApplication) {
+        let control = app.buttons[menu]
+        XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        control.tap()
+
+        let item = app.buttons[action]
+        XCTAssertTrue(item.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(item.isEnabled)
+        item.tap()
+        XCTAssertTrue(item.waitForNonExistence(timeout: 5))
     }
 
     private func dismissKeyboard(in app: XCUIApplication) {

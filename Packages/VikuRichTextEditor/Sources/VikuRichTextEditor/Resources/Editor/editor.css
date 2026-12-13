@@ -15,7 +15,7 @@ body {
   flex-direction: column;
   overflow-wrap: anywhere;
 }
-.tiptap { flex: 1; outline: none; }
+.tiptap { flex: 1; min-inline-size: 0; outline: none; }
 .tiptap .format-selection {
   background-color: color-mix(in srgb, var(--brand) 30%, transparent);
 }
@@ -49,9 +49,139 @@ li[data-type="taskItem"] > label { flex-shrink: 0; }
 li[data-type="taskItem"] > div { flex: 1; min-width: 0; }
 li[data-type="taskItem"] p { margin-block: var(--space-xs); }
 input[type="checkbox"] { accent-color: var(--brand); }
-table { border-collapse: collapse; width: 100%; table-layout: fixed; }
-th, td { border: 1px solid var(--secondary); padding: var(--space-sm); vertical-align: top; }
-th { background: var(--card); }
+.table-shell {
+  --table-bleed: 0px;
+  --table-strip: calc(var(--space-md) + var(--space-xs));
+  --table-gap: calc(var(--space-xxs) + 1px);
+  position: relative;
+}
+.tiptap > .table-shell.table-overflow { --table-bleed: var(--space-md); }
+.tableWrapper {
+  margin-inline: calc(-1 * var(--table-bleed));
+  overflow-x: auto;
+}
+.table-scroll-left::before, .table-scroll-right::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-block: calc(var(--space-md) + var(--table-gap)) calc(var(--table-strip) + var(--table-gap));
+  width: min(44px, 50%);
+  pointer-events: none;
+}
+.table-scroll-left::before {
+  left: calc(-1 * var(--table-bleed));
+  background: linear-gradient(to right, var(--page), transparent);
+}
+.table-scroll-right::after {
+  right: calc(-1 * var(--table-bleed));
+  background: linear-gradient(to left, var(--page), transparent);
+}
+.table-layout {
+  /* Keep column sizing based on the text width, even once the viewport reaches the screen edges. */
+  inline-size: calc(100% - 2 * var(--table-bleed));
+  --table-marker-length: calc(var(--table-strip) + var(--space-xs));
+  --table-marker-background: color-mix(in srgb, var(--text) 14%, var(--card));
+  display: grid;
+  position: relative;
+  grid-template-columns: var(--space-md) minmax(min-content, 1fr) var(--table-strip);
+  grid-template-rows: var(--space-md) auto var(--table-strip);
+  gap: var(--table-gap);
+}
+.table-layout > table { grid-area: 2 / 2; }
+.table-add-column { grid-area: 2 / 3; }
+.table-add-row { grid-area: 3 / 2; }
+.table-add-column, .table-add-row {
+  appearance: none;
+  visibility: hidden;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--radius) / 2);
+  background-color: color-mix(in srgb, var(--brand) 7%, transparent);
+  color: var(--brand);
+  font: inherit;
+}
+.table-plus-icon {
+  position: relative;
+  width: 12px;
+  height: 12px;
+}
+.table-plus-icon::before, .table-plus-icon::after {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: translateY(-50%);
+}
+.table-plus-icon::after { transform: translateY(-50%) rotate(90deg); }
+.table-column-marker, .table-row-marker {
+  visibility: hidden;
+  appearance: none;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: calc(var(--space-md) / 2);
+  padding: 0;
+  background-color: var(--table-marker-background);
+  color: color-mix(in srgb, var(--secondary) 68%, var(--table-marker-background));
+  pointer-events: none;
+}
+.table-column-marker::before, .table-row-marker::before {
+  content: "";
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: -5px 0 currentColor, 5px 0 currentColor;
+}
+.table-row-marker::before { transform: rotate(90deg); }
+.table-column-marker {
+  width: var(--table-marker-length);
+  height: var(--space-md);
+  top: calc(var(--space-md) / 2);
+  left: var(--table-column-center);
+  transform: translate(-50%, -50%);
+}
+.table-row-marker {
+  width: var(--space-md);
+  height: var(--table-marker-length);
+  top: var(--table-row-center);
+  left: calc(var(--space-md) / 2);
+  transform: translate(-50%, -50%);
+}
+.tiptap[contenteditable="true"].ProseMirror-focused .table-active > :is(button, span),
+.tiptap[contenteditable="true"] .table-active:focus-within > :is(button, span) { visibility: visible; }
+table {
+  --table-grid: color-mix(in srgb, var(--text) 13%, var(--card));
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 1px;
+  border: 0.5px solid var(--table-grid);
+  border-radius: calc(var(--radius) / 2);
+  overflow: hidden;
+  background-color: var(--table-grid);
+}
+th, td {
+  /* Keep words in the column's intrinsic width, with a fallback for oversized tokens. */
+  overflow-wrap: break-word;
+  padding: calc(var(--space-xxs) + 1px) var(--space-sm);
+  vertical-align: middle;
+}
+td { background-color: var(--card); }
+th {
+  background-color: color-mix(in srgb, var(--card) 92%, color-mix(in srgb, var(--text), var(--table-tint)));
+  text-align: left;
+  font-weight: 500;
+}
+.tiptap.ProseMirror-focused .focused-table-cell { box-shadow: inset 0 0 0 2px var(--brand); }
+/* Bound the intrinsic width of cell content while allowing the table itself to scroll. */
+:is(th, td) > * { max-inline-size: 14em; }
+:is(th, td) > p:first-child { margin-block-start: 0; }
+:is(th, td) > p:last-child { margin-block-end: 0; }
 img { max-width: 100%; height: auto; }
 .editor-image { width: fit-content; max-width: 100%; }
 .editor-image img { display: block; }

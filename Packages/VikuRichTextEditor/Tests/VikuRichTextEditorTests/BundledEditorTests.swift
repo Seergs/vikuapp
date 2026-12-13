@@ -113,6 +113,325 @@ struct BundledEditorTests {
         #expect(result == "compact")
     }
 
+    @Test(arguments: [ColorScheme.light, .dark])
+    func `table cells use compact spacing and subtle theme colors`(scheme: ColorScheme) async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        let configuration = TiptapConfiguration(
+            palette: .standard, environment: environment, bodySize: 17, headingSize: 22,
+        )
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        bridge.loadDocument(
+            '<table><tr><th>Header</th></tr><tr><td>Cell</td></tr>' +
+            '<tr><td data-background-color="#e03131">Colored</td></tr></table>', 'table-style'
+        );
+        const editor = bridge.editor.view.dom;
+        const tableStyle = getComputedStyle(editor.querySelector('table'));
+        const cell = editor.querySelector('td');
+        const cellStyle = getComputedStyle(cell);
+        const headerStyle = getComputedStyle(editor.querySelector('th'));
+        const paragraphStyle = getComputedStyle(cell.firstElementChild);
+        const columnMarker = getComputedStyle(editor.querySelector('.table-column-marker'));
+        const rowMarker = getComputedStyle(editor.querySelector('.table-row-marker'));
+        const context = document.createElement('canvas').getContext('2d');
+        function sample(color) {
+            context.clearRect(0, 0, 1, 1);
+            context.fillStyle = color;
+            context.fillRect(0, 0, 1, 1);
+            const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+            return { brightness: (red + green + blue) / 3, blueTint: blue - red };
+        }
+        const body = sample(cellStyle.backgroundColor);
+        const header = sample(headerStyle.backgroundColor);
+        const border = sample(tableStyle.backgroundColor);
+        const gridBorder = parseFloat(tableStyle.borderTopWidth);
+        const markerBackground = sample(columnMarker.backgroundColor).brightness;
+        const markerIcon = sample(columnMarker.color).brightness;
+        const secondary = sample(configuration.theme.secondary).brightness;
+        const coloredCell = editor.querySelector('td[data-background-color]');
+        const checks = {
+            bodyUsesCard: cellStyle.backgroundColor !== headerStyle.backgroundColor &&
+                body.brightness === sample(configuration.theme.card).brightness,
+            headerBlueGray: header.blueTint > body.blueTint && Math.abs(header.brightness - body.brightness) < 20,
+            borderSubtle: Math.abs(border.brightness - body.brightness) <
+                Math.abs(sample(configuration.theme.text).brightness - body.brightness) * 0.16,
+            headerTypography: headerStyle.textAlign === 'left' && headerStyle.fontWeight === '500',
+            verticallyCentered: cellStyle.verticalAlign === 'middle' && headerStyle.verticalAlign === 'middle',
+            softerMarkers: Math.abs(markerIcon - markerBackground) < Math.abs(secondary - markerBackground),
+            paddedMarkers: columnMarker.width === '24px' && rowMarker.height === '24px',
+            roundedMarkers: columnMarker.borderRadius === '8px' && rowMarker.borderRadius === '8px',
+            roundedGrid: parseFloat(tableStyle.borderRadius) > 0 && tableStyle.borderSpacing === '1px' &&
+                gridBorder > 0 && gridBorder <= 1 && tableStyle.borderTopColor === tableStyle.backgroundColor,
+            compact: parseFloat(cellStyle.paddingTop) < parseFloat(cellStyle.paddingLeft) &&
+                cellStyle.paddingTop === '3px' && paragraphStyle.marginTop === '0px' &&
+                paragraphStyle.marginBottom === '0px',
+            customColorPreserved: getComputedStyle(coloredCell).backgroundColor === 'rgb(224, 49, 49)',
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, body, header, border});
+        """, arguments: configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `focused table cell uses the palette brand and follows the cursor`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let configuration = TiptapConfiguration(
+            palette: .forest, environment: EnvironmentValues(), bodySize: 17, headingSize: 22,
+        )
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const html = '<table><tr><th>Heading</th><td>Body</td></tr></table><p><a href="/example">Outside</a></p>';
+        bridge.loadDocument(html, 'table-focus');
+        const editor = bridge.editor;
+        const root = editor.view.dom;
+        const focusedCell = () => root.querySelector('.focused-table-cell');
+        const brand = getComputedStyle(root.querySelector('a')).color;
+        const hasBrandOutline = () => {
+            const shadow = getComputedStyle(focusedCell()).boxShadow;
+            return shadow.includes(brand) && shadow.includes('2px');
+        };
+        const before = editor.getHTML();
+
+        editor.view.focus();
+        const headingOutlined = focusedCell()?.textContent === 'Heading' && hasBrandOutline();
+        function select(text) {
+            editor.state.doc.descendants((node, position) => {
+                if (node.isText && node.text === text) editor.commands.setTextSelection(position);
+            });
+        }
+        select('Body');
+        const bodyOutlined = focusedCell()?.textContent === 'Body' && hasBrandOutline();
+        root.blur();
+        const blurred = getComputedStyle(focusedCell()).boxShadow === 'none';
+        select('Outside');
+        const cleared = focusedCell() === null;
+        const checks = {headingOutlined, bodyOutlined, blurred, cleared, htmlUnchanged: editor.getHTML() === before};
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
+        """, arguments: configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `inline controls append at the edges and wide tables scroll independently`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const html = '<table><tr><th>A</th><th>B</th></tr><tr><td>C</td><td>D</td></tr></table><p>Outside</p>';
+        bridge.loadDocument(html, 'table-controls');
+        const editor = bridge.editor;
+        const root = editor.view.dom;
+        document.body.style.width = '320px';
+        const wrapper = root.querySelector('.tableWrapper');
+        const table = wrapper.querySelector('table');
+        const addColumn = wrapper.querySelector('.table-add-column');
+        const addRow = wrapper.querySelector('.table-add-row');
+        const columnMarker = wrapper.querySelector('.table-column-marker');
+        const rowMarker = wrapper.querySelector('.table-row-marker');
+        const visible = element => getComputedStyle(element).visibility === 'visible';
+        const matrix = () => [...table.rows].map(row => [...row.cells].map(cell => cell.textContent));
+        const hiddenBeforeFocus = !visible(addColumn) && !visible(addRow);
+        editor.view.focus();
+        await Promise.resolve();
+        const narrowFits = wrapper.scrollWidth === wrapper.clientWidth;
+        const visibleOnFocus = [addColumn, addRow, columnMarker, rowMarker].every(visible);
+        const plusCentered = [addColumn, addRow].every(button => {
+            const area = button.getBoundingClientRect();
+            const icon = button.firstElementChild.getBoundingClientRect();
+            return Math.abs(area.left + area.width / 2 - icon.left - icon.width / 2) < 1 &&
+                Math.abs(area.top + area.height / 2 - icon.top - icon.height / 2) < 1;
+        });
+
+        addColumn.click();
+        const wideScrolls = wrapper.scrollLeft > 0 && document.body.scrollWidth === document.body.clientWidth;
+        addRow.click();
+        const matrixAfterAppend = JSON.stringify(matrix());
+        const caretRetained = editor.state.selection.$head.parent.textContent === 'A';
+
+        editor.state.doc.descendants((node, position) => {
+            if (node.isText && node.text === 'D') editor.commands.setTextSelection(position);
+        });
+        await Promise.resolve();
+        const cell = table.rows[1].cells[1].getBoundingClientRect();
+        const column = columnMarker.getBoundingClientRect();
+        const row = rowMarker.getBoundingClientRect();
+        const markersFollow = Math.abs(column.left + column.width / 2 - cell.left - cell.width / 2) < 1 &&
+            Math.abs(row.top + row.height / 2 - cell.top - cell.height / 2) < 1;
+        const outside = root.querySelector(':scope > p');
+        editor.commands.setTextSelection(editor.view.posAtDOM(outside, 0));
+        const hiddenOutside = !visible(addColumn) && !visible(addRow);
+        const serialized = editor.getHTML();
+        const checks = {
+            hiddenBeforeFocus, visibleOnFocus, plusCentered, narrowFits, wideScrolls, caretRetained,
+            markersFollow, hiddenOutside,
+            appendedAtEdges: matrixAfterAppend === '[["A","B",""],["C","D",""],["","",""]]',
+            controlsExcluded: !serialized.includes('<button') && !serialized.includes('table-row-marker'),
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, matrixAfterAppend});
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `tables fit short text and wrap long content within scrollable columns`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const root = bridge.editor.view.dom;
+        document.body.style.width = '352px';
+        const sentence = 'Texto largo con varias palabras que deberían ajustarse en los espacios. '.repeat(40);
+        const url = 'https://example.com/' + 'a'.repeat(160);
+        const twoColumns = '<tr><th>Responsable</th><th>Estado</th></tr><tr><td>Ana</td><td>En curso</td></tr>';
+        bridge.loadDocument('<table>' + twoColumns + '</table>', 'short-table');
+        const wrapper = () => root.querySelector('.tableWrapper');
+        function lineCount(node) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => rect.top)).size;
+        }
+
+        await Promise.resolve();
+        const narrowFits = wrapper().scrollWidth === wrapper().clientWidth;
+        const shortValuesStayWhole = [...root.querySelectorAll('th > p, td > p')].every(p => lineCount(p) === 1);
+        const headerCells = '<th>Responsable</th><th>Instrucciones</th><th>Documentación</th>';
+        const longCells = '<td>Ana</td><td>' + sentence + '</td><td><a href="' + url + '">' + url + '</a></td>';
+        bridge.loadDocument('<table><tr>' + headerCells + '</tr><tr>' + longCells + '</tr></table>', 'wide-table');
+
+        await Promise.resolve();
+        const pageFits = document.body.scrollWidth === document.body.clientWidth;
+        const wideScrolls = wrapper().scrollWidth > wrapper().clientWidth && pageFits;
+        const headersStayWhole = [...root.querySelectorAll('th > p')].every(p => lineCount(p) === 1);
+        const [description, link] = [...root.querySelectorAll('td > p')].slice(1);
+        const longContentWraps = [description, link].every(p => lineCount(p) > 1 && p.scrollWidth === p.clientWidth);
+        const cappedContent = [description, link].every(p =>
+            p.clientWidth <= parseFloat(getComputedStyle(p).fontSize) * 14
+        );
+        wrapper().scrollLeft = wrapper().scrollWidth;
+        const checks = { narrowFits, shortValuesStayWhole, wideScrolls, headersStayWhole, longContentWraps,
+            cappedContent, reachesEnd: wrapper().scrollLeft > 0 };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `only wide tables reach the edges and fade toward hidden columns`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        document.body.style.width = '352px';
+        const row = count => '<table><tr>' + '<td>Cell</td>'.repeat(count) + '</tr></table>';
+        bridge.loadDocument('<p>Text</p>' + row(2) + row(6), 'table-bleed');
+        const editor = bridge.editor;
+        await Promise.resolve();
+        const [narrow, wide] = editor.view.dom.querySelectorAll('.table-shell');
+        const [narrowViewport, wideViewport] = [narrow, wide].map(shell => shell.firstElementChild);
+        const text = editor.view.dom.querySelector('p').getBoundingClientRect();
+        const page = document.body.getBoundingClientRect();
+        const narrowBox = narrowViewport.getBoundingClientRect();
+        const wideBox = wideViewport.getBoundingClientRect();
+        const near = (first, second) => Math.abs(first - second) < 1;
+        const fade = (shell, side) => getComputedStyle(shell, side);
+        const visible = (shell, side) => fade(shell, side).content !== 'none';
+        const edges = () => [visible(wide, '::before'), visible(wide, '::after')].join(',');
+        function scrollTo(offset) {
+            wideViewport.scrollLeft = offset;
+            wideViewport.dispatchEvent(new Event('scroll'));
+        }
+
+        const narrowStaysInset = near(narrowBox.left, text.left) && near(narrowBox.right, text.right);
+        const narrowHasNoFades = !visible(narrow, '::before') && !visible(narrow, '::after');
+        const wideReachesEdges = near(wideBox.left, page.left) && near(wideBox.right, page.right);
+        const partiallyVisible = [...wideViewport.querySelectorAll('td')].some(cell => {
+            const rect = cell.getBoundingClientRect();
+            return rect.left < wideBox.right && rect.right > wideBox.right;
+        });
+        const start = edges();
+        const rightFade = fade(wide, '::after');
+        const isGradient = rightFade.width === '44px' && rightFade.backgroundImage.includes('linear-gradient') &&
+            rightFade.boxShadow === 'none' && rightFade.pointerEvents === 'none';
+        const end = wideViewport.scrollWidth - wideViewport.clientWidth;
+        scrollTo(end / 2);
+        const middle = edges();
+        scrollTo(end);
+        const finish = edges();
+
+        document.body.style.width = '720px';
+        const lastCell = wide.querySelector('td:last-child > p');
+        editor.commands.setTextSelection(editor.view.posAtDOM(lastCell, 0));
+        await Promise.resolve();
+        const resetWhenFitting = !visible(wide, '::before') && !visible(wide, '::after') &&
+            near(wideViewport.getBoundingClientRect().left, text.left);
+        const checks = { narrowStaysInset, narrowHasNoFades, wideReachesEdges, partiallyVisible, isGradient,
+            fadesFollowScroll: start === 'false,true' && middle === 'true,true' && finish === 'true,false',
+            resetWhenFitting };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `native table requests track the selected cell and reject stale commands`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        let current;
+        Object.defineProperty(window, 'webkit', { value: {
+            messageHandlers: { editorTableControls: { postMessage: state => { current = state; } } }
+        } });
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const source = '<table><tr><th>A</th><th>B</th></tr><tr><td>C</td><td>D</td></tr></table>';
+        bridge.loadDocument(source, 'table-menu');
+        const editor = bridge.editor;
+        const root = editor.view.dom;
+        root.style.width = '320px';
+        editor.view.focus();
+        const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+        await settle();
+        const rows = () => [...root.querySelector('table').rows].map(row =>
+            [...row.cells].map(cell => cell.textContent).join('')).join('/');
+        const caret = () => editor.state.selection.$head.parent.textContent;
+        const choose = async (axis, action) => {
+            const applied = bridge.executeTableAction(current.documentID, current.requestID, axis, action);
+            await settle();
+            return applied;
+        };
+        const checks = [];
+        checks.push(!current.column.enabled.includes('moveBefore'), current.column.enabled.includes('moveAfter'));
+        const stale = current.requestID;
+        checks.push(await choose('column', 'moveAfter'), rows() === 'BA/DC', caret() === 'A');
+        checks.push(!bridge.executeTableAction('table-menu', stale, 'column', 'remove'));
+        checks.push(await choose('column', 'moveBefore'), rows() === 'AB/CD');
+        checks.push(await choose('row', 'moveAfter'), rows() === 'CD/AB', caret() === 'A');
+        checks.push(await choose('row', 'moveBefore'), rows() === 'AB/CD');
+        checks.push(await choose('column', 'insertBefore'), await choose('column', 'insertAfter'));
+        checks.push(await choose('row', 'insertBefore'), await choose('row', 'insertAfter'));
+        const table = root.querySelector('table');
+        checks.push(table.rows.length === 4, table.rows[1].cells.length === 4, caret() === 'A');
+        checks.push(await choose('column', 'remove'), table.rows[1].cells.length === 3);
+        checks.push(await choose('row', 'remove'), table.rows.length === 3);
+        bridge.loadDocument('<table><tr><td>Only cell</td></tr></table>', 'single-cell');
+        editor.view.focus();
+        await settle();
+        checks.push(!current.row.enabled.includes('remove'), !current.column.enabled.includes('moveAfter'));
+        checks.push(!bridge.executeTableAction('table-menu', stale, 'column', 'remove'));
+        return checks.every(Boolean) ? 'verified' : JSON.stringify({checks, current});
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
     @Test
     func `checklist boxes align with the first text line including wrapped and nested items`() async throws {
         let host = WebViewTestHost()

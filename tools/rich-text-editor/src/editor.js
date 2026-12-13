@@ -4,12 +4,13 @@ import { findTable } from '@tiptap/pm/tables'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskList } from '@tiptap/extension-list'
-import { Table, TableRow } from '@tiptap/extension-table'
+import { TableRow } from '@tiptap/extension-table'
 import Superscript from '@tiptap/extension-superscript'
 import Subscript from '@tiptap/extension-subscript'
 import Highlight from '@tiptap/extension-highlight'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { AttachmentImage } from './attachment-image.js'
+import { EditorTable, installTableControls } from './table.js'
 import {
   IdentifiedTaskItem, ReplyBlockquote, ColoredTableCell, ColoredTableHeader,
   ExistingUserMention, additionalLinkProtocols,
@@ -51,7 +52,7 @@ const FormatPanelSelection = Extension.create({
   },
 })
 
-export function createEditor(element, content, onUpdate = () => {}, imagePreview) {
+export function createEditor(element, content, onUpdate = () => {}, imagePreview, tableLabels) {
   return new Editor({
     element,
     content,
@@ -69,7 +70,7 @@ export function createEditor(element, content, onUpdate = () => {}, imagePreview
         // The live NodeView needs the same selector as serialized checklist items.
         HTMLAttributes: { 'data-type': 'taskItem' },
       }),
-      Table.configure({ resizable: false }), TableRow, ColoredTableCell, ColoredTableHeader,
+      EditorTable.configure({ resizable: false, labels: tableLabels }), TableRow, ColoredTableCell, ColoredTableHeader,
       ExistingUserMention,
       AttachmentImage.configure({ allowBase64: true, imagePreview }),
       compatibilityMark(Superscript),
@@ -165,6 +166,7 @@ export function mountEditor(configuration) {
   const mounted = window.editorBridge.editor
   if (mounted) {
     configurePlaceholder(mounted.view.dom, configuration.placeholder)
+    window.editorBridge.refreshTableControls()
     if (mounted.isEditable !== configuration.isEditable) {
       mounted.setEditable(configuration.isEditable, false)
       if (!configuration.isEditable) mounted.view.dom.blur()
@@ -191,8 +193,11 @@ export function mountEditor(configuration) {
   }, {
     labels: configuration.imageLabels,
     load: source => window.webkit?.messageHandlers?.editorImage?.postMessage(source),
-  })
+  }, configuration.tableLabels)
   editor.setEditable(configuration.isEditable, false)
+  const tableControls = installTableControls(editor, () => documentID)
+  window.editorBridge.refreshTableControls = tableControls.refresh
+  window.editorBridge.executeTableAction = tableControls.execute
   const input = editor.view.dom
   input.setAttribute('aria-label', configuration.editorLabel)
   input.setAttribute('role', 'textbox')
@@ -265,6 +270,7 @@ export function mountEditor(configuration) {
       originalDocument = editor.state.doc
       documentID = id
       root.hidden = false
+      tableControls.refresh()
     } finally {
       importing = false
     }
