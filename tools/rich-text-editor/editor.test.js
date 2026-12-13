@@ -292,3 +292,74 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
 
   editor.destroy()
 })
+
+test('block style commands apply H1–H6, preserve the selection, and restore paragraph formatting', async () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  // jsdom has no layout to scroll when the editor restores focus.
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  const source = '<p><strong>Format me</strong></p><p>Keep this paragraph</p>'
+  bridge.loadDocument(source, 'styles')
+  editor.commands.setTextSelection({ from: 1, to: 7 })
+  const selection = editor.state.selection.toJSON()
+  assert.equal(messages.at(-1).blockStyle, 0)
+
+  for (const level of [1, 2, 3, 4, 5, 6]) {
+    assert.equal(bridge.execute('setBlockStyle', 'styles', level), true)
+    assert.equal(messages.at(-1).blockStyle, level)
+    assert.equal(messages.at(-1).html, source.replace(
+      '<p><strong>Format me</strong></p>', `<h${level}><strong>Format me</strong></h${level}>`,
+    ))
+    assert.deepEqual(editor.state.selection.toJSON(), selection)
+  }
+  await new Promise(requestAnimationFrame)
+  assert.equal(document.activeElement, editor.view.dom)
+
+  for (const level of [-1, 7, '2', null]) {
+    assert.equal(bridge.execute('setBlockStyle', 'styles', level), false)
+  }
+  assert.equal(bridge.execute('setBlockStyle', 'other-document', 2), false)
+  const editsBefore = messages.filter(state => state.html !== undefined).length
+  assert.equal(bridge.execute('setBlockStyle', 'styles', 6), true)
+  assert.equal(editor.state.doc.firstChild.attrs.level, 6)
+  assert.equal(messages.filter(state => state.html !== undefined).length, editsBefore)
+
+  const headingHTML = editor.getHTML()
+  bridge.loadDocument(headingHTML, 'reopened')
+  assert.equal(messages.at(-1).blockStyle, 6)
+  assert.equal(messages.at(-1).html, undefined)
+  editor.commands.setTextSelection({ from: 1, to: 15 })
+  assert.equal(messages.at(-1).blockStyle, null)
+  editor.commands.setTextSelection(15)
+  assert.equal(messages.at(-1).blockStyle, 0)
+  editor.commands.setTextSelection(1)
+  assert.equal(messages.at(-1).blockStyle, 6)
+
+  assert.equal(bridge.execute('setBlockStyle', 'reopened', 0), true)
+  assert.equal(messages.at(-1).blockStyle, 0)
+  assert.equal(messages.at(-1).html, source)
+  assert.equal(bridge.execute('undo', 'reopened'), true)
+  assert.equal(messages.at(-1).blockStyle, 6)
+  assert.equal(messages.at(-1).html, headingHTML)
+  editor.destroy()
+})
+
+test('typing five or six hashes followed by a space creates the matching heading', () => {
+  const editor = editorFor('<p></p>')
+  for (const level of [5, 6]) {
+    editor.commands.setContent(`<p>${'#'.repeat(level)}</p>`)
+    const position = level + 1
+    editor.commands.setTextSelection(position)
+    const handled = editor.view.someProp('handleTextInput', handler =>
+      handler(editor.view, position, position, ' ', () => editor.state.tr.insertText(' ')),
+    )
+    assert.equal(handled, true)
+    editor.commands.insertContent('Heading')
+    assert.equal(parse(editor.getHTML()).body.firstElementChild.outerHTML, `<h${level}>Heading</h${level}>`)
+  }
+  editor.destroy()
+})
