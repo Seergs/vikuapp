@@ -167,6 +167,42 @@ struct BundledEditorTests {
         #expect(result == "verified")
     }
 
+    @Test
+    func `keyboard assistance follows the caret without changing the document`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        bridge.loadDocument('<p>Before</p><pre><code>let</code></pre><p>After</p>', 'keyboard');
+        const editor = bridge.editor;
+        const input = editor.view.dom;
+        const originalHTML = editor.getHTML();
+        const traits = () => ['autocorrect', 'autocapitalize', 'spellcheck', 'writingsuggestions']
+            .map(name => input.getAttribute(name));
+        const isDefault = () => traits().every(value => value === null);
+        const isDisabled = () => traits().join(',') === 'off,off,false,false';
+        editor.view.focus();
+        const startsInProse = isDefault();
+        editor.commands.setTextSelection(10);
+        const codeDisablesAssistance = isDisabled();
+        const caretStaysInCode = editor.state.selection.head === 10 &&
+            input.querySelector('code').contains(window.getSelection().anchorNode);
+        editor.commands.setTextSelection(14);
+        const proseRestoresAssistance = isDefault();
+        const focusSurvives = document.activeElement === input;
+        const documentUnchanged = editor.getHTML() === originalHTML && !editor.can().undo();
+        bridge.loadDocument('<pre><code>let</code></pre>', 'starts-in-code');
+        const codeReadyBeforeFocus = isDisabled() && document.activeElement !== input;
+        bridge.loadDocument('<p>Before</p>', 'starts-in-prose');
+        const proseReadyBeforeFocus = isDefault();
+        const checks = {startsInProse, codeDisablesAssistance, caretStaysInCode, proseRestoresAssistance,
+            focusSurvives, documentUnchanged, codeReadyBeforeFocus, proseReadyBeforeFocus};
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
     @Test(arguments: [ColorScheme.light, .dark])
     func `table cells use compact spacing and subtle theme colors`(scheme: ColorScheme) async throws {
         let host = WebViewTestHost()

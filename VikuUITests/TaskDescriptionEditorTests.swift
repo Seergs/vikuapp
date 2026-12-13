@@ -2,6 +2,43 @@ import XCTest
 
 @MainActor
 final class TaskDescriptionEditorTests: XCTestCase {
+    func testCodeBlockKeepsTypedTextAndRestoresKeyboardAssistance() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let detail = application.launch(scenario: .descriptionEditor).openTask("UI Test: Plan today")
+        let app = detail.app
+        let placeholder = app.buttons["Add description..."]
+        XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+        placeholder.tap()
+
+        let keyboard = app.keyboards.firstMatch
+        let editor = app.webViews.firstMatch.textViews.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        let delete = XCUIKeyboardKey.delete.rawValue
+        editor.typeText("a" + delete)
+        let shift = keyboard.buttons["shift"]
+        let proseUsesAutoCapitalization = shift.isSelected
+
+        func toggleCodeBlock() {
+            app.buttons["descriptionEditor.insert"].tap()
+            app.buttons["Code Block"].firstMatch.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            editor.typeText("a" + delete)
+        }
+
+        toggleCodeBlock()
+        XCTAssertFalse(shift.isSelected)
+        for key in ["h", "o", "a", "l", "space"] {
+            keyboard.keys.matching(NSPredicate(format: "identifier == %@ OR label ==[c] %@", key, key)).firstMatch.tap()
+        }
+        XCTAssertEqual((editor.value as? String)?.trimmingCharacters(in: .newlines), "hoal ")
+
+        editor.typeText(String(repeating: delete, count: "hoal ".count))
+        toggleCodeBlock()
+        XCTAssertEqual(shift.isSelected, proseUsesAutoCapitalization)
+    }
+
     func testTappingDescriptionOpensSheetWithExplicitCancelAndSave() {
         continueAfterFailure = false
         let application = UITestApp()
