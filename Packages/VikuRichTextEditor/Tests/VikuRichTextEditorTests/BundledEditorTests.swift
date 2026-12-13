@@ -168,6 +168,51 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `focused caret stays visible when the editor shrinks before typing`() async throws {
+        let webConfiguration = WKWebViewConfiguration()
+        webConfiguration.websiteDataStore = .nonPersistent()
+        webConfiguration.preferences.inactiveSchedulingPolicy = .none
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 700), configuration: webConfiguration)
+        let host = WebViewTestHost(webView: webView)
+        try await host.load(#require(TiptapAssets.indexURL))
+        let initial = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const html = Array.from({length: 24}, (_, index) => '<p>Line ' + (index + 1) + '</p>').join('');
+        bridge.loadDocument(html, 'existing-description');
+        const editor = bridge.editor;
+        const caretPosition = editor.view.posAtDOM(editor.view.dom.children[13].firstChild, 3);
+        editor.commands.setTextSelection(caretPosition);
+        editor.view.dom.focus({preventScroll: true});
+        const caret = editor.view.coordsAtPos(caretPosition);
+        const viewportBottom = visualViewport.offsetTop + visualViewport.height;
+        return editor.view.hasFocus() && window.scrollY === 0 &&
+            caret.top > 325 && caret.bottom < viewportBottom ? 'ready' : 'invalid test geometry';
+        """, arguments: Self.configuration.arguments)
+        try #require(initial == "ready")
+
+        webView.frame.size.height = 325
+        let measureCaret = """
+        const editor = window.editorBridge.editor;
+        const {selection} = editor.state;
+        const caret = editor.view.coordsAtPos(selection.head);
+        const {height, offsetTop} = visualViewport;
+        if (height === 325 && caret.top >= offsetTop && caret.bottom <= offsetTop + height) {
+            return window.scrollY > 0 && selection.empty && selection.$head.parent.textContent === 'Line 14' &&
+                selection.$head.parentOffset === 3 && !editor.can().undo() ? 'visible' : 'editor state changed';
+        }
+        return JSON.stringify({height, offsetTop, caret, scrollY});
+        """
+        let deadline = ContinuousClock.now + .seconds(3)
+        var result = try await host.run(measureCaret)
+        while result != "visible", ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+            result = try await host.run(measureCaret)
+        }
+        #expect(result == "visible")
+    }
+
+    @Test
     func `keyboard assistance follows the caret without changing the document`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
@@ -752,12 +797,10 @@ private final class WebViewTestHost: NSObject, WKNavigationDelegate {
         configuration.websiteDataStore = .nonPersistent()
         self.webView = webView ?? WKWebView(frame: .zero, configuration: configuration)
         super.init()
-        if webView == nil {
-            self.webView.navigationDelegate = self
-        }
     }
 
     func load(_ url: URL) async throws {
+        webView.navigationDelegate = self
         try await withCheckedThrowingContinuation { continuation in
             loading = continuation
             timeout = Task { [weak self] in
