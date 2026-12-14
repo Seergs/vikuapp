@@ -3,7 +3,7 @@ import { Fragment, Slice } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { TaskItem } from '@tiptap/extension-list'
 import Blockquote from '@tiptap/extension-blockquote'
-import { TableCell } from '@tiptap/extension-table'
+import { TableCell, TableHeader } from '@tiptap/extension-table'
 
 // Match the stored identities used by Vikunja's web editor, without importing
 // its Vue views or adding authoring controls to the PoC.
@@ -91,21 +91,26 @@ function safeColor(value) {
     ? value.trim() : null
 }
 
-export const ColoredTableCell = TableCell.extend({
-  addAttributes() {
-    return {
-      ...this.parent?.(),
-      backgroundColor: {
-        default: null,
-        parseHTML: element => safeColor(element.getAttribute('data-background-color')),
-        renderHTML: attributes => {
-          const color = safeColor(attributes.backgroundColor)
-          return color ? { 'data-background-color': color, style: `background-color: ${color}` } : {}
+function withCellBackground(extension) {
+  return extension.extend({
+    addAttributes() {
+      return {
+        ...this.parent?.(),
+        backgroundColor: {
+          default: null,
+          parseHTML: element => safeColor(element.getAttribute('data-background-color')),
+          renderHTML: attributes => {
+            const color = safeColor(attributes.backgroundColor)
+            return color ? { 'data-background-color': color, style: `background-color: ${color}` } : {}
+          },
         },
-      },
-    }
-  },
-})
+      }
+    },
+  })
+}
+
+export const ColoredTableCell = withCellBackground(TableCell)
+export const ColoredTableHeader = withCellBackground(TableHeader)
 
 // Older Vikunja descriptions contain empty mention-user elements whose label
 // was drawn by a Vue NodeView. Serialize readable text as well as identity so

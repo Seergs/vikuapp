@@ -1,7 +1,6 @@
 import SwiftUI
 import VikuDesignSystem
 
-/// SwiftUI controls float above the keyboard using the host's keyboard safe area.
 struct TiptapFormattingBar: View {
     let state: TiptapEditorState
     let imageMenu: AnyView?
@@ -10,159 +9,437 @@ struct TiptapFormattingBar: View {
 
     var body: some View {
         Group {
-            if #available(iOS 26, macOS 26, *) {
-                controls.glassEffect(.regular, in: .capsule)
+            if state.toolbarMode == .format {
+                formatPanel
+                    .background {
+                        let shape = RoundedRectangle(cornerRadius: VikuRadius.md)
+                        shape.fill(.regularMaterial)
+                            .overlay { shape.fill(.black.opacity(0.05)) }
+                    }
+                    .accessibilityIdentifier("descriptionEditor.formatPanel")
+            } else if #available(iOS 26, macOS 26, *) {
+                toolbar.glassEffect(.regular, in: .capsule)
             } else {
-                controls.background(.regularMaterial, in: .capsule)
+                toolbar.background(.regularMaterial, in: .capsule)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Formatting", bundle: .module))
     }
 
-    private var controls: some View {
-        HStack(spacing: VikuSpacing.xs) {
-            ScrollView(.horizontal) {
-                HStack(spacing: VikuSpacing.xs) {
-                    commandButton(.bold)
-                    commandButton(.italic)
-                    commandButton(.underline)
-                    blockStyleMenu
-                    commandButton(.bulletList)
-                    commandButton(.orderedList)
-                    commandButton(.taskList)
-                    commandButton(.codeBlock)
-                    commandButton(.table)
-                    commandButton(.undo)
-                    commandButton(.redo)
+    private var toolbar: some View {
+        HStack(spacing: 0) {
+            switch state.toolbarMode {
+            case .base:
+                formatButton
+                separator
+                commandButton(.taskList)
+                listsMenu
+                linkPlaceholder
+                insertMenu
+                Spacer(minLength: 0)
+                keyboardButton
+            case .text:
+                commandButton(.bold)
+                commandButton(.italic)
+                commandButton(.strike)
+                commandButton(.code)
+                linkPlaceholder
+                Spacer(minLength: 0)
+                separator
+                formatButton
+            case .table:
+                ViewThatFits(in: .horizontal) {
+                    tableActions
+                    ScrollView(.horizontal) {
+                        tableActions
+                    }
+                    .scrollIndicators(.hidden)
+                }
+                Spacer(minLength: 0)
+                keyboardButton
+            case .format:
+                EmptyView()
+            }
+        }
+        .padding(.horizontal, VikuSpacing.xs)
+    }
+
+    private var tableActions: some View {
+        HStack(spacing: 0) {
+            Label {
+                Text("Table", bundle: .module)
+            } icon: {
+                Image(systemName: TiptapFormattingButton.table.symbol)
+            }
+            .font(VikuFont.footnote.weight(.semibold))
+            .foregroundStyle(palette.brand)
+            .padding(.horizontal, VikuSpacing.sm)
+            .frame(minHeight: VikuSpacing.xxl - VikuSpacing.sm)
+            .background(palette.brand.opacity(0.15), in: .capsule)
+            .padding(.horizontal, VikuSpacing.xs)
+            .accessibilityAddTraits(.isSelected)
+            separator
+            tableAction(.addRowAfter, label: Text("Row", bundle: .module))
+            tableAction(.addColumnAfter, label: Text("Column", bundle: .module))
+            tableMenu
+        }
+    }
+
+    private func tableAction(_ command: TiptapFormattingButton, label: Text) -> some View {
+        let enabled = state.availableCommands.contains(command)
+        return Button {
+            onCommand(.button(command))
+        } label: {
+            HStack(spacing: VikuSpacing.xs) {
+                Image(systemName: command.symbol)
+                    .font(VikuFont.body)
+                label.font(VikuFont.caption)
+            }
+            .padding(.horizontal, VikuSpacing.xs)
+            .frame(minWidth: VikuSpacing.xxl, minHeight: VikuSpacing.xxl)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(palette.textPrimary)
+        .opacity(enabled ? 1 : 0.45)
+        .disabled(!enabled)
+        .accessibilityLabel(command.title)
+    }
+
+    private var formatPanel: some View {
+        VStack(alignment: .leading, spacing: VikuSpacing.xs) {
+            HStack {
+                Text("Formatting", bundle: .module)
+                    .font(VikuFont.headline)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.leading, VikuSpacing.sm)
+                Spacer()
+                iconButton("xmark", title: Text("Close Formatting", bundle: .module)) {
+                    onCommand(.closeFormatPanel)
                 }
             }
+
+            ViewThatFits(in: .vertical) {
+                formatControls
+                ScrollView {
+                    formatControls
+                }
+            }
+        }
+        .padding(VikuSpacing.sm)
+    }
+
+    private var formatControls: some View {
+        VStack(alignment: .leading, spacing: VikuSpacing.sm) {
+            ScrollView(.horizontal) {
+                HStack(spacing: VikuSpacing.sm) {
+                    ForEach(TiptapBlockStyle.previews, id: \.self) { style in
+                        stylePreview(style)
+                    }
+                }
+                .padding(.horizontal, VikuSpacing.sm)
+            }
             .scrollIndicators(.hidden)
+
+            HStack(spacing: VikuSpacing.sm) {
+                panelGroup([.bold, .italic, .underline, .strike])
+                panelGroup([.code])
+                    .frame(width: VikuSpacing.xxl + VikuSpacing.md)
+            }
+
+            HStack(spacing: VikuSpacing.sm) {
+                panelGroup([.bulletList, .orderedList, .taskList])
+                panelGroup([.outdent, .indent])
+            }
+
+            panelGroup([.blockquote, .codeBlock], showsLabels: true)
+        }
+    }
+
+    private func panelGroup(_ commands: [TiptapFormattingButton], showsLabels: Bool = false) -> some View {
+        HStack(spacing: 0) {
+            ForEach(commands, id: \.self) { command in
+                if command != commands.first {
+                    Divider()
+                        .frame(height: VikuSpacing.xl)
+                        .accessibilityHidden(true)
+                }
+                panelButton(command, showsLabel: showsLabels)
+            }
+        }
+        .background(palette.cardBackground)
+        .clipShape(.rect(cornerRadius: VikuRadius.md))
+    }
+
+    private func panelButton(_ command: TiptapFormattingButton, showsLabel: Bool) -> some View {
+        let active = state.active.contains(command)
+        let enabled = command != .indent && command != .outdent || state.availableCommands.contains(command)
+        return Button {
+            onCommand(.button(command))
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                if showsLabel {
+                    HStack(spacing: VikuSpacing.sm) {
+                        Image(systemName: command.symbol)
+                        command.title.font(VikuFont.callout)
+                    }
+                    .padding(.horizontal, VikuSpacing.sm)
+                }
+                Image(systemName: command.symbol)
+            }
+            .font(VikuFont.body)
+            .frame(maxWidth: .infinity, minHeight: VikuSpacing.xxl)
+            .contentShape(.rect)
+            .foregroundStyle(active ? palette.brand : palette.textPrimary)
+            .opacity(enabled ? 1 : 0.45)
+            .background(active ? palette.brand.opacity(0.15) : .clear)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(command.title)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func stylePreview(_ style: TiptapBlockStyle) -> some View {
+        let selected = state.blockStyle == style
+        let shape = RoundedRectangle(cornerRadius: VikuRadius.sm)
+        return Button {
+            onCommand(.blockStyle(style))
+        } label: {
+            style.preview
+                .font(style.previewFont)
+                .padding(.horizontal, VikuSpacing.md)
+                .frame(minHeight: VikuSpacing.xxl)
+                .foregroundStyle(selected ? palette.brand : palette.textPrimary)
+                .background(selected ? .clear : palette.textPrimary.opacity(0.07), in: shape)
+                .overlay {
+                    if selected {
+                        shape.strokeBorder(palette.brand, lineWidth: 2)
+                    }
+                }
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var separator: some View {
+        Divider()
+            .frame(height: VikuSpacing.md)
+            .accessibilityHidden(true)
+    }
+
+    private var formatButton: some View {
+        Button {
+            onCommand(.openFormatPanel)
+        } label: {
+            Text(verbatim: "Aa")
+                .font(VikuFont.body.weight(.semibold))
+                .frame(width: VikuSpacing.xxl, height: VikuSpacing.xxl)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(palette.textPrimary)
+        .accessibilityLabel(Text("Formatting", bundle: .module))
+        .accessibilityIdentifier("descriptionEditor.openFormatting")
+    }
+
+    private var linkPlaceholder: some View {
+        iconButton("link", title: Text("Link", bundle: .module), enabled: false) {}
+            .accessibilityHint(Text("Coming Soon", bundle: .module))
+    }
+
+    @ViewBuilder
+    private var keyboardButton: some View {
+        #if os(iOS)
+        separator
+        commandButton(.dismissKeyboard)
+        #endif
+    }
+
+    private var listsMenu: some View {
+        let active = state.active.contains(.bulletList) || state.active.contains(.orderedList)
+        return Menu {
+            menuCommand(.bulletList)
+            menuCommand(.orderedList)
+        } label: {
+            toolbarIcon("list.bullet", active: active)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(active ? palette.brand : palette.textPrimary)
+        .accessibilityLabel(Text("Lists", bundle: .module))
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var insertMenu: some View {
+        Menu {
+            menuCommand(.table)
             if let imageMenu {
                 Menu {
                     imageMenu
                 } label: {
-                    toolbarIcon("photo.badge.plus")
+                    Label {
+                        Text("Photo or Image", bundle: .module)
+                    } icon: {
+                        Image(systemName: "photo.badge.plus")
+                    }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(palette.textPrimary)
-                .accessibilityLabel(Text("Insert Image", bundle: .module))
                 .accessibilityIdentifier("descriptionEditor.insertImage")
             }
-            #if os(iOS)
-            commandButton(.dismissKeyboard)
-            #endif
-        }
-        .font(VikuFont.body)
-        .padding(VikuSpacing.xs)
-    }
-
-    private var blockStyleMenu: some View {
-        Menu {
-            Picker(selection: Binding(
-                get: { state.blockStyle },
-                set: {
-                    if let style = $0 {
-                        onCommand(.blockStyle(style))
-                    }
-                },
-            )) {
-                ForEach(TiptapBlockStyle.menuStyles, id: \.self) { style in
-                    Label {
-                        style.title
-                    } icon: {
-                        style.menuIcon
-                    }
-                    .tag(Optional(style))
-                }
-            } label: {
-                Text("Heading", bundle: .module)
-            }
-            .pickerStyle(.inline)
+            menuCommand(.codeBlock)
+            menuCommand(.blockquote)
+            menuCommand(.horizontalRule)
         } label: {
-            toolbarIcon("textformat.size")
+            toolbarIcon("plus.circle")
         }
+        .menuOrder(.fixed)
         .buttonStyle(.plain)
-        .foregroundStyle(state.blockStyle?.isHeading == true ? palette.brand : palette.textPrimary)
-        .accessibilityLabel(Text("Heading", bundle: .module))
-        .accessibilityValue(state.blockStyle?.title ?? Text(verbatim: ""))
+        .foregroundStyle(palette.textPrimary)
+        .accessibilityLabel(Text("Insert", bundle: .module))
+        .accessibilityIdentifier("descriptionEditor.insert")
     }
 
-    private func commandButton(_ button: TiptapFormattingButton) -> some View {
-        let active = state.active.contains(button.rawValue)
-        return Button {
+    private var tableMenu: some View {
+        Menu {
+            Section {
+                Toggle(isOn: Binding(
+                    get: { state.hasHeaderRow },
+                    set: { isOn in
+                        if isOn != state.hasHeaderRow {
+                            onCommand(.button(.toggleHeaderRow))
+                        }
+                    },
+                )) {
+                    Text("First Row as Header", bundle: .module)
+                }
+                .disabled(!state.availableCommands.contains(.toggleHeaderRow))
+            }
+            Section {
+                tableMenuCommand(.addRowBefore)
+                tableMenuCommand(.addColumnBefore)
+            }
+            Section {
+                tableMenuCommand(.deleteRow)
+                tableMenuCommand(.deleteColumn)
+                tableMenuCommand(.deleteTable, role: .destructive)
+            }
+        } label: {
+            toolbarIcon("ellipsis")
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .foregroundStyle(palette.textPrimary)
+        .accessibilityLabel(Text("Table Options", bundle: .module))
+    }
+
+    private func tableMenuCommand(_ button: TiptapFormattingButton, role: ButtonRole? = nil) -> some View {
+        menuCommand(button, role: role)
+            .disabled(!state.availableCommands.contains(button))
+    }
+
+    private func menuCommand(_ button: TiptapFormattingButton, role: ButtonRole? = nil) -> some View {
+        Button(role: role) {
             onCommand(.button(button))
         } label: {
-            toolbarIcon(button.symbol)
+            Label {
+                button.title
+            } icon: {
+                Image(systemName: state.active.contains(button) ? "checkmark" : button.symbol)
+            }
+        }
+    }
+
+    private func commandButton(_ button: TiptapFormattingButton, enabled: Bool = true) -> some View {
+        iconButton(button.symbol, title: button.title, active: state.active.contains(button), enabled: enabled) {
+            onCommand(.button(button))
+        }
+    }
+
+    private func iconButton(
+        _ symbol: String,
+        title: Text,
+        active: Bool = false,
+        enabled: Bool = true,
+        action: @escaping () -> Void,
+    ) -> some View {
+        Button(action: action) {
+            toolbarIcon(symbol, active: active)
         }
         .buttonStyle(.plain)
         .foregroundStyle(active ? palette.brand : palette.textPrimary)
-        .disabled(!state.isEnabled(button))
-        .accessibilityLabel(Text(verbatim: button.title))
+        .opacity(enabled ? 1 : 0.45)
+        .disabled(!enabled)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    private func toolbarIcon(_ symbol: String) -> some View {
+    private func toolbarIcon(_ symbol: String, active: Bool = false) -> some View {
         Image(systemName: symbol)
-            .frame(minWidth: VikuSpacing.xxl, minHeight: VikuSpacing.xxl)
+            .font(VikuFont.body)
+            .frame(width: VikuSpacing.xxl, height: VikuSpacing.xxl)
+            .background {
+                if active {
+                    Circle()
+                        .fill(palette.brand.opacity(0.15))
+                        .padding(VikuSpacing.xs)
+                }
+            }
             .contentShape(.rect)
     }
 }
 
 private extension TiptapBlockStyle {
-    static let menuStyles: [Self] = [.paragraph, .heading1, .heading2, .heading3, .heading4]
+    static let previews: [Self] = [.heading1, .heading2, .heading3, .paragraph, .heading4]
 
-    var isHeading: Bool {
-        self != .paragraph
-    }
-
-    var title: Text {
+    var preview: Text {
         switch self {
-        case .paragraph: Text("Paragraph", bundle: .module)
+        case .paragraph: Text("Body", bundle: .module)
+        case .heading1: Text("Title", bundle: .module)
+        case .heading2: Text("Heading", bundle: .module)
+        case .heading3: Text("Subheading", bundle: .module)
+        case .heading4: Text("Small Heading", bundle: .module)
         default: Text("Heading \(rawValue)", bundle: .module)
         }
     }
 
-    @MainActor
-    var menuIcon: Image {
-        Self.headingIcons[self] ?? Image(systemName: "paragraphsign")
+    var previewFont: Font {
+        switch self {
+        case .heading1: VikuFont.title.bold()
+        case .heading2: VikuFont.title2.bold()
+        case .heading3: VikuFont.headline
+        case .paragraph: VikuFont.body
+        default: VikuFont.body.bold()
+        }
     }
-
-    /// Native menus require an image for each option. SF Symbols has no H1–H4 glyphs.
-    @MainActor
-    private static let headingIcons: [Self: Image] = Dictionary(
-        uniqueKeysWithValues: menuStyles.filter(\.isHeading).map { style in
-            let renderer = ImageRenderer(content: Text(verbatim: "H\(style.rawValue)")
-                .font(VikuFont.caption.weight(.semibold))
-                .foregroundStyle(.black))
-            renderer.scale = 3
-            #if os(iOS)
-            let image = renderer.uiImage.map { Image(uiImage: $0.withRenderingMode(.alwaysTemplate)) }
-            #else
-            let image = renderer.nsImage.map {
-                $0.isTemplate = true
-                return Image(nsImage: $0)
-            }
-            #endif
-            return (style, image ?? Image(systemName: "\(style.rawValue).square"))
-        },
-    )
 }
 
 private extension TiptapFormattingButton {
-    var title: String {
+    var title: Text {
         switch self {
-        case .bold: String(localized: "Bold", bundle: .module)
-        case .italic: String(localized: "Italic", bundle: .module)
-        case .underline: String(localized: "Underline", bundle: .module)
-        case .bulletList: String(localized: "Bullets", bundle: .module)
-        case .orderedList: String(localized: "Numbered", bundle: .module)
-        case .taskList: String(localized: "Checklist", bundle: .module)
-        case .codeBlock: String(localized: "Code", bundle: .module)
-        case .table: String(localized: "Table", bundle: .module)
-        case .undo: String(localized: "Undo", bundle: .module)
-        case .redo: String(localized: "Redo", bundle: .module)
-        case .dismissKeyboard: String(localized: "Hide Keyboard", bundle: .module)
+        case .bold: Text("Bold", bundle: .module)
+        case .italic: Text("Italic", bundle: .module)
+        case .underline: Text("Underline", bundle: .module)
+        case .strike: Text("Strikethrough", bundle: .module)
+        case .code: Text("Inline Code", bundle: .module)
+        case .bulletList: Text("Bullets", bundle: .module)
+        case .orderedList: Text("Numbered", bundle: .module)
+        case .taskList: Text("Checklist", bundle: .module)
+        case .indent: Text("Increase List Indent", bundle: .module)
+        case .outdent: Text("Decrease List Indent", bundle: .module)
+        case .blockquote: Text("Quote", bundle: .module)
+        case .codeBlock: Text("Code Block", bundle: .module)
+        case .horizontalRule: Text("Divider Line", bundle: .module)
+        case .table: Text("Table", bundle: .module)
+        case .addRowAfter: Text("Add Row Below", bundle: .module)
+        case .addColumnAfter: Text("Add Column to the Right", bundle: .module)
+        case .addRowBefore: Text("Add Row Above", bundle: .module)
+        case .addColumnBefore: Text("Add Column to the Left", bundle: .module)
+        case .toggleHeaderRow: Text("First Row as Header", bundle: .module)
+        case .deleteRow: Text("Delete Row", bundle: .module)
+        case .deleteColumn: Text("Delete Column", bundle: .module)
+        case .deleteTable: Text("Delete Table", bundle: .module)
+        case .dismissKeyboard: Text("Hide Keyboard", bundle: .module)
         }
     }
 
@@ -171,13 +448,24 @@ private extension TiptapFormattingButton {
         case .bold: "bold"
         case .italic: "italic"
         case .underline: "underline"
+        case .strike: "strikethrough"
+        case .code: "chevron.left.forwardslash.chevron.right"
         case .bulletList: "list.bullet"
         case .orderedList: "list.number"
         case .taskList: "checklist"
-        case .codeBlock: "chevron.left.forwardslash.chevron.right"
+        case .indent: "increase.indent"
+        case .outdent: "decrease.indent"
+        case .blockquote: "quote.opening"
+        case .codeBlock: "curlybraces"
+        case .horizontalRule: "minus"
         case .table: "tablecells"
-        case .undo: "arrow.uturn.backward"
-        case .redo: "arrow.uturn.forward"
+        case .addRowAfter: "rectangle.bottomthird.inset.filled"
+        case .addColumnAfter: "rectangle.trailingthird.inset.filled"
+        case .addRowBefore: "rectangle.topthird.inset.filled"
+        case .addColumnBefore: "rectangle.leadingthird.inset.filled"
+        case .toggleHeaderRow: "tablecells"
+        case .deleteRow, .deleteColumn: "minus"
+        case .deleteTable: "trash"
         case .dismissKeyboard: "keyboard.chevron.compact.down"
         }
     }

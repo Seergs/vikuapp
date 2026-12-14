@@ -213,6 +213,12 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   bridge.focusEmptyDocument('empty')
   await new Promise(requestAnimationFrame)
   assert.equal(document.activeElement, input)
+  assert.equal(messages.at(-1).toolbarActive, true)
+  input.blur()
+  assert.equal(messages.at(-1).focused, false)
+  assert.equal(messages.at(-1).toolbarActive, true, 'native menus can take focus temporarily')
+  assert.equal(bridge.execute('dismissKeyboard', 'empty'), true)
+  assert.equal(messages.at(-1).toolbarActive, false)
   editor.commands.insertContentAt(1, 'A description')
   assert.ok(!input.classList.contains('is-empty'))
   editor.commands.undo()
@@ -392,5 +398,136 @@ test('confirmed attachments insert into the current document and survive reopeni
   assert.equal(parse(editor.getHTML()).querySelector('img').dataset.src, source)
   bridge.loadDocument('', 'empty')
   assert.equal(parse(bridge.insertImage('empty', source)).querySelector('img').dataset.src, source)
+  editor.destroy()
+})
+
+test('the format panel keeps the selected text and applies styles without refocusing', async () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  bridge.loadDocument('<p>Format only this</p>', 'format-panel')
+  editor.view.focus()
+  editor.commands.setTextSelection({ from: 1, to: 7 })
+  assert.equal(messages.at(-1).hasTextSelection, true)
+  assert.equal(bridge.execute('openFormatPanel', 'format-panel'), true)
+  assert.equal(messages.at(-1).formatPanelOpen, true)
+  assert.equal(messages.at(-1).focused, false)
+  assert.equal(messages.at(-1).hasTextSelection, true)
+
+  assert.equal(bridge.execute('strike', 'format-panel'), true)
+  assert.equal(bridge.execute('setBlockStyle', 'format-panel', 1), true)
+  await new Promise(requestAnimationFrame)
+  assert.equal(messages.at(-1).focused, false)
+  assert.equal(messages.at(-1).formatPanelOpen, true)
+  const heading = parse(editor.getHTML()).querySelector('h1')
+  assert.equal(heading.textContent, 'Format only this')
+  assert.equal(heading.querySelector('s').textContent, 'Format')
+
+  assert.equal(bridge.execute('closeFormatPanel', 'format-panel'), true)
+  assert.equal(messages.at(-1).formatPanelOpen, false)
+  assert.equal(messages.at(-1).focused, true)
+  assert.equal(messages.at(-1).hasTextSelection, true)
+  assert.equal(bridge.execute('openFormatPanel', 'format-panel'), true)
+  bridge.loadDocument('<p>Next document</p>', 'next')
+  assert.equal(messages.at(-1).formatPanelOpen, false)
+  assert.equal(messages.at(-1).hasTextSelection, false)
+  assert.equal(bridge.execute('closeFormatPanel', 'format-panel'), false)
+  editor.destroy()
+})
+
+test('table context distinguishes a caret from selected text and supports row and column edits', () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  bridge.loadDocument('<p>Before</p><table><tr><td><p>Cell</p></td></tr></table>', 'table')
+  assert.equal(messages.at(-1).inTable, false)
+  editor.commands.setTextSelection({ from: 12, to: 16 })
+  assert.equal(messages.at(-1).hasTextSelection, true)
+  assert.equal(messages.at(-1).inTable, true)
+  editor.commands.setTextSelection(12)
+  assert.equal(messages.at(-1).hasTextSelection, false)
+  assert.equal(messages.at(-1).inTable, true)
+  assert.ok(messages.at(-1).availableCommands.includes('addRowAfter'))
+  assert.ok(messages.at(-1).availableCommands.includes('addColumnAfter'))
+  assert.equal(bridge.execute('addRowAfter', 'table'), true)
+  assert.equal(bridge.execute('addColumnAfter', 'table'), true)
+  const rows = [...parse(editor.getHTML()).querySelectorAll('tr')]
+  assert.deepEqual(rows.map(row => row.cells.length), [2, 2])
+  assert.equal(rows[0].cells[0].textContent, 'Cell')
+  assert.equal(bridge.execute('deleteTable', 'table'), true)
+  assert.equal(messages.at(-1).inTable, false)
+  assert.match(editor.getHTML(), /^<p>Before<\/p>/)
+  editor.destroy()
+})
+
+test('first-row header toggle follows the current table and leaves other rows intact', () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  bridge.loadDocument('<p>Before</p><table><tr><th><p>One</p></th><td data-background-color="#e03131"><p>Two</p></td></tr>'
+    + '<tr><th><p>Three</p></th><td><p>Four</p></td></tr></table>', 'headers')
+  assert.equal(messages.at(-1).hasHeaderRow, false)
+  assert.equal(bridge.execute('toggleHeaderRow', 'headers'), false)
+
+  let position
+  editor.state.doc.descendants((node, offset) => {
+    if (node.isText && node.text === 'Four') position = offset
+  })
+  editor.commands.setTextSelection(position)
+  assert.ok(messages.at(-1).availableCommands.includes('toggleHeaderRow'))
+  const tags = () => [...parse(editor.getHTML()).querySelectorAll('tr')]
+    .map(row => [...row.cells].map(cell => cell.tagName))
+  assert.equal(bridge.execute('toggleHeaderRow', 'headers'), true)
+  assert.equal(messages.at(-1).hasHeaderRow, true)
+  assert.deepEqual(tags(), [['TH', 'TH'], ['TH', 'TD']])
+  assert.equal(parse(editor.getHTML()).querySelector('tr').cells[1].dataset.backgroundColor, '#e03131')
+  assert.equal(bridge.execute('toggleHeaderRow', 'headers'), true)
+  assert.equal(messages.at(-1).hasHeaderRow, false)
+  assert.deepEqual(tags(), [['TD', 'TD'], ['TH', 'TD']])
+  assert.equal(parse(editor.getHTML()).querySelector('tr').cells[1].dataset.backgroundColor, '#e03131')
+  assert.equal(editor.getText().replaceAll(/\s+/g, ' ').trim(), 'Before One Two Three Four')
+  editor.destroy()
+})
+
+test('format panel indents checklist items and reports when indentation is available', () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  bridge.loadDocument('<p>Paragraph</p><ul data-type="taskList">'
+    + '<li data-type="taskItem" data-task-id="parent"><p>Parent</p></li>'
+    + '<li data-type="taskItem" data-task-id="child"><p>Child</p></li></ul>', 'indentation')
+  assert.equal(bridge.execute('openFormatPanel', 'indentation'), true)
+  assert.deepEqual(messages.at(-1).availableCommands, [])
+
+  let childPosition
+  editor.state.doc.descendants((node, position) => {
+    if (node.isText && node.text === 'Child') childPosition = position
+  })
+  editor.commands.setTextSelection(childPosition)
+  assert.ok(messages.at(-1).availableCommands.includes('indent'))
+  assert.equal(bridge.execute('indent', 'indentation'), true)
+  let output = parse(editor.getHTML())
+  assert.ok(output.querySelector('[data-task-id="parent"] [data-task-id="child"]'))
+  assert.ok(messages.at(-1).availableCommands.includes('outdent'))
+  assert.equal(bridge.execute('outdent', 'indentation'), true)
+  output = parse(editor.getHTML())
+  assert.ok(output.querySelector('[data-task-id="parent"] + [data-task-id="child"]'))
+  assert.equal(messages.at(-1).focused, false)
   editor.destroy()
 })
