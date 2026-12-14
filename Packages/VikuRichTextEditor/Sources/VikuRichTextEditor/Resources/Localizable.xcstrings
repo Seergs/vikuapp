@@ -1,12 +1,82 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Insert Image": {
+    "Add Column to the Left": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Column to the Left"
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Insertar imagen"
+            "value": "Añadir columna a la izquierda"
+          }
+        }
+      }
+    },
+    "Add Column to the Right": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Column to the Right"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir columna a la derecha"
+          }
+        }
+      }
+    },
+    "Add Row Above": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Row Above"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir fila arriba"
+          }
+        }
+      }
+    },
+    "Add Row Below": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Row Below"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir fila abajo"
+          }
+        }
+      }
+    },
+    "Body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Body"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuerpo"
           }
         }
       }
@@ -59,18 +129,66 @@
         }
       }
     },
-    "Code": {
+    "Close Formatting": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Code"
+            "value": "Close Formatting"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Código"
+            "value": "Cerrar formato"
+          }
+        }
+      }
+    },
+    "Code Block": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code Block"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloque de código"
+          }
+        }
+      }
+    },
+    "Column": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Column"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Columna"
+          }
+        }
+      }
+    },
+    "Coming Soon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coming Soon"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximamente"
           }
         }
       }
@@ -81,6 +199,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "No se pudo aplicar el formato."
+          }
+        }
+      }
+    },
+    "Decrease List Indent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decrease List Indent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reducir sangría de lista"
+          }
+        }
+      }
+    },
+    "Delete Column": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Column"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar columna"
+          }
+        }
+      }
+    },
+    "Delete Row": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Row"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar fila"
+          }
+        }
+      }
+    },
+    "Delete Table": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Table"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar tabla"
+          }
+        }
+      }
+    },
+    "Divider Line": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divider Line"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Línea divisoria"
+          }
+        }
+      }
+    },
+    "First Row as Header": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First Row as Header"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primera fila como encabezado"
           }
         }
       }
@@ -159,6 +373,54 @@
         }
       }
     },
+    "Increase List Indent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Increase List Indent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aumentar sangría de lista"
+          }
+        }
+      }
+    },
+    "Inline Code": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inline Code"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código en línea"
+          }
+        }
+      }
+    },
+    "Insert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insertar"
+          }
+        }
+      }
+    },
     "Italic": {
       "localizations": {
         "en": {
@@ -171,6 +433,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cursiva"
+          }
+        }
+      }
+    },
+    "Link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace"
+          }
+        }
+      }
+    },
+    "Lists": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lists"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listas"
           }
         }
       }
@@ -191,34 +485,34 @@
         }
       }
     },
-    "Paragraph": {
+    "Photo or Image": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paragraph"
+            "value": "Photo or Image"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Párrafo"
+            "value": "Foto o imagen"
           }
         }
       }
     },
-    "Redo": {
+    "Quote": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Redo"
+            "value": "Quote"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rehacer"
+            "value": "Cita"
           }
         }
       }
@@ -243,6 +537,70 @@
         }
       }
     },
+    "Row": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Row"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fila"
+          }
+        }
+      }
+    },
+    "Small Heading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Small Heading"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encabezado pequeño"
+          }
+        }
+      }
+    },
+    "Strikethrough": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strikethrough"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tachado"
+          }
+        }
+      }
+    },
+    "Subheading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subheading"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtítulo"
+          }
+        }
+      }
+    },
     "Table": {
       "localizations": {
         "en": {
@@ -259,6 +617,38 @@
         }
       }
     },
+    "Table Options": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Table Options"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opciones de tabla"
+          }
+        }
+      }
+    },
+    "Title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Título"
+          }
+        }
+      }
+    },
     "Underline": {
       "localizations": {
         "en": {
@@ -271,22 +661,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Subrayado"
-          }
-        }
-      }
-    },
-    "Undo": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Undo"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deshacer"
           }
         }
       }

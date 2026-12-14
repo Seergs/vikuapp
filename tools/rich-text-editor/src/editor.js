@@ -1,14 +1,19 @@
-import { Editor } from '@tiptap/core'
-import { EditorState } from '@tiptap/pm/state'
+import { Editor, Extension } from '@tiptap/core'
+import { EditorState, Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { findTable } from '@tiptap/pm/tables'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskList } from '@tiptap/extension-list'
-import { Table, TableRow, TableHeader } from '@tiptap/extension-table'
+import { Table, TableRow } from '@tiptap/extension-table'
 import Superscript from '@tiptap/extension-superscript'
 import Subscript from '@tiptap/extension-subscript'
 import Highlight from '@tiptap/extension-highlight'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { AttachmentImage } from './attachment-image.js'
-import { IdentifiedTaskItem, ReplyBlockquote, ColoredTableCell, ExistingUserMention, additionalLinkProtocols } from './compatibility.js'
+import {
+  IdentifiedTaskItem, ReplyBlockquote, ColoredTableCell, ColoredTableHeader,
+  ExistingUserMention, additionalLinkProtocols,
+} from './compatibility.js'
 
 // Understand existing formatting without adding controls, shortcuts, or new
 // Markdown input/paste behavior to the intentionally small editing interface.
@@ -19,6 +24,32 @@ function compatibilityMark(extension) {
     addPasteRules: () => [],
   })
 }
+
+const formatPanelKey = new PluginKey('formatPanel')
+const FormatPanelSelection = Extension.create({
+  name: 'formatPanelSelection',
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      key: formatPanelKey,
+      state: {
+        init: () => false,
+        apply: (transaction, open) => transaction.getMeta(formatPanelKey) ?? open,
+      },
+      props: {
+        decorations(state) {
+          const { selection } = state
+          if (!formatPanelKey.getState(state) || !(selection instanceof TextSelection) || selection.empty) {
+            return null
+          }
+          // Paint the editor's retained range even while WebKit is blurred.
+          return DecorationSet.create(state.doc, [
+            Decoration.inline(selection.from, selection.to, { class: 'format-selection' }),
+          ])
+        },
+      },
+    })]
+  },
+})
 
 export function createEditor(element, content, onUpdate = () => {}, imagePreview) {
   return new Editor({
@@ -31,13 +62,14 @@ export function createEditor(element, content, onUpdate = () => {}, imagePreview
         link: { openOnClick: false, protocols: additionalLinkProtocols },
       }),
       ReplyBlockquote,
+      FormatPanelSelection,
       TaskList,
       IdentifiedTaskItem.configure({
         nested: true,
         // The live NodeView needs the same selector as serialized checklist items.
         HTMLAttributes: { 'data-type': 'taskItem' },
       }),
-      Table.configure({ resizable: false }), TableRow, ColoredTableCell, TableHeader,
+      Table.configure({ resizable: false }), TableRow, ColoredTableCell, ColoredTableHeader,
       ExistingUserMention,
       AttachmentImage.configure({ allowBase64: true, imagePreview }),
       compatibilityMark(Superscript),
@@ -53,16 +85,70 @@ export function createEditor(element, content, onUpdate = () => {}, imagePreview
 const headingLevels = [1, 2, 3, 4, 5, 6]
 
 const commands = {
-  bold: editor => editor.chain().focus().toggleBold().run(),
-  italic: editor => editor.chain().focus().toggleItalic().run(),
-  underline: editor => editor.chain().focus().toggleUnderline().run(),
-  bulletList: editor => editor.chain().focus().toggleBulletList().run(),
-  orderedList: editor => editor.chain().focus().toggleOrderedList().run(),
-  taskList: editor => editor.chain().focus().toggleTaskList().run(),
-  codeBlock: editor => editor.chain().focus().toggleCodeBlock().run(),
-  table: editor => editor.chain().focus().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run(),
-  undo: editor => editor.chain().focus().undo().run(),
-  redo: editor => editor.chain().focus().redo().run(),
+  bold: chain => chain.toggleBold(),
+  italic: chain => chain.toggleItalic(),
+  underline: chain => chain.toggleUnderline(),
+  strike: chain => chain.toggleStrike(),
+  code: chain => chain.toggleCode(),
+  bulletList: chain => chain.toggleBulletList(),
+  orderedList: chain => chain.toggleOrderedList(),
+  taskList: chain => chain.toggleTaskList(),
+  blockquote: chain => chain.toggleBlockquote(),
+  codeBlock: chain => chain.toggleCodeBlock(),
+  horizontalRule: chain => chain.setHorizontalRule(),
+  table: chain => chain.insertTable({ rows: 2, cols: 2, withHeaderRow: true }),
+  addRowAfter: chain => chain.addRowAfter(),
+  addColumnAfter: chain => chain.addColumnAfter(),
+  addRowBefore: chain => chain.addRowBefore(),
+  addColumnBefore: chain => chain.addColumnBefore(),
+  toggleHeaderRow: chain => chain.command(toggleFirstRowHeader),
+  deleteRow: chain => chain.deleteRow(),
+  deleteColumn: chain => chain.deleteColumn(),
+  deleteTable: chain => chain.deleteTable(),
+  undo: chain => chain.undo(),
+  redo: chain => chain.redo(),
+  indent: (chain, editor) => chain.sinkListItem(listItemType(editor)),
+  outdent: (chain, editor) => chain.liftListItem(listItemType(editor)),
+}
+
+const marksAndBlocks = [
+  'bold', 'italic', 'underline', 'strike', 'code', 'bulletList', 'orderedList',
+  'taskList', 'blockquote', 'codeBlock',
+]
+const tableCommands = [
+  'addRowAfter', 'addColumnAfter', 'addRowBefore', 'addColumnBefore',
+  'toggleHeaderRow',
+  'deleteRow', 'deleteColumn', 'deleteTable',
+]
+
+function firstRowCells(selection) {
+  const table = findTable(selection.$from)
+  const cells = []
+  table?.node.firstChild?.forEach((node, offset) => {
+    // The first row's content starts one position inside the table.
+    cells.push({ node, position: table.start + 1 + offset })
+  })
+  return cells
+}
+
+function isHeaderRow(cells) {
+  return cells.length > 0 && cells.every(({ node }) => node.type.name === 'tableHeader')
+}
+
+function toggleFirstRowHeader({ tr, dispatch }) {
+  const cells = firstRowCells(tr.selection)
+  if (!cells.length) return false
+  if (dispatch) {
+    const type = tr.doc.type.schema.nodes[isHeaderRow(cells) ? 'tableCell' : 'tableHeader']
+    for (const { node, position } of cells) {
+      tr.setNodeMarkup(position, type, node.attrs)
+    }
+  }
+  return true
+}
+
+function listItemType(editor) {
+  return editor.isActive('taskItem') ? 'taskItem' : 'listItem'
 }
 
 function configurePlaceholder(input, placeholder = '') {
@@ -95,6 +181,7 @@ export function mountEditor(configuration) {
   let lastState = ''
   let importing = false
   let insertingImage = false
+  let toolbarActive = false
   const editor = createEditor(root, '', () => {
     // Selection, focus and import events carry no serialized document.
     if (!importing && !insertingImage && documentID !== null) {
@@ -116,17 +203,34 @@ export function mountEditor(configuration) {
     input.classList.toggle('is-empty', editor.isEmpty)
   }
 
+  function setFormatPanelOpen(open) {
+    if (formatPanelKey.getState(editor.state) !== open) {
+      editor.view.dispatch(editor.state.tr.setMeta(formatPanelKey, open))
+    }
+  }
+
   function publish(html) {
     if (documentID === null || importing || documentID === transitioningDocumentID) return
+    const formatPanelOpen = formatPanelKey.getState(editor.state)
+    const { selection } = editor.state
+    const inTable = editor.isActive('table')
+    const contextualCommands = formatPanelOpen ? ['indent', 'outdent'] : inTable ? tableCommands : []
+    const availableCommands = contextualCommands.filter(name => commands[name](editor.can().chain(), editor).run())
     const state = {
       documentID,
       focused: editor.isFocused,
+      toolbarActive,
       isEmpty: editor.isEmpty,
-      active: Object.keys(commands).filter(name => editor.isActive(name)),
-      blockStyle: editor.isActive('paragraph') ? 0
-        : headingLevels.find(level => editor.isActive('heading', { level })) ?? null,
+      formatPanelOpen,
+      hasTextSelection: selection instanceof TextSelection && !selection.empty,
+      inTable,
+      hasHeaderRow: inTable && isHeaderRow(firstRowCells(selection)),
+      active: marksAndBlocks.filter(name => editor.isActive(name)),
+      availableCommands,
       canUndo: editor.can().undo(),
       canRedo: editor.can().redo(),
+      blockStyle: editor.isActive('paragraph') ? 0
+        : headingLevels.find(level => editor.isActive('heading', { level })) ?? null,
     }
     const serialized = JSON.stringify(state)
     if (html === undefined && serialized === lastState) return
@@ -146,6 +250,7 @@ export function mountEditor(configuration) {
   window.editorBridge.editor = editor
   function importDocument(html, id) {
     importing = true
+    toolbarActive = false
     documentID = null
     try {
       blurEditor()
@@ -222,26 +327,47 @@ export function mountEditor(configuration) {
   window.editorBridge.execute = (name, id, blockStyle) => {
     if (documentID === null || id !== documentID || !editor.isEditable) return false
     if (name === 'dismissKeyboard') {
+      toolbarActive = false
       blurEditor()
       publish()
       return true
     }
+    if (name === 'openFormatPanel') {
+      setFormatPanelOpen(true)
+      // Keep ProseMirror's selection while WebKit dismisses the keyboard.
+      input.blur()
+      publish()
+      return true
+    }
+    if (name === 'closeFormatPanel') {
+      setFormatPanelOpen(false)
+      // Run synchronously within the native call, as with initial editor focus.
+      editor.view.focus()
+      publish()
+      return true
+    }
+    const chain = editor.chain()
+    if (!formatPanelKey.getState(editor.state)) chain.focus()
+    let result
     if (name === 'setBlockStyle') {
       if (blockStyle !== 0 && !headingLevels.includes(blockStyle)) return false
-      const chain = editor.chain().focus()
-      const result = blockStyle === 0 ? chain.setParagraph().run() : chain.setHeading({ level: blockStyle }).run()
-      publish()
-      return result
+      result = (blockStyle === 0 ? chain.setParagraph() : chain.setHeading({ level: blockStyle })).run()
+    } else {
+      if (!Object.hasOwn(commands, name)) return false
+      result = commands[name](chain, editor).run()
     }
-    if (!Object.hasOwn(commands, name)) return false
-    const result = commands[name](editor)
     publish()
     return result
   }
   editor.on('transaction', ({ transaction }) => {
     if (!transaction.docChanged) publish()
   })
-  editor.on('focus', () => publish())
+  editor.on('focus', () => {
+    // Native menus can blur WebKit without ending the editing interaction.
+    toolbarActive = true
+    setFormatPanelOpen(false)
+    publish()
+  })
   editor.on('blur', () => publish())
   root.addEventListener('click', event => {
     if (event.target.closest('a')) event.preventDefault()

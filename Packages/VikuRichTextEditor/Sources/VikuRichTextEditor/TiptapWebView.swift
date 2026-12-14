@@ -109,6 +109,13 @@ struct TiptapWebView {
             case let .blockStyle(style):
                 arguments["command"] = "setBlockStyle"
                 arguments["blockStyle"] = style.rawValue
+            case .openFormatPanel:
+                arguments["command"] = "openFormatPanel"
+            case .closeFormatPanel:
+                arguments["command"] = "closeFormatPanel"
+                #if os(iOS)
+                webView.becomeFirstResponder()
+                #endif
             }
             webView.callAsyncJavaScript(
                 "return window.editorBridge.execute(command, documentID, blockStyle)",

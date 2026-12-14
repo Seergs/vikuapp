@@ -85,8 +85,17 @@ final class TaskDescriptionEditorTests: XCTestCase {
         let editor = app.webViews.firstMatch.textViews.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         editor.typeText("Keep this draft")
-        let insertImage = app.buttons["descriptionEditor.insertImage"]
-        XCTAssertTrue(insertImage.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        let insert = app.buttons["descriptionEditor.insert"]
+        XCTAssertTrue(insert.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        insert.tap()
+        let options = ["Table", "Photo or Image", "Code Block", "Quote", "Divider Line"].map {
+            app.buttons[$0].firstMatch
+        }
+        let insertImage = options[1]
+        XCTAssertTrue(insertImage.waitForExistence(timeout: 5))
+        XCTAssertTrue(options.allSatisfy(\.exists))
+        let positions = options.map(\.frame.minY)
+        XCTAssertEqual(positions, positions.sorted())
         insertImage.tap()
         let photos = app.buttons["Photo Library"].firstMatch
         XCTAssertTrue(photos.waitForExistence(timeout: 5))
@@ -94,6 +103,7 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertFalse(app.sheets.firstMatch.exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         XCTAssertTrue(photos.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(insert.waitForExistence(timeout: 5))
 
         let savedDraft = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", "Keep this draft"), object: editor,
@@ -102,7 +112,7 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Edit Description"].buttons["Save"].isEnabled)
     }
 
-    func testChangingHeadingStyleKeepsTheKeyboardReadyForTyping() {
+    func testFormattingPanelReplacesTheKeyboardAndReturnsToTyping() {
         continueAfterFailure = false
         let application = UITestApp()
         defer { application.terminate() }
@@ -113,38 +123,72 @@ final class TaskDescriptionEditorTests: XCTestCase {
         placeholder.tap()
 
         let editor = app.webViews.firstMatch.textViews.firstMatch
-        let heading = app.buttons["Heading"]
+        let formatting = app.buttons["descriptionEditor.openFormatting"]
+        let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        XCTAssertTrue(heading.waitForExistence(timeout: 5))
-        editor.typeText("###### Title")
-        let heading6 = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "Heading 6"), object: heading,
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [heading6], timeout: 5), .completed)
+        XCTAssertTrue(formatting.waitForExistence(timeout: 5))
+        editor.typeText("A draft")
+        formatting.tap()
 
-        heading.tap()
-        XCTAssertTrue(app.buttons["Heading 4"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Heading 5"].exists)
-        XCTAssertFalse(app.buttons["Heading 6"].exists)
-        app.buttons["Heading 1"].tap()
-        let headingSelected = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "Heading 1"), object: heading,
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [headingSelected], timeout: 5), .completed)
+        let title = app.buttons["Title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        title.tap()
+        XCTAssertTrue(title.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(keyboard.exists)
+
+        app.buttons["Close Formatting"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         assertFormattingBarAboveKeyboard(in: app)
         editor.typeText(" with more text")
-
-        heading.tap()
-        let paragraph = app.buttons["Paragraph"]
-        XCTAssertTrue(paragraph.waitForExistence(timeout: 5))
-        paragraph.tap()
-        let paragraphSelected = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "Paragraph"), object: heading,
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [paragraphSelected], timeout: 5), .completed)
-        assertFormattingBarAboveKeyboard(in: app)
         let editorText = (editor.value as? String)?.trimmingCharacters(in: .newlines)
-        XCTAssertEqual(editorText, "Title with more text")
+        XCTAssertEqual(editorText, "A draft with more text")
+    }
+
+    func testInsertingATableSwitchesToTableActions() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let detail = application.launch(scenario: .descriptionEditor).openTask("UI Test: Plan today")
+        let app = detail.app
+        app.buttons["Add description..."].tap()
+
+        let insert = app.buttons["descriptionEditor.insert"]
+        XCTAssertTrue(insert.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        insert.tap()
+        let insertTable = app.buttons["Table"].firstMatch
+        XCTAssertTrue(insertTable.waitForExistence(timeout: 5))
+        insertTable.tap()
+
+        let addRow = app.buttons["Add Row Below"]
+        let addColumn = app.buttons["Add Column to the Right"]
+        XCTAssertTrue(addRow.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(addColumn.isEnabled)
+        XCTAssertTrue(app.staticTexts["Table"].exists)
+        XCTAssertFalse(insert.exists)
+        addRow.tap()
+        addColumn.tap()
+
+        let tableOptions = app.buttons["Table Options"]
+        tableOptions.tap()
+        let firstRowAsHeader = app.descendants(matching: .any).matching(identifier: "First Row as Header").firstMatch
+        XCTAssertTrue(firstRowAsHeader.waitForExistence(timeout: 5))
+        XCTAssertLessThan(firstRowAsHeader.frame.minY, app.buttons["Add Row Above"].firstMatch.frame.minY)
+        XCTAssertLessThan(firstRowAsHeader.frame.minY, app.buttons["Add Column to the Left"].firstMatch.frame.minY)
+        XCTAssertFalse(app.buttons["Toggle Header Column"].exists)
+        firstRowAsHeader.tap()
+        if !firstRowAsHeader.exists {
+            tableOptions.tap()
+        }
+        let deleteTable = app.buttons["Delete Table"].firstMatch
+        XCTAssertTrue(deleteTable.waitForExistence(timeout: 5))
+        XCTAssertLessThan(app.buttons["Delete Row"].firstMatch.frame.minY, deleteTable.frame.minY)
+        XCTAssertLessThan(app.buttons["Delete Column"].firstMatch.frame.minY, deleteTable.frame.minY)
+        XCTAssertFalse(app.buttons["Merge Cells"].exists)
+        XCTAssertFalse(app.buttons["Split Cell"].exists)
+        deleteTable.tap()
+        XCTAssertTrue(insert.waitForExistence(timeout: 5))
+        XCTAssertFalse(addRow.exists)
     }
 
     private func dismissKeyboard(in app: XCUIApplication) {

@@ -273,6 +273,46 @@ struct BundledEditorTests {
         #expect(events.values.last == finished)
     }
 
+    @Test
+    func `format panel highlights retained text without changing document markup`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const original = '<p>First <em>second</em>.</p>';
+        bridge.loadDocument(original, 'format-selection');
+        const editor = bridge.editor;
+        editor.commands.setTextSelection({ from: 3, to: 11 });
+        bridge.execute('openFormatPanel', 'format-selection');
+        const selectedText = () => [...editor.view.dom.querySelectorAll('.format-selection')]
+            .map(node => node.textContent).join('');
+        const initialText = selectedText();
+        const initialHTML = editor.getHTML();
+        const highlight = editor.view.dom.querySelector('.format-selection');
+        const painted = highlight && getComputedStyle(highlight).backgroundColor !== 'rgba(0, 0, 0, 0)';
+
+        bridge.execute('strike', 'format-selection');
+        const updatedText = selectedText();
+        const updatedHTML = editor.getHTML();
+        bridge.execute('closeFormatPanel', 'format-selection');
+        const clearedOnClose = selectedText() === '';
+        bridge.execute('openFormatPanel', 'format-selection');
+        bridge.loadDocument('<p>Replacement</p>', 'replacement');
+        const clearedOnReplacement = selectedText() === '';
+
+        const checks = [
+            initialText === 'rst seco' && initialHTML === original && painted,
+            updatedText === initialText && updatedHTML.includes('<s>') && !updatedHTML.includes('format-selection'),
+            clearedOnClose,
+            clearedOnReplacement,
+        ];
+        const details = {checks, initialText, initialHTML, updatedText, updatedHTML};
+        return checks.every(Boolean) ? 'verified' : JSON.stringify(details);
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
     private static var configuration: TiptapConfiguration {
         TiptapConfiguration(palette: .standard, environment: EnvironmentValues(), bodySize: 17, headingSize: 22)
     }
