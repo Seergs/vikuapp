@@ -29,7 +29,8 @@ struct TiptapConfiguration: Equatable {
         self.theme = [
             "page": cssColor(palette.pageBackground), "card": cssColor(palette.cardBackground),
             "text": cssColor(palette.textPrimary), "secondary": cssColor(palette.textSecondary),
-            "brand": cssColor(palette.brand),
+            "brand": cssColor(palette.brand), "table-tint": cssColor(VikuPalette.standard.brand),
+            "space-xxs": "\(VikuSpacing.xxs)px",
             "space-xs": "\(VikuSpacing.xs)px", "space-sm": "\(VikuSpacing.sm)px",
             "space-md": "\(VikuSpacing.md)px", "radius": "\(VikuRadius.md)px",
             "font-size": "\(bodySize)px", "heading-size": "\(headingSize)px",
@@ -41,6 +42,10 @@ struct TiptapConfiguration: Equatable {
             "configuration": [
                 "language": language, "editorLabel": editorLabel, "theme": theme, "isEditable": isEditable,
                 "placeholder": placeholder,
+                "tableLabels": [
+                    "column": String(localized: "Append Column", bundle: .module),
+                    "row": String(localized: "Append Row", bundle: .module),
+                ],
                 "imageLabels": [
                     "unavailable": String(localized: "Image unavailable", bundle: .module),
                     "retry": String(localized: "Retry", bundle: .module),

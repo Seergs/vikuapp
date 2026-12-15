@@ -42,6 +42,7 @@ struct TiptapWebView {
         private var lastImageInsertionID: UUID?
         private var requestedInitialFocus = false
         private var editorState: TiptapEditorState?
+        private let tableControls = TiptapTableControls()
 
         init(
             configuration: TiptapConfiguration,
@@ -59,6 +60,7 @@ struct TiptapWebView {
             let settings = WKWebViewConfiguration()
             settings.websiteDataStore = .nonPersistent()
             settings.userContentController.add(self, name: "editorState")
+            settings.userContentController.add(self, name: "editorTableControls")
             settings.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "editorImage")
             #if os(iOS)
             let webView = EditorWebView(frame: .zero, configuration: settings)
@@ -86,6 +88,9 @@ struct TiptapWebView {
             guard configured, !stopped else { return }
 
             if themeChanged {
+                if !configuration.isEditable {
+                    tableControls.remove()
+                }
                 configure(webView)
             }
             loadDocument(webView)
@@ -169,9 +174,16 @@ struct TiptapWebView {
         }
 
         func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard !stopped, message.frameInfo.isMainFrame, message.webView?.url == TiptapAssets.indexURL,
-                  let data = try? JSONSerialization.data(withJSONObject: message.body),
-                  var state = try? JSONDecoder().decode(TiptapEditorState.self, from: data),
+            guard !stopped, message.frameInfo.isMainFrame, let webView = message.webView,
+                  webView.url == TiptapAssets.indexURL,
+                  let data = try? JSONSerialization.data(withJSONObject: message.body)
+            else { return }
+
+            if message.name == "editorTableControls" {
+                receiveTableControls(data, in: webView)
+                return
+            }
+            guard var state = try? JSONDecoder().decode(TiptapEditorState.self, from: data),
                   state.documentID == document.id, state.documentID == loadingDocumentID
             else { return }
 
@@ -185,6 +197,26 @@ struct TiptapWebView {
             onUpdate(.presentation(state))
             if let html {
                 onUpdate(.event(.changed(documentID: state.documentID, html: html)))
+            }
+        }
+
+        private func receiveTableControls(_ data: Data, in webView: WKWebView) {
+            guard configuration.isEditable,
+                  let state = try? JSONDecoder().decode(TiptapTableControlState.self, from: data),
+                  state.documentID == document.id, state.documentID == loadingDocumentID
+            else { return }
+            tableControls.update(state, in: webView) { [weak self, weak webView] axis, action, requestID in
+                guard let self, let webView, !stopped, configuration.isEditable,
+                      state.documentID == document.id, state.documentID == readyDocumentID
+                else { return }
+                webView.callAsyncJavaScript(
+                    "return window.editorBridge.executeTableAction(documentID, requestID, axis, action)",
+                    arguments: [
+                        "documentID": state.documentID.uuidString, "requestID": requestID,
+                        "axis": axis.rawValue, "action": action.rawValue,
+                    ],
+                    in: nil, in: .page, completionHandler: nil,
+                )
             }
         }
 
@@ -239,6 +271,7 @@ struct TiptapWebView {
         private func loadDocument(_ webView: WKWebView) {
             guard document.id != loadingDocumentID else { return }
             let id = document.id
+            tableControls.remove()
             loadingDocumentID = id
             readyDocumentID = nil
             webView.callAsyncJavaScript(
@@ -255,6 +288,7 @@ struct TiptapWebView {
         private func failBridge() {
             guard !stopped else { return }
             stopped = true
+            tableControls.remove()
             onUpdate(.event(.failed(documentID: document.id)))
         }
 
@@ -280,10 +314,12 @@ struct TiptapWebView {
 
         func detach(_ webView: WKWebView) {
             stopped = true
+            tableControls.remove()
             webView.navigationDelegate = nil
             webView.stopLoading()
             let controller = webView.configuration.userContentController
             controller.removeScriptMessageHandler(forName: "editorState")
+            controller.removeScriptMessageHandler(forName: "editorTableControls")
             controller.removeScriptMessageHandler(forName: "editorImage", contentWorld: .page)
         }
     }
