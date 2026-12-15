@@ -332,6 +332,94 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertEqual(editorText, "A draft with more text")
     }
 
+    func testRepeatedChecklistIndentAndOutdentKeepFormattingPanelOpen() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch().openTask("UI Test: Plan today").app
+        let description = app.staticTexts["Draft agenda"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let item = app.webViews.firstMatch.staticTexts["Send agenda"]
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        item.tap()
+        let formatting = app.buttons["descriptionEditor.openFormatting"]
+        XCTAssertTrue(formatting.waitForExistence(timeout: 5))
+        formatting.tap()
+
+        let indent = app.buttons["descriptionEditor.formatCommand.indent"]
+        let outdent = app.buttons["descriptionEditor.formatCommand.outdent"]
+        let draftStatus = app.staticTexts["descriptionEditor.draftStatus"]
+        XCTAssertTrue(indent.waitForExistence(timeout: 5))
+        for _ in 0 ..< 4 {
+            XCTAssertTrue(indent.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            indent.tap()
+            XCTAssertTrue(draftStatus.waitForExistence(timeout: 5))
+            XCTAssertTrue(outdent.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            outdent.tap()
+            XCTAssertTrue(draftStatus.waitForNonExistence(timeout: 5))
+        }
+
+        XCTAssertTrue(app.buttons["Close Formatting"].isHittable)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    func testFormattingKeepsTheEditedParagraphInPlaceWhenTheDraftBarAppearsAndDisappears() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .longDescriptionEditor).openTask("UI Test: Review overdue").app
+        let description = app.staticTexts["Start of the description"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let webView = app.webViews.firstMatch
+        let text = "Paragraph 32 in a long description."
+        let paragraph = webView.staticTexts[text]
+        for _ in 0 ..< 12 where !paragraph.isHittable {
+            webView.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(paragraph.isHittable)
+        webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
+            forDuration: 0, thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
+        )
+        paragraph.tap()
+        let formatting = app.buttons["descriptionEditor.openFormatting"]
+        XCTAssertTrue(formatting.waitForExistence(timeout: 5))
+        formatting.tap()
+
+        let title = app.buttons["Title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let previousLine = webView.staticTexts["Paragraph 31 in a long description."]
+        XCTAssertTrue(previousLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let originalY = previousLine.frame.minY
+        let status = app.staticTexts["descriptionEditor.draftStatus"]
+        XCTAssertFalse(status.exists)
+
+        title.tap()
+
+        XCTAssertTrue(title.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(previousLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(previousLine.frame.minY, originalY, accuracy: 12)
+        let formattedY = previousLine.frame.minY
+
+        let body = app.buttons["Body"]
+        if !body.isHittable {
+            title.swipeLeft()
+        }
+        XCTAssertTrue(body.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        body.tap()
+
+        XCTAssertTrue(body.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(status.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(previousLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(previousLine.frame.minY, formattedY, accuracy: 3)
+        XCTAssertEqual(previousLine.frame.minY, originalY, accuracy: 12)
+    }
+
     func testInsertingATableSwitchesToTableActions() {
         continueAfterFailure = false
         let application = UITestApp()

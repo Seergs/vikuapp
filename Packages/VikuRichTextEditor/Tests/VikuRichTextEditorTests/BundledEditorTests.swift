@@ -86,6 +86,41 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `inline formatting uses the editor styles and preserves authored colors`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        bridge.loadDocument(
+            '<p><mark>Default</mark> <mark data-color="#00ff00">Custom</mark> ' +
+            '<code>Inline</code> <a href="https://example.test/">Link</a></p><pre><code>Block</code></pre>',
+            'inline-styles'
+        );
+        const editor = bridge.editor;
+        const root = editor.view.dom;
+        const [defaultHighlight, customHighlight] = root.querySelectorAll('mark');
+        const inlineCode = getComputedStyle(root.querySelector('p > code'));
+        const paragraph = getComputedStyle(root.querySelector('p'));
+        const block = getComputedStyle(root.querySelector('pre'));
+        const blockCode = getComputedStyle(root.querySelector('pre > code'));
+        const link = root.querySelector('a');
+        const checks = {
+            paleOrange: getComputedStyle(defaultHighlight).backgroundColor === 'rgb(255, 218, 184)',
+            customColor: getComputedStyle(customHighlight).backgroundColor === 'rgb(0, 255, 0)',
+            smallerInlineCode: parseFloat(inlineCode.fontSize) < parseFloat(paragraph.fontSize),
+            blockCodeInheritsSize: blockCode.fontSize === block.fontSize,
+            linkStyle: getComputedStyle(link).textDecorationLine === 'none' &&
+                getComputedStyle(link).fontWeight === '500' &&
+                link.getAttribute('href') === 'https://example.test/',
+            defaultColorIsPresentationOnly: editor.getHTML().includes('<mark>Default</mark>'),
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
     func `top-level lists sit flush with the content and keep compact spacing`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
@@ -772,6 +807,61 @@ struct BundledEditorTests {
         ];
         const details = {checks, initialText, initialHTML, updatedText, updatedHTML};
         return checks.every(Boolean) ? 'verified' : JSON.stringify(details);
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `format panel keeps a visible caret at the insertion point without focusing the editor`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const original = '<p>First paragraph</p>';
+        bridge.loadDocument(original, 'format-caret');
+        const editor = bridge.editor;
+        const input = editor.view.dom;
+        input.style.width = '360px';
+        editor.commands.setTextSelection(6);
+        editor.view.focus();
+        bridge.execute('openFormatPanel', 'format-caret');
+        const caret = () => input.querySelector('.format-caret');
+        function caretIsVisibleAt(position, textBefore = '') {
+            const marker = caret();
+            if (!marker || editor.view.hasFocus()) return false;
+            const style = getComputedStyle(marker);
+            const precedingText = marker.previousSibling;
+            if ((precedingText?.textContent ?? '') !== textBefore) return false;
+            let expectedLeft = marker.parentElement.getBoundingClientRect().left;
+            if (precedingText?.nodeType === Node.TEXT_NODE) {
+                const range = document.createRange();
+                range.setStart(precedingText, precedingText.length - 1);
+                range.setEnd(precedingText, precedingText.length);
+                expectedLeft = range.getBoundingClientRect().right;
+            }
+            return parseFloat(style.height) > 0 && style.borderInlineStartWidth === '2px' &&
+                style.borderInlineStartColor !== 'rgba(0, 0, 0, 0)' &&
+                editor.state.selection.head === position &&
+                Math.abs(marker.getBoundingClientRect().left - expectedLeft) < 1;
+        }
+        const visibleWhileBlurred = caretIsVisibleAt(6, 'First') && caret().getAttribute('aria-hidden') === 'true';
+        const openHTML = input.innerHTML;
+        const originalPreserved = editor.getHTML() === original;
+        bridge.execute('setBlockStyle', 'format-caret', 1);
+        const heading = input.querySelector('h1');
+        const movesWithFormatting = caretIsVisibleAt(6, 'First') && heading?.contains(caret()) &&
+            heading.textContent === 'First paragraph' && !editor.getHTML().includes('format-caret');
+        const formattedHTML = input.innerHTML;
+        bridge.execute('closeFormatPanel', 'format-caret');
+        const removedOnClose = !caret() && editor.view.hasFocus() && editor.state.selection.head === 6;
+        bridge.loadDocument('<p></p>', 'empty');
+        bridge.execute('openFormatPanel', 'empty');
+        const visibleInEmptyParagraph = caretIsVisibleAt(1) && editor.getHTML() === '<p></p>';
+        const checks = {
+            visibleWhileBlurred, originalPreserved, movesWithFormatting, removedOnClose, visibleInEmptyParagraph,
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, openHTML, formattedHTML});
         """, arguments: Self.configuration.arguments)
         #expect(result == "verified")
     }

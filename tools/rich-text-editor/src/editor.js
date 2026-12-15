@@ -40,10 +40,18 @@ const FormatPanelSelection = Extension.create({
       props: {
         decorations(state) {
           const { selection } = state
-          if (!formatPanelKey.getState(state) || !(selection instanceof TextSelection) || selection.empty) {
-            return null
+          if (!formatPanelKey.getState(state) || !(selection instanceof TextSelection)) return null
+          if (selection.empty) {
+            return DecorationSet.create(state.doc, [
+              Decoration.widget(selection.head, () => {
+                const caret = document.createElement('span')
+                caret.className = 'format-caret'
+                caret.setAttribute('aria-hidden', 'true')
+                return caret
+              }, { key: 'format-caret', side: -1 }),
+            ])
           }
-          // Paint the editor's retained range even while WebKit is blurred.
+          // Paint the editor's retained selection while the keyboard is hidden.
           return DecorationSet.create(state.doc, [
             Decoration.inline(selection.from, selection.to, { class: 'format-selection' }),
           ])
@@ -207,15 +215,16 @@ function installFocusReveal(editor) {
 
   function measure() {
     frame = undefined
-    if (!pending || !editor.isEditable || !view.hasFocus()) return
+    const formatPanelOpen = formatPanelKey.getState(view.state)
+    if (!pending || !editor.isEditable || (!formatPanelOpen && !view.hasFocus())) return
     const top = viewport?.offsetTop ?? 0
     const height = viewport?.height ?? window.innerHeight
     const viewportTop = window.scrollY + top
     const visibleBottom = top + height - bottomOcclusion
     const geometry = [viewportTop, height, bottomOcclusion].map(Math.round).join(',')
     const { selection } = view.state
-    if (visibleBottom <= top || !(selection instanceof TextSelection) || !selection.empty) return
-    const openingKeyboardMovedPage = height < startingViewportHeight - 1 &&
+    if (visibleBottom <= top || !(selection instanceof TextSelection) || (!formatPanelOpen && !selection.empty)) return
+    const openingKeyboardMovedPage = !formatPanelOpen && height < startingViewportHeight - 1 &&
       Math.abs(window.scrollY - startingScroll) > 1 && Math.abs(top) < 1
     if (openingKeyboardMovedPage) {
       const caret = view.coordsAtPos(selection.head)
@@ -240,6 +249,14 @@ function installFocusReveal(editor) {
 
     const caret = view.coordsAtPos(selection.head)
     const overlap = caret.bottom - visibleBottom
+    if (formatPanelOpen) {
+      // The docked panel and a newly shown draft status both change the writing area.
+      const correction = caret.top < top ? Math.floor(caret.top - top) : Math.ceil(overlap)
+      if (caret.top >= top && overlap <= 1) return
+      cancel()
+      window.scrollBy({ top: correction, behavior: 'auto' })
+      return
+    }
     if (overlap <= 1) return
     cancel()
     // Avoid animating a second trip in the opposite direction after WebKit moved the page.
@@ -278,9 +295,16 @@ function installFocusReveal(editor) {
     window.removeEventListener('resize', schedule)
     viewport?.removeEventListener('resize', schedule)
   })
-  return height => {
-    bottomOcclusion = height
-    schedule()
+  return {
+    updateBottomOcclusion(height) {
+      bottomOcclusion = height
+      schedule()
+    },
+    revealPanelSelection() {
+      pending = true
+      schedule()
+    },
+    cancel,
   }
 }
 
@@ -365,7 +389,8 @@ export function mountEditor(configuration) {
     copy: text => window.webkit?.messageHandlers?.editorCopyCode?.postMessage({ documentID, text }),
   })
   editor.setEditable(configuration.isEditable, false)
-  window.editorBridge.setBottomOcclusion = installBottomOcclusion(editor, installFocusReveal(editor))
+  const focusReveal = installFocusReveal(editor)
+  window.editorBridge.setBottomOcclusion = installBottomOcclusion(editor, focusReveal.updateBottomOcclusion)
   window.editorBridge.setBottomOcclusion(configuration.bottomOcclusion ?? 0)
   const tableControls = installTableControls(editor, () => documentID)
   window.editorBridge.refreshTableControls = tableControls.refresh
@@ -426,7 +451,8 @@ export function mountEditor(configuration) {
     if (html === undefined && serialized === lastState) return
     lastState = serialized
     if (html !== undefined) {
-      const editedCaretTop = state.focused && selection instanceof TextSelection && selection.empty
+      const editedCaretTop = selection instanceof TextSelection &&
+        (formatPanelOpen || (state.focused && selection.empty))
         ? editor.view.coordsAtPos(selection.head).top : undefined
       window.webkit?.messageHandlers?.editorState?.postMessage({ ...state, html, editedCaretTop })
     } else {
@@ -446,6 +472,7 @@ export function mountEditor(configuration) {
     importing = true
     toolbarActive = false
     documentID = null
+    focusReveal.cancel()
     try {
       blurEditor()
       if (!editor.commands.setContent(html, { parseOptions: { preserveWhitespace: true } })) {
@@ -532,6 +559,7 @@ export function mountEditor(configuration) {
       setFormatPanelOpen(true)
       // Keep ProseMirror's selection while WebKit dismisses the keyboard.
       input.blur()
+      focusReveal.revealPanelSelection()
       publish()
       return true
     }
@@ -552,6 +580,7 @@ export function mountEditor(configuration) {
       if (!Object.hasOwn(commands, name)) return false
       result = commands[name](chain, editor).run()
     }
+    if (result && formatPanelKey.getState(editor.state)) focusReveal.revealPanelSelection()
     publish()
     return result
   }

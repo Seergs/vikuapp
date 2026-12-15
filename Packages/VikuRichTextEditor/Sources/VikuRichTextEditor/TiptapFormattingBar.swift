@@ -4,19 +4,19 @@ import VikuDesignSystem
 struct TiptapFormattingBar: View {
     let state: TiptapEditorState
     let imageMenu: AnyView?
-    let onCommand: (TiptapFormattingCommand) -> Void
+    let onCommand: @MainActor (TiptapFormattingCommand) -> Void
     @Environment(\.vikuPalette) private var palette
 
     var body: some View {
         Group {
             if state.toolbarMode == .format {
                 formatPanel
-                    .background {
-                        let shape = RoundedRectangle(cornerRadius: VikuRadius.md)
-                        shape.fill(.regularMaterial)
-                            .overlay { shape.fill(.black.opacity(0.05)) }
+                    .background(palette.cardBackground, in: .rect(cornerRadius: VikuRadius.md))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: VikuRadius.md)
+                            .strokeBorder(panelControlBackground)
+                            .allowsHitTesting(false)
                     }
-                    .accessibilityIdentifier("descriptionEditor.formatPanel")
             } else if #available(iOS 26, macOS 26, *) {
                 toolbar.glassEffect(.regular, in: .capsule)
             } else {
@@ -113,6 +113,7 @@ struct TiptapFormattingBar: View {
             HStack {
                 Text("Formatting", bundle: .module)
                     .font(VikuFont.headline)
+                    .foregroundStyle(palette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, VikuSpacing.sm)
                 Spacer()
@@ -132,11 +133,16 @@ struct TiptapFormattingBar: View {
     }
 
     private var formatControls: some View {
-        VStack(alignment: .leading, spacing: VikuSpacing.sm) {
+        let previews = TiptapBlockStyle.previews.map { style in
+            TiptapBlockStylePreview(style: style, selected: state.blockStyle == style) {
+                onCommand(.blockStyle(style))
+            }
+        }
+        return VStack(alignment: .leading, spacing: VikuSpacing.sm) {
             ScrollView(.horizontal) {
                 HStack(spacing: VikuSpacing.sm) {
-                    ForEach(TiptapBlockStyle.previews, id: \.self) { style in
-                        stylePreview(style)
+                    ForEach(previews.indices, id: \.self) { @Sendable index in
+                        previews[index]
                     }
                 }
                 .padding(.horizontal, VikuSpacing.sm)
@@ -159,70 +165,34 @@ struct TiptapFormattingBar: View {
     }
 
     private func panelGroup(_ commands: [TiptapFormattingButton], showsLabels: Bool = false) -> some View {
-        HStack(spacing: 0) {
-            ForEach(commands, id: \.self) { command in
-                if command != commands.first {
+        // SwiftUI can request ForEach children off the main actor during layout.
+        let buttons = commands.map { command in
+            let enabled = command != .indent && command != .outdent || state.availableCommands.contains(command)
+            return TiptapPanelButton(
+                command: command,
+                showsLabel: showsLabels,
+                active: state.active.contains(command),
+                enabled: enabled,
+            ) {
+                onCommand(.button(command))
+            }
+        }
+        return HStack(spacing: 0) {
+            ForEach(buttons.indices, id: \.self) { @Sendable index in
+                if index > 0 {
                     Divider()
                         .frame(height: VikuSpacing.xl)
                         .accessibilityHidden(true)
                 }
-                panelButton(command, showsLabel: showsLabels)
+                buttons[index]
             }
         }
-        .background(palette.cardBackground)
-        .clipShape(.rect(cornerRadius: VikuRadius.md))
+        .background(panelControlBackground)
+        .clipShape(.rect(cornerRadius: VikuRadius.sm))
     }
 
-    private func panelButton(_ command: TiptapFormattingButton, showsLabel: Bool) -> some View {
-        let active = state.active.contains(command)
-        let enabled = command != .indent && command != .outdent || state.availableCommands.contains(command)
-        return Button {
-            onCommand(.button(command))
-        } label: {
-            ViewThatFits(in: .horizontal) {
-                if showsLabel {
-                    HStack(spacing: VikuSpacing.sm) {
-                        Image(systemName: command.symbol)
-                        command.title.font(VikuFont.callout)
-                    }
-                    .padding(.horizontal, VikuSpacing.sm)
-                }
-                Image(systemName: command.symbol)
-            }
-            .font(VikuFont.title3)
-            .frame(maxWidth: .infinity, minHeight: VikuSpacing.xxl)
-            .contentShape(.rect)
-            .foregroundStyle(active ? palette.brand : palette.textPrimary)
-            .opacity(enabled ? 1 : 0.45)
-            .background(active ? palette.brand.opacity(0.15) : .clear)
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(command.title)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private func stylePreview(_ style: TiptapBlockStyle) -> some View {
-        let selected = state.blockStyle == style
-        let shape = RoundedRectangle(cornerRadius: VikuRadius.sm)
-        return Button {
-            onCommand(.blockStyle(style))
-        } label: {
-            style.preview
-                .font(style.previewFont)
-                .padding(.horizontal, VikuSpacing.md)
-                .frame(minHeight: VikuSpacing.xxl)
-                .foregroundStyle(selected ? palette.brand : palette.textPrimary)
-                .background(selected ? .clear : palette.textPrimary.opacity(0.07), in: shape)
-                .overlay {
-                    if selected {
-                        shape.strokeBorder(palette.brand, lineWidth: 2)
-                    }
-                }
-                .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    private var panelControlBackground: Color {
+        palette.textPrimary.opacity(0.07)
     }
 
     private var separator: some View {
@@ -362,7 +332,7 @@ struct TiptapFormattingBar: View {
         title: Text,
         active: Bool = false,
         enabled: Bool = true,
-        action: @escaping () -> Void,
+        action: @escaping @MainActor () -> Void,
     ) -> some View {
         Button(action: action) {
             toolbarIcon(symbol, active: active)
@@ -387,6 +357,69 @@ struct TiptapFormattingBar: View {
                 }
             }
             .contentShape(.rect)
+    }
+}
+
+private struct TiptapPanelButton: View, Sendable {
+    let command: TiptapFormattingButton
+    let showsLabel: Bool
+    let active: Bool
+    let enabled: Bool
+    let action: @MainActor () -> Void
+    @Environment(\.vikuPalette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                if showsLabel {
+                    HStack(spacing: VikuSpacing.sm) {
+                        Image(systemName: command.symbol)
+                        command.title.font(VikuFont.callout)
+                    }
+                    .padding(.horizontal, VikuSpacing.sm)
+                }
+                Image(systemName: command.symbol)
+            }
+            .font(VikuFont.title3)
+            .frame(maxWidth: .infinity, minHeight: VikuSpacing.xxl)
+            .contentShape(.rect)
+            .foregroundStyle(active ? palette.brand : palette.textPrimary)
+            .opacity(enabled ? 1 : 0.45)
+            .background(active ? palette.brand.opacity(0.15) : .clear)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(command.title)
+        .accessibilityIdentifier("descriptionEditor.formatCommand.\(command.rawValue)")
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+private struct TiptapBlockStylePreview: View, Sendable {
+    let style: TiptapBlockStyle
+    let selected: Bool
+    let action: @MainActor () -> Void
+    @Environment(\.vikuPalette) private var palette
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: VikuRadius.sm)
+        Button(action: action) {
+            style.preview
+                .font(style.previewFont)
+                .padding(.horizontal, VikuSpacing.md)
+                .frame(minHeight: VikuSpacing.xxl)
+                .foregroundStyle(selected ? palette.brand : palette.textPrimary)
+                .background(selected ? palette.brand.opacity(0.15) : .clear, in: shape)
+                .background(palette.textPrimary.opacity(0.07), in: shape)
+                .overlay {
+                    if selected {
+                        shape.strokeBorder(palette.brand, lineWidth: 2)
+                    }
+                }
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

@@ -23,6 +23,17 @@ body {
 .tiptap .format-selection {
   background-color: color-mix(in srgb, var(--brand) 30%, transparent);
 }
+.tiptap .format-caret {
+  display: inline-block;
+  block-size: 1em;
+  margin-inline-end: -2px;
+  border-inline-start: 2px solid transparent;
+  vertical-align: -0.15em;
+  pointer-events: none;
+}
+.tiptap:not(.ProseMirror-focused) .format-caret {
+  border-inline-start-color: var(--brand);
+}
 .tiptap > :first-child { margin-top: 0; }
 .tiptap.is-empty[data-placeholder] { position: relative; }
 .tiptap.is-empty[data-placeholder]::before {
@@ -40,7 +51,10 @@ h3 { font-size: max(var(--font-size), calc(var(--heading-size) * 0.9)); }
 h4 { font-size: 1em; }
 h5 { font-size: 0.94em; }
 h6 { font-size: 0.88em; }
-a { color: var(--brand); }
+.tiptap a { color: var(--brand); font-weight: 500; text-decoration: none; }
+.tiptap :is(h1, h2, h3, h4, h5, h6, b, strong) a { font-weight: inherit; }
+.tiptap mark:not([data-color]) { background-color: #ffdab8; color: #302015; }
+.tiptap :not(pre) > code { font-size: 0.9em; }
 .tiptap :is(s, strike, del),
 .tiptap li[data-type="taskItem"][data-checked="true"] > div > :is(p, h1, h2, h3, h4, h5, h6, blockquote) {
   color: color-mix(in srgb, currentColor 58%, var(--page));

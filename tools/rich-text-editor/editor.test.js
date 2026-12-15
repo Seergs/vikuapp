@@ -490,6 +490,7 @@ test('the format panel keeps the selected text and applies styles without refocu
   const bridge = window.editorBridge
   const editor = bridge.editor
   editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  editor.view.coordsAtPos = () => ({ top: 20, bottom: 40 })
   bridge.loadDocument('<p>Format only this</p>', 'format-panel')
   editor.view.focus()
   editor.commands.setTextSelection({ from: 1, to: 7 })
@@ -507,6 +508,7 @@ test('the format panel keeps the selected text and applies styles without refocu
   const heading = parse(editor.getHTML()).querySelector('h1')
   assert.equal(heading.textContent, 'Format only this')
   assert.equal(heading.querySelector('s').textContent, 'Format')
+  assert.equal(messages.findLast(state => state.html !== undefined).editedCaretTop, 20)
 
   assert.equal(bridge.execute('closeFormatPanel', 'format-panel'), true)
   assert.equal(messages.at(-1).formatPanelOpen, false)
@@ -590,6 +592,7 @@ test('format panel indents checklist items and reports when indentation is avail
   const bridge = window.editorBridge
   const editor = bridge.editor
   editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  editor.view.coordsAtPos = () => ({ top: 20, bottom: 40 })
   bridge.loadDocument('<p>Paragraph</p><ul data-type="taskList">'
     + '<li data-type="taskItem" data-task-id="parent"><p>Parent</p></li>'
     + '<li data-type="taskItem" data-task-id="child"><p>Child</p></li></ul>', 'indentation')

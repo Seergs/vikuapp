@@ -193,7 +193,7 @@ struct TiptapWebView {
             state.html = nil
             #if os(iOS)
             if let editorView = webView as? EditorWebView {
-                editorView.editorFocused = state.focused
+                editorView.updateEditingState(focused: state.focused, formatPanelOpen: state.formatPanelOpen)
                 if html != nil {
                     editorView.recordEditedCaret(top: state.editedCaretTop)
                 }
@@ -364,14 +364,8 @@ private final class EditorWebView: WKWebView {
     private var keyboardScrollObservation: NSKeyValueObservation?
     private var previousWritingFrame: CGRect?
     private var editedCaret: (top: CGFloat, scrollOffset: CGFloat)?
-    var editorFocused = false {
-        didSet {
-            if !editorFocused {
-                editedCaret = nil
-                endKeyboardOpening()
-            }
-        }
-    }
+    private var editorFocused = false
+    private var formatPanelOpen = false
 
     /// Viku's formatting toolbar already provides a keyboard dismissal action.
     override var inputAccessoryView: UIView? {
@@ -384,25 +378,39 @@ private final class EditorWebView: WKWebView {
         let previousFrame = previousWritingFrame
         let writingFrame = window.map { convert(bounds, to: $0) }
         previousWritingFrame = writingFrame
-        guard editorFocused, !scrollView.isTracking, !scrollView.isDecelerating,
+        guard editorFocused || formatPanelOpen, !scrollView.isTracking, !scrollView.isDecelerating,
               let writingFrame, let previousFrame,
               abs(writingFrame.maxY - previousFrame.maxY) < 1,
-              writingFrame.minY > previousFrame.minY,
               let editedCaret
         else { return }
 
-        // A header can take space from the top while the keyboard and toolbar stay put.
-        // Scroll by the same amount to keep the page anchored to the screen.
-        let headerGrowth = writingFrame.minY - previousFrame.minY
+        // Compensate for space added or removed above the editor while its bottom stays put.
+        let headerDelta = writingFrame.minY - previousFrame.minY
         let previousCaretTop = editedCaret.top - (previousOffset.y - editedCaret.scrollOffset)
-        guard previousCaretTop >= headerGrowth else { return }
+        guard headerDelta != 0, previousCaretTop >= max(0, headerDelta),
+              previousCaretTop < previousFrame.height
+        else { return }
+        let minimumOffset = -scrollView.adjustedContentInset.top
         let maximumOffset = max(
-            -scrollView.adjustedContentInset.top,
+            minimumOffset,
             scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom,
         )
-        let anchoredOffset = min(maximumOffset, previousOffset.y + headerGrowth)
-        if anchoredOffset > scrollView.contentOffset.y {
-            scrollView.contentOffset.y = anchoredOffset
+        let anchoredOffset = max(minimumOffset, min(maximumOffset, previousOffset.y + headerDelta))
+        let currentOffset = scrollView.contentOffset.y
+        let adjustedOffset = headerDelta > 0 ? max(currentOffset, anchoredOffset) : min(currentOffset, anchoredOffset)
+        if adjustedOffset != currentOffset {
+            scrollView.contentOffset.y = adjustedOffset
+        }
+    }
+
+    func updateEditingState(focused: Bool, formatPanelOpen: Bool) {
+        editorFocused = focused
+        self.formatPanelOpen = formatPanelOpen
+        if !focused {
+            endKeyboardOpening()
+        }
+        if !focused, !formatPanelOpen {
+            editedCaret = nil
         }
     }
 
