@@ -68,7 +68,6 @@ struct EditDescriptionSheet: View {
                 draftBar
                 editorContent
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: showsDraftBar)
             .background(palette.pageBackground)
             .navigationTitle(Text("Edit Description", bundle: .module))
             #if os(iOS)
@@ -241,10 +240,10 @@ struct EditDescriptionSheet: View {
                 .font(VikuFont.footnote)
                 .padding(.horizontal, VikuSpacing.md)
                 .padding(.vertical, VikuSpacing.sm)
-                .transition(.opacity.combined(with: .offset(y: -VikuSpacing.xs)))
+                .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: shownDraftStatus != nil)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: showsDraftBar)
     }
 
     private func draftStatus(_ status: DescriptionEditSession.DraftStatus) -> some View {

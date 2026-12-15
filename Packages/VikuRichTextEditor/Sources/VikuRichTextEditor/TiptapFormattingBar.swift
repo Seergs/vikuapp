@@ -71,6 +71,7 @@ struct TiptapFormattingBar: View {
                 Text("Table", bundle: .module)
             } icon: {
                 Image(systemName: TiptapFormattingButton.table.symbol)
+                    .font(VikuFont.body.weight(.semibold))
             }
             .font(VikuFont.footnote.weight(.semibold))
             .foregroundStyle(palette.brand)
@@ -93,7 +94,7 @@ struct TiptapFormattingBar: View {
         } label: {
             HStack(spacing: VikuSpacing.xs) {
                 Image(systemName: command.symbol)
-                    .font(VikuFont.body)
+                    .font(VikuFont.title3)
                 label.font(VikuFont.caption)
             }
             .padding(.horizontal, VikuSpacing.xs)
@@ -188,7 +189,7 @@ struct TiptapFormattingBar: View {
                 }
                 Image(systemName: command.symbol)
             }
-            .font(VikuFont.body)
+            .font(VikuFont.title3)
             .frame(maxWidth: .infinity, minHeight: VikuSpacing.xxl)
             .contentShape(.rect)
             .foregroundStyle(active ? palette.brand : palette.textPrimary)
@@ -235,7 +236,7 @@ struct TiptapFormattingBar: View {
             onCommand(.openFormatPanel)
         } label: {
             Text(verbatim: "Aa")
-                .font(VikuFont.body.weight(.semibold))
+                .font(VikuFont.title3.weight(.semibold))
                 .frame(width: VikuSpacing.xxl, height: VikuSpacing.xxl)
                 .contentShape(.rect)
         }
@@ -376,7 +377,7 @@ struct TiptapFormattingBar: View {
 
     private func toolbarIcon(_ symbol: String, active: Bool = false) -> some View {
         Image(systemName: symbol)
-            .font(VikuFont.body)
+            .font(VikuFont.title3)
             .frame(width: VikuSpacing.xxl, height: VikuSpacing.xxl)
             .background {
                 if active {

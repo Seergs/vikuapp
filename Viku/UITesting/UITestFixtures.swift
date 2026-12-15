@@ -61,8 +61,8 @@ nonisolated enum UITestFixtures {
         }
         let agenda = """
         <ul data-type="taskList">
-          <li data-checked="true"><p>Draft agenda</p></li>
-          <li data-checked="false"><p>Send agenda</p></li>
+          <li data-type="taskItem" data-task-id="agenda-draft" data-checked="true"><p>Draft agenda</p></li>
+          <li data-type="taskItem" data-task-id="agenda-send" data-checked="false"><p>Send agenda</p></li>
         </ul>
         """
         let imageOnly = #"<p><img src="/api/v2/tasks/2/attachments/1" alt="Test image"></p>"#
@@ -72,7 +72,11 @@ nonisolated enum UITestFixtures {
             overdueDescription = imageDescription
         case .longDescriptionEditor:
             let paragraphs = (1 ... 40).map { "<p>Paragraph \($0) in a long description.</p>" }.joined()
-            overdueDescription = "<p>Start of the description</p>\(paragraphs)<p>End of the description</p>"
+            overdueDescription = """
+            <p>Start of the description</p>\(paragraphs)
+            <table><tr><td><p>Last table cell</p></td></tr></table>
+            <p>End of the description</p>
+            """
         default:
             overdueDescription = imageOnly
         }
