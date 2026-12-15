@@ -65,6 +65,26 @@
         }
       }
     },
+    "Append Column": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir columna al final"
+          }
+        }
+      }
+    },
+    "Append Row": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir fila al final"
+          }
+        }
+      }
+    },
     "Body": {
       "localizations": {
         "en": {
@@ -77,6 +97,106 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cuerpo"
+          }
+        }
+      }
+    },
+    "Column Actions": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acciones de columna"
+          }
+        }
+      }
+    },
+    "Row Actions": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acciones de fila"
+          }
+        }
+      }
+    },
+    "Insert Left": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insertar a la izquierda"
+          }
+        }
+      }
+    },
+    "Insert Right": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insertar a la derecha"
+          }
+        }
+      }
+    },
+    "Move Left": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover a la izquierda"
+          }
+        }
+      }
+    },
+    "Move Right": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover a la derecha"
+          }
+        }
+      }
+    },
+    "Insert Above": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insertar arriba"
+          }
+        }
+      }
+    },
+    "Insert Below": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insertar abajo"
+          }
+        }
+      }
+    },
+    "Move Up": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover arriba"
+          }
+        }
+      }
+    },
+    "Move Down": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover abajo"
           }
         }
       }
