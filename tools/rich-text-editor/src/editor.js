@@ -158,6 +158,46 @@ function configurePlaceholder(input, placeholder = '') {
   else input.removeAttribute('aria-placeholder')
 }
 
+function installCodeKeyboard(editor, refreshNativeKeyboard) {
+  const view = editor.view
+  const input = view.dom
+  const traits = { autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', writingsuggestions: 'false' }
+  let inCode = false
+  let refreshing = false
+
+  function ignoreTransientFocus(event) {
+    if (refreshing) event.stopImmediatePropagation()
+  }
+  input.addEventListener('focus', ignoreTransientFocus, true)
+  input.addEventListener('blur', ignoreTransientFocus, true)
+
+  function update() {
+    const nextInCode = view.state.selection.$head.parent.type.name === 'codeBlock'
+    if (nextInCode === inCode || view.composing) return
+    inCode = nextInCode
+    for (const [name, value] of Object.entries(traits)) {
+      if (inCode) input.setAttribute(name, value)
+      else input.removeAttribute(name)
+    }
+    if (!refreshNativeKeyboard || !view.hasFocus()) return
+
+    // WebKit reads keyboard traits when the focused element changes. A
+    // synchronous focus transfer keeps the keyboard open and preserves selection.
+    const target = input.ownerDocument.createElement('input')
+    target.tabIndex = -1
+    target.setAttribute('aria-hidden', 'true')
+    target.style.cssText = 'position:fixed; width:1px; height:1px; opacity:0; pointer-events:none'
+    input.after(target)
+    refreshing = true
+    target.focus({ preventScroll: true })
+    view.focus()
+    refreshing = false
+    target.remove()
+  }
+
+  return update
+}
+
 export function mountEditor(configuration) {
   for (const [key, value] of Object.entries(configuration.theme)) {
     document.documentElement.style.setProperty(`--${key}`, value)
@@ -199,6 +239,7 @@ export function mountEditor(configuration) {
   window.editorBridge.refreshTableControls = tableControls.refresh
   window.editorBridge.executeTableAction = tableControls.execute
   const input = editor.view.dom
+  const updateCodeKeyboard = installCodeKeyboard(editor, configuration.refreshNativeKeyboard)
   input.setAttribute('aria-label', configuration.editorLabel)
   input.setAttribute('role', 'textbox')
   input.setAttribute('aria-multiline', 'true')
@@ -265,6 +306,7 @@ export function mountEditor(configuration) {
       editor.view.updateState(EditorState.create({
         schema: editor.schema, doc: editor.state.doc, plugins: editor.state.plugins,
       }))
+      updateCodeKeyboard()
       updatePlaceholderVisibility()
       originalHTML = html
       originalDocument = editor.state.doc
@@ -366,6 +408,7 @@ export function mountEditor(configuration) {
     return result
   }
   editor.on('transaction', ({ transaction }) => {
+    updateCodeKeyboard()
     if (!transaction.docChanged) publish()
   })
   editor.on('focus', () => {
