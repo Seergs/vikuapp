@@ -6,6 +6,7 @@ struct TiptapConfiguration: Equatable {
     let editorLabel: String
     let placeholder: String
     let isEditable: Bool
+    let bottomOcclusion: CGFloat
     let theme: [String: String]
 
     init(
@@ -15,8 +16,10 @@ struct TiptapConfiguration: Equatable {
         headingSize: Double,
         isEditable: Bool = true,
         placeholder: String? = nil,
+        bottomOcclusion: CGFloat = 0,
     ) {
         self.isEditable = isEditable
+        self.bottomOcclusion = bottomOcclusion
         self.placeholder = placeholder ?? ""
         self.language = Bundle.module.preferredLocalizations.first ?? "en"
         self.editorLabel = String(localized: "Rich text editor", bundle: .module)
@@ -47,6 +50,7 @@ struct TiptapConfiguration: Equatable {
             "configuration": [
                 "language": language, "editorLabel": editorLabel, "theme": theme, "isEditable": isEditable,
                 "placeholder": placeholder,
+                "bottomOcclusion": bottomOcclusion,
                 "refreshNativeKeyboard": refreshNativeKeyboard,
                 "tableLabels": [
                     "column": String(localized: "Append Column", bundle: .module),

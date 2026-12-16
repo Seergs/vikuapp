@@ -7,6 +7,7 @@ body {
   min-height: 100vh;
   margin: 0;
   padding: var(--space-md);
+  padding-bottom: calc(var(--space-md) + var(--bottom-occlusion, 0px));
   font: var(--font-size)/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
 }
 #editor {

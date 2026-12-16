@@ -59,8 +59,11 @@ public struct RichTextEditor: View {
     @State private var presentation: TiptapEditorState?
     @State private var command: TiptapCommandRequest?
     @State private var commandFailed = false
+    @State private var floatingToolbarHeight: CGFloat = 0
     #if os(iOS)
+    @State private var bottomExtension: CGFloat = 0
     @State private var keyboardOverlap: CGFloat = 0
+    private enum LayoutSpace { case viewport }
     #endif
 
     public init(
@@ -84,10 +87,19 @@ public struct RichTextEditor: View {
     }
 
     public var body: some View {
+        let toolbarState = activeToolbarState
+        let showsFormatPanel = toolbarState?.toolbarMode == .format
+        let toolbarOcclusion = toolbarState != nil && !showsFormatPanel ? floatingToolbarHeight : 0
+        #if os(iOS)
+        let bottomOcclusion = showsFormatPanel ? 0 : bottomExtension + toolbarOcclusion
+        #else
+        let bottomOcclusion = toolbarOcclusion
+        #endif
         TiptapWebView(
             configuration: TiptapConfiguration(
                 palette: palette, environment: environment, bodySize: bodySize, headingSize: headingSize,
                 isEditable: isEnabled, placeholder: placeholder,
+                bottomOcclusion: bottomOcclusion,
             ),
             command: command,
             imageInsertion: imageInsertion,
@@ -98,7 +110,28 @@ public struct RichTextEditor: View {
             onUpdate: receive,
         )
         .background(palette.pageBackground)
-        .safeAreaInset(edge: .bottom) { toolbar }
+        #if os(iOS)
+        // Reserve the home-indicator clearance inside the scrollable document.
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            guard let viewport = geometry.bounds(of: .named(LayoutSpace.viewport)) else { return 0 }
+            return ceil(max(0, geometry.size.height - viewport.maxY))
+        } action: { bottomExtension = $0 }
+        .ignoresSafeArea(showsFormatPanel ? [] : .container, edges: .bottom)
+        .coordinateSpace(.named(LayoutSpace.viewport))
+        #endif
+        .safeAreaInset(edge: .bottom, spacing: showsFormatPanel ? nil : 0) {
+            if showsFormatPanel, let toolbarState {
+                toolbar(for: toolbarState)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if !showsFormatPanel, let toolbarState {
+                toolbar(for: toolbarState)
+                    .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: {
+                        floatingToolbarHeight = $0
+                    }
+            }
+        }
         #if os(iOS)
         .padding(.bottom, keyboardOverlap)
         .background {
@@ -113,31 +146,28 @@ public struct RichTextEditor: View {
         }
     }
 
-    @ViewBuilder
-    private var toolbar: some View {
-        if isEnabled, let presentation, presentation.documentID == document.id, showsToolbar(presentation) {
-            VStack(spacing: VikuSpacing.xs) {
-                if commandFailed {
-                    Text("Could not apply formatting.", bundle: .module)
-                        .font(VikuFont.footnote)
-                        .foregroundStyle(palette.semanticDangerText)
-                }
-                TiptapFormattingBar(state: presentation, imageMenu: imageMenu) { formatting in
-                    commandFailed = false
-                    command = TiptapCommandRequest(documentID: document.id, command: formatting)
-                }
+    private func toolbar(for state: TiptapEditorState) -> some View {
+        VStack(spacing: VikuSpacing.xs) {
+            if commandFailed {
+                Text("Could not apply formatting.", bundle: .module)
+                    .font(VikuFont.footnote)
+                    .foregroundStyle(palette.semanticDangerText)
             }
-            .padding(.horizontal, VikuSpacing.md)
-            .padding(.vertical, VikuSpacing.sm)
+            TiptapFormattingBar(state: state, imageMenu: imageMenu) { formatting in
+                commandFailed = false
+                command = TiptapCommandRequest(documentID: document.id, command: formatting)
+            }
         }
+        .padding(.horizontal, VikuSpacing.md)
+        .padding(.vertical, VikuSpacing.sm)
     }
 
-    private func showsToolbar(_ state: TiptapEditorState) -> Bool {
+    private var activeToolbarState: TiptapEditorState? {
+        guard isEnabled, let presentation, presentation.documentID == document.id else { return nil }
         #if os(iOS)
-        state.toolbarActive || state.formatPanelOpen
-        #else
-        true
+        guard presentation.toolbarActive || presentation.formatPanelOpen else { return nil }
         #endif
+        return presentation
     }
 
     private func receive(_ update: TiptapWebView.Update) {

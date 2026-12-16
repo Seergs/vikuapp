@@ -2,6 +2,32 @@ import XCTest
 
 @MainActor
 final class TaskDescriptionEditorTests: XCTestCase {
+    func testLongDescriptionScrollsToTheBottomEdgeWithTheKeyboardClosed() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .longDescriptionEditor).openTask("UI Test: Review overdue").app
+        let firstLine = app.staticTexts["Start of the description"]
+        XCTAssertTrue(firstLine.waitForExistence(timeout: 5))
+        firstLine.tap()
+
+        let webView = app.webViews.firstMatch
+        XCTAssertTrue(webView.staticTexts["Start of the description"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertFalse(app.buttons["Hide Keyboard"].exists)
+        XCTAssertEqual(webView.frame.maxY, app.frame.maxY, accuracy: 1)
+
+        let lastLine = webView.staticTexts["End of the description"]
+        for _ in 0 ..< 12 {
+            if lastLine.isHittable {
+                break
+            }
+            webView.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(lastLine.isHittable)
+        XCTAssertLessThan(lastLine.frame.maxY, webView.frame.maxY)
+    }
+
     func testCodeBlockKeepsTypedTextAndRestoresKeyboardAssistance() {
         continueAfterFailure = false
         let application = UITestApp()
@@ -45,10 +71,9 @@ final class TaskDescriptionEditorTests: XCTestCase {
         defer { application.terminate() }
         let today = application.launch(scenario: .descriptionEditor)
         today.assertFixtureVisible()
-        let detail = today.openTask("UI Test: Plan today")
-        detail.assertTaskTitle("UI Test: Plan today")
+        today.openTask("UI Test: Plan today").assertTaskTitle("UI Test: Plan today")
 
-        let app = detail.app
+        let app = application.app
         let placeholder = app.buttons["Add description..."]
         XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
         let rowTrailingEdge = placeholder.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
@@ -65,6 +90,7 @@ final class TaskDescriptionEditorTests: XCTestCase {
         let editor = webView.textViews.firstMatch
         XCTAssertTrue(webView.textViews["Add description..."].waitForExistence(timeout: 10))
         assertFormattingBarAboveKeyboard(in: app)
+        XCTAssertGreaterThanOrEqual(webView.frame.maxY, app.buttons["Hide Keyboard"].frame.maxY)
         editor.typeText("Discard this draft")
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
         cancel.tap()
