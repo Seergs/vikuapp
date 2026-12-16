@@ -213,6 +213,47 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `floating toolbar leaves the viewport intact and keeps the last line reachable`() async throws {
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 325))
+        let host = WebViewTestHost(webView: webView)
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const html = Array.from({length: 24}, (_, index) => '<p>Line ' + (index + 1) + '</p>').join('');
+        bridge.loadDocument(html, 'long-description');
+        const baselineHeight = window.innerHeight;
+        const documentHeight = document.scrollingElement.scrollHeight;
+        const toolbarHeight = 60;
+        bridge.configure({...configuration, bottomOcclusion: toolbarHeight});
+        const editor = bridge.editor;
+        const bottomOfCaret = () => editor.view.coordsAtPos(editor.state.selection.head).bottom;
+        const toolbarTop = baselineHeight - toolbarHeight;
+        editor.view.dom.focus({preventScroll: true});
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+        window.scrollTo(0, documentHeight);
+        const lastLineReachable = bottomOfCaret() <= toolbarTop;
+        const viewportUnchanged = window.innerHeight === baselineHeight;
+
+        // Start a line behind the toolbar, then keep typing. The cursor should scroll into view.
+        window.scrollBy(0, -toolbarHeight);
+        const lastLineStartsBehindToolbar = bottomOfCaret() > toolbarTop;
+        editor.view.dispatch(editor.state.tr.insertText(' edited').scrollIntoView());
+        const typingKeepsCaretVisible = bottomOfCaret() <= toolbarTop &&
+            editor.state.selection.$head.parent.textContent === 'Line 24 edited';
+
+        bridge.configure(configuration);
+        const removesScrollRoom = document.scrollingElement.scrollHeight === documentHeight;
+        const checks = {
+            viewportUnchanged, lastLineReachable, lastLineStartsBehindToolbar,
+            typingKeepsCaretVisible, removesScrollRoom,
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
     func `keyboard assistance follows the caret without changing the document`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
