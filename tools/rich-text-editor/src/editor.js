@@ -158,6 +158,40 @@ function configurePlaceholder(input, placeholder = '') {
   else input.removeAttribute('aria-placeholder')
 }
 
+function installCaretVisibility(editor) {
+  const { view } = editor
+  const viewport = window.visualViewport
+  let resizeTimer
+
+  function schedule() {
+    window.clearTimeout(resizeTimer)
+    // Wait for the keyboard and SwiftUI layout to settle before correcting WebKit's scroll.
+    resizeTimer = window.setTimeout(() => {
+      if (editor.isDestroyed || !editor.isEditable || !view.hasFocus()) return
+      const { selection } = view.state
+      const height = viewport?.height ?? window.innerHeight
+      if (height <= 0 || !(selection instanceof TextSelection) || !selection.empty) return
+
+      const visibleTop = viewport?.offsetTop ?? 0
+      const visibleBottom = visibleTop + height
+      const caret = view.coordsAtPos(selection.head)
+      if (caret.top < visibleTop) {
+        window.scrollBy(0, Math.floor(caret.top - visibleTop))
+      } else if (caret.bottom > visibleBottom) {
+        window.scrollBy(0, Math.ceil(caret.bottom - visibleBottom))
+      }
+    }, 100)
+  }
+
+  window.addEventListener('resize', schedule)
+  viewport?.addEventListener('resize', schedule)
+  editor.on('destroy', () => {
+    window.removeEventListener('resize', schedule)
+    viewport?.removeEventListener('resize', schedule)
+    window.clearTimeout(resizeTimer)
+  })
+}
+
 function installCodeKeyboard(editor, refreshNativeKeyboard) {
   const view = editor.view
   const input = view.dom
@@ -235,6 +269,7 @@ export function mountEditor(configuration) {
     load: source => window.webkit?.messageHandlers?.editorImage?.postMessage(source),
   }, configuration.tableLabels)
   editor.setEditable(configuration.isEditable, false)
+  installCaretVisibility(editor)
   const tableControls = installTableControls(editor, () => documentID)
   window.editorBridge.refreshTableControls = tableControls.refresh
   window.editorBridge.executeTableAction = tableControls.execute
