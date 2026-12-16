@@ -38,10 +38,16 @@ struct TiptapConfiguration: Equatable {
     }
 
     var arguments: [String: Any] {
-        [
+        #if os(iOS)
+        let refreshNativeKeyboard = true
+        #else
+        let refreshNativeKeyboard = false
+        #endif
+        return [
             "configuration": [
                 "language": language, "editorLabel": editorLabel, "theme": theme, "isEditable": isEditable,
                 "placeholder": placeholder,
+                "refreshNativeKeyboard": refreshNativeKeyboard,
                 "tableLabels": [
                     "column": String(localized: "Append Column", bundle: .module),
                     "row": String(localized: "Append Row", bundle: .module),

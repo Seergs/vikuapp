@@ -37,7 +37,13 @@ h4 { font-size: 1em; }
 h5 { font-size: 0.94em; }
 h6 { font-size: 0.88em; }
 a { color: var(--brand); }
-pre { overflow-x: auto; padding: var(--space-sm); background: var(--card); border-radius: var(--radius); }
+.tiptap.ProseMirror pre {
+  white-space: pre;
+  overflow-x: auto;
+  padding: var(--space-sm);
+  background: var(--card);
+  border-radius: var(--radius);
+}
 blockquote { margin-inline: 0; padding-inline-start: var(--space-md); border-inline-start: var(--space-xs) solid var(--brand); }
 /* Tiptap wraps list item text in paragraphs. Use list spacing for those blocks. */
 .tiptap li:not([data-type="taskItem"]) > p { margin-block: 0; }
