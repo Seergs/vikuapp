@@ -26,6 +26,87 @@ function checklistItems(editor) {
   return [...parse(editor.getHTML()).querySelectorAll('li[data-type="taskItem"]')]
 }
 
+test('a touch places the caret before requesting iOS focus without scrolling', () => {
+  mountEditor({
+    language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {}, refreshNativeKeyboard: true,
+  })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  try {
+    bridge.loadDocument('<p>Before</p><table><tr><td><p>Cell</p></td></tr></table>', 'touch-focus')
+    const input = editor.view.dom
+    const cell = input.querySelector('td p')
+    const position = editor.view.posAtDOM(cell, 0) + 1
+    const focusRequests = []
+    editor.view.posAtCoords = () => ({ pos: position })
+    const focus = input.focus.bind(input)
+    input.focus = options => {
+      focusRequests.push({ options, position: editor.state.selection.head })
+      focus(options)
+    }
+    const tap = target => target.dispatchEvent(Object.assign(new window.Event('pointerup', { bubbles: true }), {
+      pointerType: 'touch', isPrimary: true, clientX: 40, clientY: 200,
+    }))
+
+    const addRow = input.querySelector('.table-add-row')
+    // JSDOM does not reflect the contentEditable property to its attribute.
+    addRow.setAttribute('contenteditable', 'false')
+    tap(addRow)
+    assert.deepEqual(focusRequests, [])
+    tap(cell)
+    assert.deepEqual(focusRequests, [{ options: { preventScroll: true }, position }])
+    assert.equal(editor.state.selection.$head.parent.textContent, 'Cell')
+    const selection = document.getSelection()
+    assert.equal(selection.anchorNode, cell.firstChild)
+    assert.equal(selection.anchorOffset, 1)
+    assert.equal(editor.can().undo(), false)
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+  }
+})
+
+test('code copy requests contain the current plain text and keep controls out of saved HTML', async () => {
+  const requests = []
+  window.webkit = { messageHandlers: { editorCopyCode: { postMessage: async request => {
+    requests.push(request)
+    return requests.length === 1
+  } } } }
+  mountEditor({
+    language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {},
+    codeLabels: { copy: 'Copy', copied: 'Copied', failed: 'Could not copy' },
+  })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  try {
+    const source = '<pre><code class="language-swift">  let a = 1\n  print(a)</code></pre>'
+    bridge.loadDocument(source, 'code-copy')
+    const button = editor.view.dom.querySelector('.code-block-toolbar button')
+    const status = editor.view.dom.querySelector('.code-block-toolbar [role="status"]')
+    const selection = editor.state.selection
+    const original = editor.getHTML()
+    button.click()
+    await Promise.resolve()
+    assert.deepEqual(requests, [{ documentID: 'code-copy', text: '  let a = 1\n  print(a)' }])
+    assert.equal(status.textContent, 'Copied')
+    assert.ok(editor.state.selection.eq(selection))
+    assert.equal(editor.getHTML(), original)
+    assert.equal(parse(original).querySelector('code').className, 'language-swift')
+
+    editor.commands.insertContentAt(3, '// ')
+    const edited = editor.getHTML()
+    button.click()
+    await Promise.resolve()
+    assert.deepEqual(requests[1], { documentID: 'code-copy', text: '  // let a = 1\n  print(a)' })
+    assert.equal(status.textContent, 'Could not copy')
+    assert.equal(editor.getHTML(), edited)
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+    delete window.webkit
+  }
+})
+
 test('checklist text edits and toggles preserve IDs; split, undo and redo keep identities unique', () => {
   const editor = editorFor('<ul data-type="taskList"><li data-type="taskItem" data-task-id="original" data-checked="true"><p>Milk</p></li></ul>')
   editor.commands.insertContentAt(3, 'Buy ')
@@ -409,6 +490,7 @@ test('the format panel keeps the selected text and applies styles without refocu
   const bridge = window.editorBridge
   const editor = bridge.editor
   editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  editor.view.coordsAtPos = () => ({ top: 20, bottom: 40 })
   bridge.loadDocument('<p>Format only this</p>', 'format-panel')
   editor.view.focus()
   editor.commands.setTextSelection({ from: 1, to: 7 })
@@ -426,6 +508,7 @@ test('the format panel keeps the selected text and applies styles without refocu
   const heading = parse(editor.getHTML()).querySelector('h1')
   assert.equal(heading.textContent, 'Format only this')
   assert.equal(heading.querySelector('s').textContent, 'Format')
+  assert.equal(messages.findLast(state => state.html !== undefined).editedCaretTop, 20)
 
   assert.equal(bridge.execute('closeFormatPanel', 'format-panel'), true)
   assert.equal(messages.at(-1).formatPanelOpen, false)
@@ -509,6 +592,7 @@ test('format panel indents checklist items and reports when indentation is avail
   const bridge = window.editorBridge
   const editor = bridge.editor
   editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  editor.view.coordsAtPos = () => ({ top: 20, bottom: 40 })
   bridge.loadDocument('<p>Paragraph</p><ul data-type="taskList">'
     + '<li data-type="taskItem" data-task-id="parent"><p>Parent</p></li>'
     + '<li data-type="taskItem" data-task-id="child"><p>Child</p></li></ul>', 'indentation')

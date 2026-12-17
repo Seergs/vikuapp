@@ -216,8 +216,6 @@ class EditorTableView extends TableView {
 
   updateLayout() {
     if (!this.dom.isConnected) return
-    // Measure against the text width so widening the viewport cannot toggle the bleed back off.
-    this.dom.classList.toggle('table-overflow', this.layout.scrollWidth > this.dom.clientWidth + 1)
     this.updateScrollEdges()
     this.positionMarkers()
   }

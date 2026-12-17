@@ -14,6 +14,7 @@ struct TiptapEditorState: Decodable, Equatable {
     let blockStyle: TiptapBlockStyle?
     let documentID: UUID
     var html: String?
+    var editedCaretTop: CGFloat?
 
     enum ToolbarMode {
         case base

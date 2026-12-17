@@ -62,7 +62,6 @@ public struct RichTextEditor: View {
     @State private var floatingToolbarHeight: CGFloat = 0
     #if os(iOS)
     @State private var bottomExtension: CGFloat = 0
-    @State private var keyboardOverlap: CGFloat = 0
     private enum LayoutSpace { case viewport }
     #endif
 
@@ -119,7 +118,7 @@ public struct RichTextEditor: View {
         .ignoresSafeArea(showsFormatPanel ? [] : .container, edges: .bottom)
         .coordinateSpace(.named(LayoutSpace.viewport))
         #endif
-        .safeAreaInset(edge: .bottom, spacing: showsFormatPanel ? nil : 0) {
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if showsFormatPanel, let toolbarState {
                 toolbar(for: toolbarState)
             }
@@ -132,14 +131,6 @@ public struct RichTextEditor: View {
                     }
             }
         }
-        #if os(iOS)
-        .padding(.bottom, keyboardOverlap)
-        .background {
-            EditorKeyboardOverlap { keyboardOverlap = $0 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        #endif
         .onChange(of: document.id) {
             command = nil
             commandFailed = false
@@ -186,53 +177,3 @@ public struct RichTextEditor: View {
         }
     }
 }
-
-#if os(iOS)
-private struct EditorKeyboardOverlap: UIViewRepresentable {
-    let onChange: (CGFloat) -> Void
-
-    func makeUIView(context _: Context) -> LayoutView {
-        LayoutView()
-    }
-
-    func updateUIView(_ view: LayoutView, context _: Context) {
-        view.onChange = onChange
-    }
-
-    final class LayoutView: UIView {
-        var onChange: ((CGFloat) -> Void)?
-        private let overlapView = UIView()
-        private var reportedHeight: CGFloat = 0
-
-        init() {
-            super.init(frame: .zero)
-            keyboardLayoutGuide.usesBottomSafeArea = false
-            overlapView.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(overlapView)
-            NSLayoutConstraint.activate([
-                overlapView.leadingAnchor.constraint(equalTo: leadingAnchor),
-                overlapView.widthAnchor.constraint(equalToConstant: 0),
-                overlapView.topAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
-                overlapView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            ])
-        }
-
-        @available(*, unavailable)
-        required init?(coder _: NSCoder) {
-            nil
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            // Only reserve the part that SwiftUI's existing safe area hasn't avoided.
-            let height = max(0, overlapView.bounds.height)
-            guard height != reportedHeight else { return }
-            reportedHeight = height
-            Task { @MainActor [weak self] in
-                guard let self, reportedHeight == height else { return }
-                onChange?(height)
-            }
-        }
-    }
-}
-#endif

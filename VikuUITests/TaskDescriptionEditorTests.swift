@@ -2,6 +2,29 @@ import XCTest
 
 @MainActor
 final class TaskDescriptionEditorTests: XCTestCase {
+    func testTogglingChecklistItemKeepsKeyboardClosed() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch().openTask("UI Test: Plan today").app
+        let description = app.staticTexts["Draft agenda"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let webView = app.webViews.firstMatch
+        let check = webView.descendants(matching: .any)["Task item checkbox for Send agenda"].firstMatch
+        XCTAssertTrue(check.waitForExistence(timeout: 10), webView.debugDescription)
+        let save = app.navigationBars["Edit Description"].buttons["Save"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertFalse(keyboard.exists)
+        XCTAssertFalse(save.isEnabled)
+
+        check.tap()
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertFalse(keyboard.exists)
+        XCTAssertFalse(app.buttons["Hide Keyboard"].exists)
+    }
+
     func testLongDescriptionScrollsToTheBottomEdgeWithTheKeyboardClosed() {
         continueAfterFailure = false
         let application = UITestApp()
@@ -39,7 +62,8 @@ final class TaskDescriptionEditorTests: XCTestCase {
         placeholder.tap()
 
         let keyboard = app.keyboards.firstMatch
-        let editor = app.webViews.firstMatch.textViews.firstMatch
+        let webView = app.webViews.firstMatch
+        let editor = webView.textViews.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
         let delete = XCUIKeyboardKey.delete.rawValue
         editor.typeText("a" + delete)
@@ -58,11 +82,111 @@ final class TaskDescriptionEditorTests: XCTestCase {
         for key in ["h", "o", "a", "l", "space"] {
             keyboard.keys.matching(NSPredicate(format: "identifier == %@ OR label ==[c] %@", key, key)).firstMatch.tap()
         }
-        XCTAssertEqual((editor.value as? String)?.trimmingCharacters(in: .newlines), "hoal ")
+        // WebKit includes the inline toolbar in the editor's accessibility value.
+        let codeLine = (editor.value as? String)?.split(whereSeparator: \.isNewline).last
+        XCTAssertEqual(codeLine, "hoal ")
+        let copy = webView.buttons["Copy"]
+        XCTAssertTrue(copy.exists)
+        copy.tap()
+        XCTAssertTrue(webView.staticTexts["Copied"].waitForExistence(timeout: 2))
+        XCTAssertTrue(keyboard.exists)
 
         editor.typeText(String(repeating: delete, count: "hoal ".count))
         toggleCodeBlock()
         XCTAssertEqual(shift.isSelected, proseUsesAutoCapitalization)
+    }
+
+    func testFocusingContentNearTheBottomKeepsItAboveTheToolbar() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .longDescriptionEditor).openTask("UI Test: Review overdue").app
+        let description = app.staticTexts["Start of the description"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let webView = app.webViews.firstMatch
+        let keyboard = app.keyboards.firstMatch
+        let dismissKeyboard = app.buttons["Hide Keyboard"]
+        let endOfDescription = "End of the description"
+        let visibleParagraph = "Paragraph 32 in a long description."
+        for text in ["Paragraph 12 in a long description.", endOfDescription, visibleParagraph, "Last table cell"] {
+            let target = webView.staticTexts[text]
+            let scrollTarget = text == visibleParagraph ? webView.staticTexts[endOfDescription] : target
+            for _ in 0 ..< 12 where !scrollTarget.isHittable {
+                webView.swipeUp(velocity: .fast)
+            }
+            XCTAssertTrue(target.isHittable)
+            let originalY = target.frame.minY
+            target.tap()
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            XCTAssertTrue(dismissKeyboard.waitForExistence(timeout: 5))
+            XCTAssertTrue(target.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertLessThanOrEqual(target.frame.maxY, dismissKeyboard.frame.minY + 1)
+            if text == visibleParagraph {
+                XCTAssertEqual(target.frame.minY, originalY, accuracy: 3)
+            }
+            dismissKeyboard.tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        }
+    }
+
+    func testShowingDraftBarKeepsLastLineAboveTheToolbar() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .longDescriptionEditor).openTask("UI Test: Review overdue").app
+        let description = app.staticTexts["Start of the description"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let webView = app.webViews.firstMatch
+        let lastLine = webView.staticTexts["End of the description"]
+        for _ in 0 ..< 12 where !lastLine.isHittable {
+            webView.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(lastLine.isHittable)
+        lastLine.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).tap()
+        let hideKeyboard = app.buttons["Hide Keyboard"]
+        XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(lastLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertLessThanOrEqual(lastLine.frame.maxY, hideKeyboard.frame.minY + 1)
+        let originalY = lastLine.frame.minY
+
+        webView.textViews.firstMatch.typeText("!")
+        let status = app.staticTexts["descriptionEditor.draftStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        let editedLine = webView.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "End of the descript"),
+        ).firstMatch
+        XCTAssertTrue(editedLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertLessThanOrEqual(editedLine.frame.maxY, hideKeyboard.frame.minY + 1)
+        XCTAssertEqual(editedLine.frame.minY, originalY, accuracy: 3)
+    }
+
+    func testShowingDraftBarKeepsFirstLineBelowDraftStatus() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .longDescriptionEditor).openTask("UI Test: Review overdue").app
+        let description = app.staticTexts["Start of the description"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let webView = app.webViews.firstMatch
+        let firstLine = webView.staticTexts["Start of the description"]
+        XCTAssertTrue(firstLine.waitForExistence(timeout: 5))
+        firstLine.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Hide Keyboard"].waitForExistence(timeout: 5))
+        webView.textViews.firstMatch.typeText("!")
+
+        let status = app.staticTexts["descriptionEditor.draftStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        let editedLine = webView.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Start of the descript"),
+        ).firstMatch
+        XCTAssertTrue(editedLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertGreaterThanOrEqual(editedLine.frame.minY, status.frame.maxY)
     }
 
     func testTappingDescriptionOpensSheetWithExplicitCancelAndSave() {
@@ -206,6 +330,94 @@ final class TaskDescriptionEditorTests: XCTestCase {
         editor.typeText(" with more text")
         let editorText = (editor.value as? String)?.trimmingCharacters(in: .newlines)
         XCTAssertEqual(editorText, "A draft with more text")
+    }
+
+    func testRepeatedChecklistIndentAndOutdentKeepFormattingPanelOpen() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch().openTask("UI Test: Plan today").app
+        let description = app.staticTexts["Draft agenda"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let item = app.webViews.firstMatch.staticTexts["Send agenda"]
+        XCTAssertTrue(item.waitForExistence(timeout: 10))
+        item.tap()
+        let formatting = app.buttons["descriptionEditor.openFormatting"]
+        XCTAssertTrue(formatting.waitForExistence(timeout: 5))
+        formatting.tap()
+
+        let indent = app.buttons["descriptionEditor.formatCommand.indent"]
+        let outdent = app.buttons["descriptionEditor.formatCommand.outdent"]
+        let draftStatus = app.staticTexts["descriptionEditor.draftStatus"]
+        XCTAssertTrue(indent.waitForExistence(timeout: 5))
+        for _ in 0 ..< 4 {
+            XCTAssertTrue(indent.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            indent.tap()
+            XCTAssertTrue(draftStatus.waitForExistence(timeout: 5))
+            XCTAssertTrue(outdent.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+            outdent.tap()
+            XCTAssertTrue(draftStatus.waitForNonExistence(timeout: 5))
+        }
+
+        XCTAssertTrue(app.buttons["Close Formatting"].isHittable)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    func testFormattingKeepsTheEditedParagraphInPlaceWhenTheDraftBarAppearsAndDisappears() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .longDescriptionEditor).openTask("UI Test: Review overdue").app
+        let description = app.staticTexts["Start of the description"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let webView = app.webViews.firstMatch
+        let text = "Paragraph 32 in a long description."
+        let paragraph = webView.staticTexts[text]
+        for _ in 0 ..< 12 where !paragraph.isHittable {
+            webView.swipeUp(velocity: .fast)
+        }
+        XCTAssertTrue(paragraph.isHittable)
+        webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).press(
+            forDuration: 0, thenDragTo: webView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
+        )
+        paragraph.tap()
+        let formatting = app.buttons["descriptionEditor.openFormatting"]
+        XCTAssertTrue(formatting.waitForExistence(timeout: 5))
+        formatting.tap()
+
+        let title = app.buttons["Title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        let previousLine = webView.staticTexts["Paragraph 31 in a long description."]
+        XCTAssertTrue(previousLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let originalY = previousLine.frame.minY
+        let status = app.staticTexts["descriptionEditor.draftStatus"]
+        XCTAssertFalse(status.exists)
+
+        title.tap()
+
+        XCTAssertTrue(title.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(previousLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(previousLine.frame.minY, originalY, accuracy: 12)
+        let formattedY = previousLine.frame.minY
+
+        let body = app.buttons["Body"]
+        if !body.isHittable {
+            title.swipeLeft()
+        }
+        XCTAssertTrue(body.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        body.tap()
+
+        XCTAssertTrue(body.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(status.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(previousLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(previousLine.frame.minY, formattedY, accuracy: 3)
+        XCTAssertEqual(previousLine.frame.minY, originalY, accuracy: 12)
     }
 
     func testInsertingATableSwitchesToTableActions() {

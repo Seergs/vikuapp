@@ -62,8 +62,10 @@ struct TiptapWebView {
             settings.userContentController.add(self, name: "editorState")
             settings.userContentController.add(self, name: "editorTableControls")
             settings.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "editorImage")
+            settings.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "editorCopyCode")
             #if os(iOS)
             let webView = EditorWebView(frame: .zero, configuration: settings)
+            webView.observeKeyboard()
             webView.isOpaque = false
             webView.backgroundColor = .clear
             #else
@@ -189,6 +191,15 @@ struct TiptapWebView {
 
             let html = state.html
             state.html = nil
+            #if os(iOS)
+            if let editorView = webView as? EditorWebView {
+                editorView.updateEditingState(focused: state.focused, formatPanelOpen: state.formatPanelOpen)
+                if html != nil {
+                    editorView.recordEditedCaret(top: state.editedCaretTop)
+                }
+            }
+            #endif
+            state.editedCaretTop = nil
             editorState = state
             if readyDocumentID != state.documentID {
                 readyDocumentID = state.documentID
@@ -225,8 +236,29 @@ struct TiptapWebView {
             didReceive message: WKScriptMessage,
             replyHandler: @escaping @MainActor (Any?, String?) -> Void,
         ) {
-            guard !stopped, message.name == "editorImage", message.frameInfo.isMainFrame,
-                  message.webView?.url == TiptapAssets.indexURL,
+            guard !stopped, message.frameInfo.isMainFrame, message.webView?.url == TiptapAssets.indexURL else {
+                replyHandler(nil, nil)
+                return
+            }
+            if message.name == "editorCopyCode" {
+                guard let body = message.body as? [String: String], let text = body["text"],
+                      let id = body["documentID"].flatMap(UUID.init(uuidString:)),
+                      id == document.id, id == readyDocumentID
+                else {
+                    replyHandler(false, nil)
+                    return
+                }
+                #if os(iOS)
+                UIPasteboard.general.string = text
+                replyHandler(true, nil)
+                #else
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                replyHandler(pasteboard.setString(text, forType: .string), nil)
+                #endif
+                return
+            }
+            guard message.name == "editorImage",
                   let source = message.body as? String, let loadImagePreview
             else {
                 replyHandler(nil, nil)
@@ -321,6 +353,7 @@ struct TiptapWebView {
             controller.removeScriptMessageHandler(forName: "editorState")
             controller.removeScriptMessageHandler(forName: "editorTableControls")
             controller.removeScriptMessageHandler(forName: "editorImage", contentWorld: .page)
+            controller.removeScriptMessageHandler(forName: "editorCopyCode", contentWorld: .page)
         }
     }
 }
@@ -328,10 +361,95 @@ struct TiptapWebView {
 #if os(iOS)
 private final class EditorWebView: WKWebView {
     private let emptyAccessoryView = UIView(frame: .zero)
+    private var keyboardScrollObservation: NSKeyValueObservation?
+    private var previousWritingFrame: CGRect?
+    private var editedCaret: (top: CGFloat, scrollOffset: CGFloat)?
+    private var editorFocused = false
+    private var formatPanelOpen = false
 
     /// Viku's formatting toolbar already provides a keyboard dismissal action.
     override var inputAccessoryView: UIView? {
         emptyAccessoryView
+    }
+
+    override func layoutSubviews() {
+        let previousOffset = scrollView.contentOffset
+        super.layoutSubviews()
+        let previousFrame = previousWritingFrame
+        let writingFrame = window.map { convert(bounds, to: $0) }
+        previousWritingFrame = writingFrame
+        guard editorFocused || formatPanelOpen, !scrollView.isTracking, !scrollView.isDecelerating,
+              let writingFrame, let previousFrame,
+              abs(writingFrame.maxY - previousFrame.maxY) < 1,
+              let editedCaret
+        else { return }
+
+        // Compensate for space added or removed above the editor while its bottom stays put.
+        let headerDelta = writingFrame.minY - previousFrame.minY
+        let previousCaretTop = editedCaret.top - (previousOffset.y - editedCaret.scrollOffset)
+        guard headerDelta != 0, previousCaretTop >= max(0, headerDelta),
+              previousCaretTop < previousFrame.height
+        else { return }
+        let minimumOffset = -scrollView.adjustedContentInset.top
+        let maximumOffset = max(
+            minimumOffset,
+            scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom,
+        )
+        let anchoredOffset = max(minimumOffset, min(maximumOffset, previousOffset.y + headerDelta))
+        let currentOffset = scrollView.contentOffset.y
+        let adjustedOffset = headerDelta > 0 ? max(currentOffset, anchoredOffset) : min(currentOffset, anchoredOffset)
+        if adjustedOffset != currentOffset {
+            scrollView.contentOffset.y = adjustedOffset
+        }
+    }
+
+    func updateEditingState(focused: Bool, formatPanelOpen: Bool) {
+        editorFocused = focused
+        self.formatPanelOpen = formatPanelOpen
+        if !focused {
+            endKeyboardOpening()
+        }
+        if !focused, !formatPanelOpen {
+            editedCaret = nil
+        }
+    }
+
+    func recordEditedCaret(top: CGFloat?) {
+        editedCaret = top.map { ($0 * scrollView.zoomScale, scrollView.contentOffset.y) }
+    }
+
+    func observeKeyboard() {
+        let notifications = NotificationCenter.default
+        notifications.addObserver(
+            self, selector: #selector(keyboardWillShow),
+            name: UIResponder.keyboardWillShowNotification, object: nil,
+        )
+        for notification in [UIResponder.keyboardDidShowNotification, UIResponder.keyboardWillHideNotification] {
+            notifications.addObserver(self, selector: #selector(endKeyboardOpening), name: notification, object: nil)
+        }
+    }
+
+    @objc private func keyboardWillShow() {
+        guard window != nil, editorFocused, keyboardScrollObservation == nil else { return }
+        let initialOffset = scrollView.contentOffset.y
+        keyboardScrollObservation = scrollView.observe(\.contentOffset) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                self?.preserveScrollOffset(from: initialOffset)
+            }
+        }
+    }
+
+    /// The keyboard can cover text lower on the page. Reopening it should not pull
+    /// already visible text down from its existing position.
+    private func preserveScrollOffset(from initialOffset: CGFloat) {
+        guard editorFocused, !scrollView.isTracking, !scrollView.isDecelerating,
+              scrollView.contentOffset.y < initialOffset - 1
+        else { return }
+        scrollView.contentOffset.y = initialOffset
+    }
+
+    @objc private func endKeyboardOpening() {
+        keyboardScrollObservation = nil
     }
 }
 

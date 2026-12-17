@@ -86,7 +86,42 @@ struct BundledEditorTests {
     }
 
     @Test
-    func `list items have less vertical space between them than standalone paragraphs`() async throws {
+    func `inline formatting uses the editor styles and preserves authored colors`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        bridge.loadDocument(
+            '<p><mark>Default</mark> <mark data-color="#00ff00">Custom</mark> ' +
+            '<code>Inline</code> <a href="https://example.test/">Link</a></p><pre><code>Block</code></pre>',
+            'inline-styles'
+        );
+        const editor = bridge.editor;
+        const root = editor.view.dom;
+        const [defaultHighlight, customHighlight] = root.querySelectorAll('mark');
+        const inlineCode = getComputedStyle(root.querySelector('p > code'));
+        const paragraph = getComputedStyle(root.querySelector('p'));
+        const block = getComputedStyle(root.querySelector('pre'));
+        const blockCode = getComputedStyle(root.querySelector('pre > code'));
+        const link = root.querySelector('a');
+        const checks = {
+            paleOrange: getComputedStyle(defaultHighlight).backgroundColor === 'rgb(255, 218, 184)',
+            customColor: getComputedStyle(customHighlight).backgroundColor === 'rgb(0, 255, 0)',
+            smallerInlineCode: parseFloat(inlineCode.fontSize) < parseFloat(paragraph.fontSize),
+            blockCodeInheritsSize: blockCode.fontSize === block.fontSize,
+            linkStyle: getComputedStyle(link).textDecorationLine === 'none' &&
+                getComputedStyle(link).fontWeight === '500' &&
+                link.getAttribute('href') === 'https://example.test/',
+            defaultColorIsPresentationOnly: editor.getHTML().includes('<mark>Default</mark>'),
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `top-level lists sit flush with the content and keep compact spacing`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
         let html = """
@@ -100,116 +135,123 @@ struct BundledEditorTests {
         window.editorBridge.configure(configuration);
         window.editorBridge.loadDocument(html, 'list-spacing');
         const editor = window.editorBridge.editor.view.dom;
+        editor.style.width = '320px';
         function verticalGap(selector) {
             const [first, second] = editor.querySelectorAll(selector);
             return second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
         }
         const paragraphGap = verticalGap(':scope > p');
-        const listGaps = [verticalGap('ul > li > p'), verticalGap('ol > li > p')];
-        return listGaps.every(gap => gap > 0 && gap < paragraphGap)
+        const listGaps = [verticalGap('ul > li'), verticalGap('ol > li')];
+        const lists = [...editor.querySelectorAll(':scope > :is(ul, ol)')];
+        const flush = lists.every(list => getComputedStyle(list).paddingInlineStart === '0px' &&
+            getComputedStyle(list).listStylePosition === 'inside');
+        const number = getComputedStyle(editor.querySelector('ol > li'), '::marker');
+        const numberedMarker = number.fontWeight === '500' && number.color !== getComputedStyle(editor).color;
+        const singleLine = [...editor.querySelectorAll('li')].every(item =>
+            item.getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(item).lineHeight));
+        return flush && numberedMarker && singleLine && listGaps.every(gap => gap > 0 && gap < paragraphGap)
             ? 'compact'
-            : JSON.stringify({paragraphGap, listGaps});
+            : JSON.stringify({paragraphGap, listGaps, flush, numberedMarker, singleLine});
         """, arguments: arguments)
         #expect(result == "compact")
     }
 
     @Test
-    func `code blocks scroll long lines and preserve explicit line breaks`() async throws {
+    func `typing a numbered list marker places the empty caret where the text will start`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
-        let result = try await host.run(#"""
+        let result = try await host.run("""
         const bridge = window.editorBridge;
         bridge.configure(configuration);
-        document.body.style.width = '320px';
-        const longLine = '    let value = "' + 'x'.repeat(100) + '";';
-        const source = longLine + '\n    return value;';
-        bridge.loadDocument('<pre><code>' + source + '</code></pre><p>' + longLine + '</p>', 'code');
+        bridge.loadDocument('<p>1.</p>', 'numbered-list');
         const editor = bridge.editor;
-        const block = editor.view.dom.querySelector('pre');
-        const code = block.querySelector('code');
-        const paragraph = editor.view.dom.querySelector('p');
-        function characterRect(element, offset) {
-            const range = document.createRange();
-            range.setStart(element.firstChild, offset);
-            range.setEnd(element.firstChild, offset + 1);
-            return range.getBoundingClientRect();
-        }
-        const first = characterRect(code, 4);
-        const last = characterRect(code, longLine.length - 1);
-        const next = characterRect(code, longLine.length + 5);
-        const paragraphWraps = characterRect(paragraph, longLine.length - 1).top >
-            characterRect(paragraph, 4).top;
-
-        block.scrollLeft = block.scrollWidth;
-        const viewport = block.getBoundingClientRect();
-        const lastAfterScroll = characterRect(code, longLine.length - 1);
-        const scrollsWithinBlock = block.scrollWidth > block.clientWidth && block.scrollLeft > 0 &&
-            lastAfterScroll.right <= viewport.right && paragraph.getBoundingClientRect().left === viewport.left;
-
-        editor.view.focus();
-        editor.commands.setTextSelection(1 + longLine.length);
-        block.scrollLeft = 0;
-        editor.view.dispatch(editor.state.tr.insertText(' // edited').scrollIntoView());
-        const caret = editor.view.coordsAtPos(editor.state.selection.head);
-        const rightEdge = block.getBoundingClientRect().right;
-        const saved = new DOMParser().parseFromString(editor.getHTML(), 'text/html');
+        const view = editor.view;
+        view.dom.style.width = '320px';
+        view.focus();
+        editor.commands.setTextSelection(3);
+        const handled = view.someProp('handleTextInput', handler => handler(view, 3, 3, ' '));
+        const item = view.dom.querySelector('ol > li');
+        if (!handled || !item) return 'no numbered item';
+        const paragraph = item.firstElementChild;
+        const position = view.state.selection.head;
+        const emptyCaret = view.coordsAtPos(position);
+        const emptyBox = paragraph.getBoundingClientRect();
+        editor.commands.insertContent('First step');
+        const textStart = view.coordsAtPos(position);
         const checks = {
-            longLineStaysTogether: first.top === last.top && last.right > viewport.right,
-            explicitLineBreak: next.top > first.top && next.left === first.left,
-            scrollsWithinBlock,
-            paragraphWraps,
-            caretStaysVisible: block.scrollLeft > 0 && caret.right <= rightEdge,
-            preservesCode: saved.querySelector('pre code').textContent ===
-                longLine + ' // edited\n    return value;',
+            afterMarker: emptyBox.left > item.getBoundingClientRect().left + 4 &&
+                Math.abs(emptyCaret.left - emptyBox.left) < 1,
+            typingStartsAtCaret: Math.abs(emptyCaret.left - textStart.left) < 1,
+            singleLine: Math.abs(emptyCaret.top - textStart.top) < 3,
+            typedInsideItem: paragraph.textContent === 'First step',
         };
-        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
-        """#, arguments: Self.configuration.arguments)
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, emptyCaret, textStart});
+        """, arguments: Self.configuration.arguments)
         #expect(result == "verified")
     }
 
     @Test
-    func `focused caret stays visible when the editor shrinks before typing`() async throws {
+    func `dark code blocks scroll long lines and preserve explicit line breaks`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run(Self.codeBlockLayoutScript, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func `a viewport or floating toolbar change reveals a covered caret once per focus`(
+        usesFloatingToolbar: Bool,
+        reversesNativeScroll: Bool,
+    ) async throws {
         let webConfiguration = WKWebViewConfiguration()
         webConfiguration.websiteDataStore = .nonPersistent()
         webConfiguration.preferences.inactiveSchedulingPolicy = .none
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 700), configuration: webConfiguration)
         let host = WebViewTestHost(webView: webView)
         try await host.load(#require(TiptapAssets.indexURL))
-        let initial = try await host.run("""
-        const bridge = window.editorBridge;
-        bridge.configure(configuration);
-        const html = Array.from({length: 24}, (_, index) => '<p>Line ' + (index + 1) + '</p>').join('');
-        bridge.loadDocument(html, 'existing-description');
-        const editor = bridge.editor;
-        const caretPosition = editor.view.posAtDOM(editor.view.dom.children[13].firstChild, 3);
-        editor.commands.setTextSelection(caretPosition);
-        editor.view.dom.focus({preventScroll: true});
-        const caret = editor.view.coordsAtPos(caretPosition);
-        const viewportBottom = visualViewport.offsetTop + visualViewport.height;
-        return editor.view.hasFocus() && window.scrollY === 0 &&
-            caret.top > 325 && caret.bottom < viewportBottom ? 'ready' : 'invalid test geometry';
-        """, arguments: Self.configuration.arguments)
+        var setupArguments = Self.configuration.arguments
+        setupArguments["reversesNativeScroll"] = reversesNativeScroll
+        let initial = try await host.run(Self.focusRevealSetupScript, arguments: setupArguments)
         try #require(initial == "ready")
 
-        webView.frame.size.height = 325
-        let measureCaret = """
+        if reversesNativeScroll {
+            _ = try await host.run("window.scrollTo(0, 0); return 'scrolled';")
+        }
+        let toolbarHeight = usesFloatingToolbar ? 375 : 0
+        if usesFloatingToolbar {
+            _ = try await host.run("""
+            window.editorBridge.setBottomOcclusion(toolbarHeight);
+            return String(visualViewport.height);
+            """, arguments: ["toolbarHeight": toolbarHeight])
+        } else {
+            webView.frame.size.height = 325
+        }
+        let measureReveal = """
         const editor = window.editorBridge.editor;
         const {selection} = editor.state;
         const caret = editor.view.coordsAtPos(selection.head);
         const {height, offsetTop} = visualViewport;
-        if (height === 325 && caret.top >= offsetTop && caret.bottom <= offsetTop + height) {
-            return window.scrollY > 0 && selection.empty && selection.$head.parent.textContent === 'Line 14' &&
-                selection.$head.parentOffset === 3 && !editor.can().undo() ? 'visible' : 'editor state changed';
-        }
-        return JSON.stringify({height, offsetTop, caret, scrollY});
+        if (height - toolbarHeight !== 325 || caret.bottom > offsetTop + height - toolbarHeight + 1) return 'waiting';
+        const behavior = reversesNativeScroll || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'auto' : 'smooth';
+        return window.editorScrollRequests === 1 && window.editorScrollBehavior === behavior && selection.empty &&
+            selection.$head.parent.textContent === 'Line 14' && selection.$head.parentOffset === 3 &&
+            !editor.can().undo() ? 'verified' : 'unexpected editor state';
         """
-        let deadline = ContinuousClock.now + .seconds(3)
-        var result = try await host.run(measureCaret)
-        while result != "visible", ContinuousClock.now < deadline {
+        let revealDeadline = ContinuousClock.now + .seconds(3)
+        let arguments: [String: Any] = ["toolbarHeight": toolbarHeight, "reversesNativeScroll": reversesNativeScroll]
+        var result = try await host.run(measureReveal, arguments: arguments)
+        while result == "waiting", ContinuousClock.now < revealDeadline {
             try await Task.sleep(for: .milliseconds(20))
-            result = try await host.run(measureCaret)
+            result = try await host.run(measureReveal, arguments: arguments)
         }
-        #expect(result == "visible")
+        #expect(result == "verified")
+        webView.frame.size.height -= 75
+        let requests = try await host.run("""
+        await new Promise(resolve => setTimeout(resolve, 200));
+        return String(window.editorScrollRequests);
+        """)
+        #expect(requests == "1")
     }
 
     @Test
@@ -225,13 +267,20 @@ struct BundledEditorTests {
         const baselineHeight = window.innerHeight;
         const documentHeight = document.scrollingElement.scrollHeight;
         const toolbarHeight = 60;
-        bridge.configure({...configuration, bottomOcclusion: toolbarHeight});
+        bridge.configure({...configuration, bottomOcclusion: 34});
         const editor = bridge.editor;
         const bottomOfCaret = () => editor.view.coordsAtPos(editor.state.selection.head).bottom;
         const toolbarTop = baselineHeight - toolbarHeight;
         editor.view.dom.focus({preventScroll: true});
         editor.commands.setTextSelection(editor.state.doc.content.size - 1);
-        window.scrollTo(0, documentHeight);
+        window.scrollTo(0, document.scrollingElement.scrollHeight);
+        const positionBeforeToolbar = window.scrollY;
+        const heightBeforeToolbar = document.scrollingElement.scrollHeight;
+        bridge.configure(configuration);
+        const didNotClampScroll = document.scrollingElement.scrollHeight === heightBeforeToolbar &&
+            window.scrollY === positionBeforeToolbar;
+        bridge.configure({...configuration, bottomOcclusion: toolbarHeight});
+        window.scrollTo(0, document.scrollingElement.scrollHeight);
         const lastLineReachable = bottomOfCaret() <= toolbarTop;
         const viewportUnchanged = window.innerHeight === baselineHeight;
 
@@ -242,10 +291,11 @@ struct BundledEditorTests {
         const typingKeepsCaretVisible = bottomOfCaret() <= toolbarTop &&
             editor.state.selection.$head.parent.textContent === 'Line 24 edited';
 
+        editor.view.dom.blur();
         bridge.configure(configuration);
         const removesScrollRoom = document.scrollingElement.scrollHeight === documentHeight;
         const checks = {
-            viewportUnchanged, lastLineReachable, lastLineStartsBehindToolbar,
+            didNotClampScroll, viewportUnchanged, lastLineReachable, lastLineStartsBehindToolbar,
             typingKeepsCaretVisible, removesScrollRoom,
         };
         return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
@@ -340,7 +390,8 @@ struct BundledEditorTests {
             softerMarkers: Math.abs(markerIcon - markerBackground) < Math.abs(secondary - markerBackground),
             paddedMarkers: columnMarker.width === '24px' && rowMarker.height === '24px',
             roundedMarkers: columnMarker.borderRadius === '8px' && rowMarker.borderRadius === '8px',
-            roundedGrid: parseFloat(tableStyle.borderRadius) > 0 && tableStyle.borderSpacing === '1px' &&
+            roundedGrid: parseFloat(tableStyle.borderRadius) > 0 && tableStyle.clipPath.includes('round') &&
+                tableStyle.borderSpacing === '1px' &&
                 gridBorder > 0 && gridBorder <= 1 && tableStyle.borderTopColor === tableStyle.backgroundColor,
             compact: parseFloat(cellStyle.paddingTop) < parseFloat(cellStyle.paddingLeft) &&
                 cellStyle.paddingTop === '3px' && paragraphStyle.marginTop === '0px' &&
@@ -397,61 +448,7 @@ struct BundledEditorTests {
     func `inline controls append at the edges and wide tables scroll independently`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
-        let result = try await host.run("""
-        const bridge = window.editorBridge;
-        bridge.configure(configuration);
-        const html = '<table><tr><th>A</th><th>B</th></tr><tr><td>C</td><td>D</td></tr></table><p>Outside</p>';
-        bridge.loadDocument(html, 'table-controls');
-        const editor = bridge.editor;
-        const root = editor.view.dom;
-        document.body.style.width = '320px';
-        const wrapper = root.querySelector('.tableWrapper');
-        const table = wrapper.querySelector('table');
-        const addColumn = wrapper.querySelector('.table-add-column');
-        const addRow = wrapper.querySelector('.table-add-row');
-        const columnMarker = wrapper.querySelector('.table-column-marker');
-        const rowMarker = wrapper.querySelector('.table-row-marker');
-        const visible = element => getComputedStyle(element).visibility === 'visible';
-        const matrix = () => [...table.rows].map(row => [...row.cells].map(cell => cell.textContent));
-        const hiddenBeforeFocus = !visible(addColumn) && !visible(addRow);
-        editor.view.focus();
-        await Promise.resolve();
-        const narrowFits = wrapper.scrollWidth === wrapper.clientWidth;
-        const visibleOnFocus = [addColumn, addRow, columnMarker, rowMarker].every(visible);
-        const plusCentered = [addColumn, addRow].every(button => {
-            const area = button.getBoundingClientRect();
-            const icon = button.firstElementChild.getBoundingClientRect();
-            return Math.abs(area.left + area.width / 2 - icon.left - icon.width / 2) < 1 &&
-                Math.abs(area.top + area.height / 2 - icon.top - icon.height / 2) < 1;
-        });
-
-        addColumn.click();
-        const wideScrolls = wrapper.scrollLeft > 0 && document.body.scrollWidth === document.body.clientWidth;
-        addRow.click();
-        const matrixAfterAppend = JSON.stringify(matrix());
-        const caretRetained = editor.state.selection.$head.parent.textContent === 'A';
-
-        editor.state.doc.descendants((node, position) => {
-            if (node.isText && node.text === 'D') editor.commands.setTextSelection(position);
-        });
-        await Promise.resolve();
-        const cell = table.rows[1].cells[1].getBoundingClientRect();
-        const column = columnMarker.getBoundingClientRect();
-        const row = rowMarker.getBoundingClientRect();
-        const markersFollow = Math.abs(column.left + column.width / 2 - cell.left - cell.width / 2) < 1 &&
-            Math.abs(row.top + row.height / 2 - cell.top - cell.height / 2) < 1;
-        const outside = root.querySelector(':scope > p');
-        editor.commands.setTextSelection(editor.view.posAtDOM(outside, 0));
-        const hiddenOutside = !visible(addColumn) && !visible(addRow);
-        const serialized = editor.getHTML();
-        const checks = {
-            hiddenBeforeFocus, visibleOnFocus, plusCentered, narrowFits, wideScrolls, caretRetained,
-            markersFollow, hiddenOutside,
-            appendedAtEdges: matrixAfterAppend === '[["A","B",""],["C","D",""],["","",""]]',
-            controlsExcluded: !serialized.includes('<button') && !serialized.includes('table-row-marker'),
-        };
-        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, matrixAfterAppend});
-        """, arguments: Self.configuration.arguments)
+        let result = try await host.run(Self.tableControlsLayoutScript, arguments: Self.configuration.arguments)
         #expect(result == "verified")
     }
 
@@ -500,7 +497,7 @@ struct BundledEditorTests {
     }
 
     @Test
-    func `only wide tables reach the edges and fade toward hidden columns`() async throws {
+    func `tables align with prose when they fit and wide tables fade toward hidden columns`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
         let result = try await host.run("""
@@ -515,9 +512,10 @@ struct BundledEditorTests {
         const [narrowViewport, wideViewport] = [narrow, wide].map(shell => shell.firstElementChild);
         const text = editor.view.dom.querySelector('p').getBoundingClientRect();
         const page = document.body.getBoundingClientRect();
-        const narrowBox = narrowViewport.getBoundingClientRect();
+        const narrowBox = narrowViewport.querySelector('table').getBoundingClientRect();
         const wideBox = wideViewport.getBoundingClientRect();
         const near = (first, second) => Math.abs(first - second) < 1;
+        const editorInset = near(text.left - page.left, 24) && near(page.right - text.right, 24);
         const fade = (shell, side) => getComputedStyle(shell, side);
         const visible = (shell, side) => fade(shell, side).content !== 'none';
         const edges = () => [visible(wide, '::before'), visible(wide, '::after')].join(',');
@@ -534,6 +532,7 @@ struct BundledEditorTests {
             return rect.left < wideBox.right && rect.right > wideBox.right;
         });
         const start = edges();
+        const wideStartsAtText = near(wideViewport.querySelector('table').getBoundingClientRect().left, text.left);
         const rightFade = fade(wide, '::after');
         const isGradient = rightFade.width === '44px' && rightFade.backgroundImage.includes('linear-gradient') &&
             rightFade.boxShadow === 'none' && rightFade.pointerEvents === 'none';
@@ -547,9 +546,12 @@ struct BundledEditorTests {
         const lastCell = wide.querySelector('td:last-child > p');
         editor.commands.setTextSelection(editor.view.posAtDOM(lastCell, 0));
         await Promise.resolve();
+        const fittedGrid = wideViewport.querySelector('table').getBoundingClientRect();
+        const resizedText = editor.view.dom.querySelector('p').getBoundingClientRect();
         const resetWhenFitting = !visible(wide, '::before') && !visible(wide, '::after') &&
-            near(wideViewport.getBoundingClientRect().left, text.left);
-        const checks = { narrowStaysInset, narrowHasNoFades, wideReachesEdges, partiallyVisible, isGradient,
+            near(fittedGrid.left, resizedText.left) && near(fittedGrid.right, resizedText.right);
+        const checks = { editorInset, narrowStaysInset, narrowHasNoFades, wideReachesEdges,
+            wideStartsAtText, partiallyVisible, isGradient,
             fadesFollowScroll: start === 'false,true' && middle === 'true,true' && finish === 'true,false',
             resetWhenFitting };
         return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
@@ -609,7 +611,7 @@ struct BundledEditorTests {
     }
 
     @Test
-    func `checklist boxes align with the first text line including wrapped and nested items`() async throws {
+    func `brand checklist circles align with the first text line and toggle independently`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
         let html = """
@@ -623,32 +625,33 @@ struct BundledEditorTests {
             </div>
           </li>
         </ul>
+        <p><s>Explicit strikethrough</s></p>
         """
         var arguments = Self.configuration.arguments
         arguments["html"] = html
+        let result = try await host.run(Self.checklistLayoutScript, arguments: arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `horizontal rules render as a faint single line`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
         let result = try await host.run("""
-        window.editorBridge.configure(configuration);
-        window.editorBridge.loadDocument(html, 'checklist-layout');
-        const editor = window.editorBridge.editor.view.dom;
-        editor.style.width = '220px';
-        const items = [...editor.querySelectorAll('ul[data-type="taskList"] > li')];
-        const layouts = items.map(item => {
-            const checkbox = item.querySelector(':scope > label > input').getBoundingClientRect();
-            const range = document.createRange();
-            range.selectNodeContents(item.querySelector(':scope > div > p'));
-            const lines = range.getClientRects();
-            const firstLine = lines[0];
-            const center = (checkbox.top + checkbox.bottom) / 2;
-            return {
-                aligned: checkbox.right <= firstLine.left && center >= firstLine.top && center <= firstLine.bottom,
-                lines: lines.length,
-            };
-        });
-        return layouts.length === 2 && layouts[0].lines > 1 && layouts.every(layout => layout.aligned)
-            ? 'aligned'
-            : JSON.stringify(layouts);
-        """, arguments: arguments)
-        #expect(result == "aligned")
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        bridge.loadDocument('<p>Above</p><hr><p>Below</p>', 'divider');
+        const rule = bridge.editor.view.dom.querySelector('hr');
+        const style = getComputedStyle(rule);
+        const context = document.createElement('canvas').getContext('2d');
+        context.fillStyle = style.backgroundColor;
+        context.fillRect(0, 0, 1, 1);
+        const alpha = context.getImageData(0, 0, 1, 1).data[3] / 255;
+        const height = rule.getBoundingClientRect().height;
+        return height === 1 && alpha > 0 && alpha < 0.15
+            ? 'verified' : JSON.stringify({height, alpha});
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
     }
 
     @Test
@@ -808,6 +811,61 @@ struct BundledEditorTests {
         #expect(result == "verified")
     }
 
+    @Test
+    func `format panel keeps a visible caret at the insertion point without focusing the editor`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const original = '<p>First paragraph</p>';
+        bridge.loadDocument(original, 'format-caret');
+        const editor = bridge.editor;
+        const input = editor.view.dom;
+        input.style.width = '360px';
+        editor.commands.setTextSelection(6);
+        editor.view.focus();
+        bridge.execute('openFormatPanel', 'format-caret');
+        const caret = () => input.querySelector('.format-caret');
+        function caretIsVisibleAt(position, textBefore = '') {
+            const marker = caret();
+            if (!marker || editor.view.hasFocus()) return false;
+            const style = getComputedStyle(marker);
+            const precedingText = marker.previousSibling;
+            if ((precedingText?.textContent ?? '') !== textBefore) return false;
+            let expectedLeft = marker.parentElement.getBoundingClientRect().left;
+            if (precedingText?.nodeType === Node.TEXT_NODE) {
+                const range = document.createRange();
+                range.setStart(precedingText, precedingText.length - 1);
+                range.setEnd(precedingText, precedingText.length);
+                expectedLeft = range.getBoundingClientRect().right;
+            }
+            return parseFloat(style.height) > 0 && style.borderInlineStartWidth === '2px' &&
+                style.borderInlineStartColor !== 'rgba(0, 0, 0, 0)' &&
+                editor.state.selection.head === position &&
+                Math.abs(marker.getBoundingClientRect().left - expectedLeft) < 1;
+        }
+        const visibleWhileBlurred = caretIsVisibleAt(6, 'First') && caret().getAttribute('aria-hidden') === 'true';
+        const openHTML = input.innerHTML;
+        const originalPreserved = editor.getHTML() === original;
+        bridge.execute('setBlockStyle', 'format-caret', 1);
+        const heading = input.querySelector('h1');
+        const movesWithFormatting = caretIsVisibleAt(6, 'First') && heading?.contains(caret()) &&
+            heading.textContent === 'First paragraph' && !editor.getHTML().includes('format-caret');
+        const formattedHTML = input.innerHTML;
+        bridge.execute('closeFormatPanel', 'format-caret');
+        const removedOnClose = !caret() && editor.view.hasFocus() && editor.state.selection.head === 6;
+        bridge.loadDocument('<p></p>', 'empty');
+        bridge.execute('openFormatPanel', 'empty');
+        const visibleInEmptyParagraph = caretIsVisibleAt(1) && editor.getHTML() === '<p></p>';
+        const checks = {
+            visibleWhileBlurred, originalPreserved, movesWithFormatting, removedOnClose, visibleInEmptyParagraph,
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, openHTML, formattedHTML});
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
     private static var configuration: TiptapConfiguration {
         TiptapConfiguration(palette: .standard, environment: EnvironmentValues(), bodySize: 17, headingSize: 22)
     }
@@ -825,6 +883,241 @@ struct BundledEditorTests {
             }
         }
     }
+}
+
+private extension BundledEditorTests {
+    static let codeBlockLayoutScript = #"""
+    const bridge = window.editorBridge;
+    bridge.configure(configuration);
+    document.body.style.width = '320px';
+    const longLine = '    let value = "' + 'x'.repeat(100) + '";';
+    const source = longLine + '\n    return value;';
+    bridge.loadDocument('<pre><code>' + source + '</code></pre><p>' + longLine + '</p>', 'code');
+    const editor = bridge.editor;
+    const block = editor.view.dom.querySelector('pre');
+    const code = block.querySelector('code');
+    const toolbar = editor.view.dom.querySelector('.code-block-toolbar');
+    const copy = toolbar.querySelector('button');
+    const copyIcon = copy.querySelector('.code-copy-icon');
+    const toolbarRect = toolbar.getBoundingClientRect();
+    const initialBlockRect = block.getBoundingClientRect();
+    const copyRect = copy.getBoundingClientRect();
+    const paragraph = editor.view.dom.querySelector('p');
+    function characterRect(element, offset) {
+        const range = document.createRange();
+        range.setStart(element.firstChild, offset);
+        range.setEnd(element.firstChild, offset + 1);
+        return range.getBoundingClientRect();
+    }
+    const first = characterRect(code, 4);
+    const last = characterRect(code, longLine.length - 1);
+    const next = characterRect(code, longLine.length + 5);
+    const paragraphWraps = characterRect(paragraph, longLine.length - 1).top >
+        characterRect(paragraph, 4).top;
+
+    block.scrollLeft = block.scrollWidth;
+    const viewport = block.getBoundingClientRect();
+    const lastAfterScroll = characterRect(code, longLine.length - 1);
+    const scrollsWithinBlock = block.scrollWidth > block.clientWidth && block.scrollLeft > 0 &&
+        lastAfterScroll.right <= viewport.right && paragraph.getBoundingClientRect().left === viewport.left;
+
+    editor.view.focus();
+    editor.commands.setTextSelection(1 + longLine.length);
+    block.scrollLeft = 0;
+    editor.view.dispatch(editor.state.tr.insertText(' // edited').scrollIntoView());
+    const caret = editor.view.coordsAtPos(editor.state.selection.head);
+    const rightEdge = block.getBoundingClientRect().right;
+    const saved = new DOMParser().parseFromString(editor.getHTML(), 'text/html');
+    const context = document.createElement('canvas').getContext('2d');
+    function channels(color) {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }
+    const checks = {
+        darkBackground: channels(getComputedStyle(block.parentElement).backgroundColor)
+            .every(channel => channel < 64),
+        lightText: channels(getComputedStyle(code).color).every(channel => channel > 224),
+        compactFont: parseFloat(getComputedStyle(code).fontSize) < parseFloat(getComputedStyle(paragraph).fontSize),
+        copyAboveCode: copy.textContent === configuration.codeLabels.copy &&
+            toolbarRect.bottom <= initialBlockRect.top &&
+            copyRect.right > initialBlockRect.left + initialBlockRect.width / 2,
+        compactCopyToolbar: toolbarRect.height < 44 && copyIcon.getAttribute('aria-hidden') === 'true' &&
+            copyIcon.getBoundingClientRect().width > 0,
+        codeInset: getComputedStyle(block).paddingInlineStart === '12px' &&
+            getComputedStyle(block).paddingBlockStart === '12px',
+        longLineStaysTogether: first.top === last.top && last.right > viewport.right,
+        explicitLineBreak: next.top > first.top && next.left === first.left,
+        scrollsWithinBlock,
+        paragraphWraps,
+        caretStaysVisible: block.scrollLeft > 0 && caret.right <= rightEdge,
+        preservesCode: saved.querySelector('pre code').textContent ===
+            longLine + ' // edited\n    return value;',
+    };
+    return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
+    """#
+
+    static let focusRevealSetupScript = """
+    // An offscreen test view may suspend animation frames.
+    window.requestAnimationFrame = callback => setTimeout(() => callback(performance.now()), 16);
+    window.cancelAnimationFrame = clearTimeout;
+    const bridge = window.editorBridge;
+    bridge.configure(configuration);
+    const html = Array.from({length: 24}, (_, index) => '<p>Line ' + (index + 1) + '</p>').join('');
+    bridge.loadDocument(html, 'existing-description');
+    const editor = bridge.editor;
+    const caretPosition = editor.view.posAtDOM(editor.view.dom.children[13].firstChild, 3);
+    editor.commands.setTextSelection(caretPosition);
+    const startingScroll = reversesNativeScroll ? 40 : 0;
+    window.scrollTo(0, startingScroll);
+    editor.view.dom.focus({preventScroll: true});
+    const caret = editor.view.coordsAtPos(caretPosition);
+    const viewportBottom = visualViewport.offsetTop + visualViewport.height;
+    window.editorScrollRequests = 0;
+    const scrollBy = window.scrollBy.bind(window);
+    window.scrollBy = options => {
+        window.editorScrollRequests++;
+        window.editorScrollBehavior = options.behavior;
+        scrollBy({...options, behavior: 'auto'});
+    };
+    return editor.view.hasFocus() && window.scrollY === startingScroll &&
+        caret.top > 325 && caret.bottom < viewportBottom ? 'ready' : 'invalid test geometry';
+    """
+
+    static let tableControlsLayoutScript = """
+    const bridge = window.editorBridge;
+    bridge.configure(configuration);
+    const html = '<table><tr><th>A</th><th>B</th></tr><tr><td>C</td><td>D</td></tr></table><p>Outside</p>';
+    bridge.loadDocument(html, 'table-controls');
+    const editor = bridge.editor;
+    const root = editor.view.dom;
+    document.body.style.width = '320px';
+    const wrapper = root.querySelector('.tableWrapper');
+    const table = wrapper.querySelector('table');
+    const addColumn = wrapper.querySelector('.table-add-column');
+    const addRow = wrapper.querySelector('.table-add-row');
+    const columnMarker = wrapper.querySelector('.table-column-marker');
+    const rowMarker = wrapper.querySelector('.table-row-marker');
+    const visible = element => getComputedStyle(element).visibility === 'visible';
+    const matrix = () => [...table.rows].map(row => [...row.cells].map(cell => cell.textContent));
+    const initialGrid = table.getBoundingClientRect();
+    const hiddenBeforeFocus = !visible(addColumn) && !visible(addRow);
+    editor.view.focus();
+    await Promise.resolve();
+    const narrowFits = wrapper.scrollWidth === wrapper.clientWidth;
+    const visibleOnFocus = [addColumn, addRow, columnMarker, rowMarker].every(visible);
+    const activeGrid = table.getBoundingClientRect();
+    const controlsInMargins = rowMarker.getBoundingClientRect().right <= activeGrid.left &&
+        addColumn.getBoundingClientRect().left >= activeGrid.right &&
+        initialGrid.left === activeGrid.left && initialGrid.right === activeGrid.right;
+    const plusCentered = [addColumn, addRow].every(button => {
+        const area = button.getBoundingClientRect();
+        const icon = button.firstElementChild.getBoundingClientRect();
+        return Math.abs(area.left + area.width / 2 - icon.left - icon.width / 2) < 1 &&
+            Math.abs(area.top + area.height / 2 - icon.top - icon.height / 2) < 1;
+    });
+
+    addColumn.click();
+    const wideScrolls = wrapper.scrollLeft > 0 && document.body.scrollWidth === document.body.clientWidth;
+    addRow.click();
+    const matrixAfterAppend = JSON.stringify(matrix());
+    const caretRetained = editor.state.selection.$head.parent.textContent === 'A';
+
+    editor.state.doc.descendants((node, position) => {
+        if (node.isText && node.text === 'D') editor.commands.setTextSelection(position);
+    });
+    await Promise.resolve();
+    const cell = table.rows[1].cells[1].getBoundingClientRect();
+    const column = columnMarker.getBoundingClientRect();
+    const row = rowMarker.getBoundingClientRect();
+    const markersFollow = Math.abs(column.left + column.width / 2 - cell.left - cell.width / 2) < 1 &&
+        Math.abs(row.top + row.height / 2 - cell.top - cell.height / 2) < 1;
+    const outside = root.querySelector(':scope > p');
+    editor.commands.setTextSelection(editor.view.posAtDOM(outside, 0));
+    const hiddenOutside = !visible(addColumn) && !visible(addRow);
+    const serialized = editor.getHTML();
+    const checks = {
+        hiddenBeforeFocus, visibleOnFocus, plusCentered, narrowFits, wideScrolls, caretRetained,
+        controlsInMargins, markersFollow, hiddenOutside,
+        appendedAtEdges: matrixAfterAppend === '[["A","B",""],["C","D",""],["","",""]]',
+        controlsExcluded: !serialized.includes('<button') && !serialized.includes('table-row-marker'),
+    };
+    return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, matrixAfterAppend});
+    """
+
+    static let checklistLayoutScript = """
+    window.editorBridge.configure(configuration);
+    window.editorBridge.loadDocument(html, 'checklist-layout');
+    const tiptap = window.editorBridge.editor;
+    const editor = tiptap.view.dom;
+    editor.style.width = '220px';
+    editor.style.color = 'var(--brand)';
+    const brand = getComputedStyle(editor).color;
+    const items = [...editor.querySelectorAll('ul[data-type="taskList"] > li')];
+    const inputs = items.map(item => item.querySelector(':scope > label > input'));
+    const struck = getComputedStyle(editor.querySelector('s'));
+    const matchesStrike = item => {
+        const style = getComputedStyle(item.querySelector(':scope > div > p'));
+        return style.color === struck.color && style.textDecorationLine === 'line-through';
+    };
+    const measure = () => items.map((item, index) => {
+        const input = inputs[index];
+        const checkbox = input.getBoundingClientRect();
+        const style = getComputedStyle(input);
+        const range = document.createRange();
+        const paragraph = item.querySelector(':scope > div > p');
+        range.selectNodeContents(paragraph);
+        const lines = range.getClientRects();
+        const firstLine = lines[0];
+        const center = (checkbox.top + checkbox.bottom) / 2;
+        const lineHeight = parseFloat(getComputedStyle(paragraph).lineHeight);
+        const lineCenter = paragraph.getBoundingClientRect().top + lineHeight / 2;
+        return {
+            aligned: checkbox.right <= firstLine.left && Math.abs(center - lineCenter) < 0.5,
+            frame: [checkbox.x, checkbox.y, checkbox.width, checkbox.height].join(','),
+            lines: lines.length,
+            circle: checkbox.width === checkbox.height && style.borderTopLeftRadius === '50%',
+            brandBorder: style.borderTopColor === brand,
+            thinBorder: parseFloat(style.borderTopWidth) < 2,
+            fill: style.backgroundColor,
+            enlarged: checkbox.width > parseFloat(getComputedStyle(editor).fontSize),
+            mark: getComputedStyle(input, '::after').content !== 'none',
+        };
+    });
+    const layouts = measure();
+    const checkedOnly = matchesStrike(items[0]) && !matchesStrike(items[1]);
+    const initialSelection = tiptap.state.selection;
+    inputs[1].click();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const staysUnfocused = !tiptap.view.hasFocus() && tiptap.state.selection.eq(initialSelection);
+    const bothChecked = measure();
+    const toggle = inputs.every(input => input.type === 'checkbox' && input.checked &&
+        getComputedStyle(input).backgroundColor === brand);
+    const persisted = items.every(item => item.dataset.checked === 'true');
+    const smallMark = parseFloat(getComputedStyle(inputs[1], '::after').blockSize) < 8;
+    tiptap.view.focus();
+    inputs[0].click();
+    const parentUnchecked = measure();
+    const staysFocused = tiptap.view.hasFocus();
+    const saved = new DOMParser().parseFromString(tiptap.getHTML(), 'text/html');
+    const checks = {
+        wrapped: layouts[0].lines > 1,
+        layout: layouts.length === 2 && layouts.every(layout => layout.aligned && layout.circle &&
+            layout.brandBorder && layout.thinBorder),
+        initialFills: layouts[0].fill === brand && layouts[1].fill === 'rgba(0, 0, 0, 0)',
+        largerCircles: layouts.every(layout => layout.enlarged),
+        markOnlyWhenChecked: layouts[0].mark && !layouts[1].mark && bothChecked.every(layout => layout.mark) &&
+            !parentUnchecked[0].mark && parentUnchecked[1].mark,
+        staysPut: [bothChecked, parentUnchecked].every(state =>
+            state.every((layout, index) => layout.aligned && layout.frame === layouts[index].frame)),
+        completedStyle: checkedOnly && !matchesStrike(items[0]) && matchesStrike(items[1]) &&
+            !saved.querySelector('li s'),
+        smallMark, toggle, persisted, staysUnfocused, staysFocused,
+    };
+    return Object.values(checks).every(Boolean) ? 'verified' :
+        JSON.stringify({layouts, bothChecked, parentUnchecked, checks});
+    """
 }
 
 @MainActor
