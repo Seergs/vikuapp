@@ -10,6 +10,7 @@ import Subscript from '@tiptap/extension-subscript'
 import Highlight from '@tiptap/extension-highlight'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { AttachmentImage } from './attachment-image.js'
+import { CopyableCodeBlock } from './code-block.js'
 import { EditorTable, installTableControls } from './table.js'
 import {
   IdentifiedTaskItem, ReplyBlockquote, ColoredTableCell, ColoredTableHeader,
@@ -39,10 +40,18 @@ const FormatPanelSelection = Extension.create({
       props: {
         decorations(state) {
           const { selection } = state
-          if (!formatPanelKey.getState(state) || !(selection instanceof TextSelection) || selection.empty) {
-            return null
+          if (!formatPanelKey.getState(state) || !(selection instanceof TextSelection)) return null
+          if (selection.empty) {
+            return DecorationSet.create(state.doc, [
+              Decoration.widget(selection.head, () => {
+                const caret = document.createElement('span')
+                caret.className = 'format-caret'
+                caret.setAttribute('aria-hidden', 'true')
+                return caret
+              }, { key: 'format-caret', side: -1 }),
+            ])
           }
-          // Paint the editor's retained range even while WebKit is blurred.
+          // Paint the editor's retained selection while the keyboard is hidden.
           return DecorationSet.create(state.doc, [
             Decoration.inline(selection.from, selection.to, { class: 'format-selection' }),
           ])
@@ -52,7 +61,7 @@ const FormatPanelSelection = Extension.create({
   },
 })
 
-export function createEditor(element, content, onUpdate = () => {}, imagePreview, tableLabels) {
+export function createEditor(element, content, onUpdate = () => {}, imagePreview, tableLabels, codeControls) {
   return new Editor({
     element,
     content,
@@ -60,9 +69,11 @@ export function createEditor(element, content, onUpdate = () => {}, imagePreview
     extensions: [
       StarterKit.configure({
         blockquote: false,
+        codeBlock: false,
         link: { openOnClick: false, protocols: additionalLinkProtocols },
       }),
       ReplyBlockquote,
+      CopyableCodeBlock.configure({ codeControls }),
       FormatPanelSelection,
       TaskList,
       IdentifiedTaskItem.configure({
@@ -158,50 +169,142 @@ function configurePlaceholder(input, placeholder = '') {
   else input.removeAttribute('aria-placeholder')
 }
 
-function installCaretVisibility(editor) {
+function installBottomOcclusion(editor, updateFocusReveal) {
   const { view } = editor
-  const viewport = window.visualViewport
-  let resizeTimer
   let bottomOcclusion = 0
+  let scrollClearance = 0
 
-  function schedule() {
-    window.clearTimeout(resizeTimer)
-    // Wait for the keyboard and SwiftUI layout to settle before correcting WebKit's scroll.
-    resizeTimer = window.setTimeout(() => {
-      if (editor.isDestroyed || !editor.isEditable || !view.hasFocus()) return
-      const { selection } = view.state
-      const height = viewport?.height ?? window.innerHeight
-      if (height <= 0 || !(selection instanceof TextSelection) || !selection.empty) return
-
-      const visibleTop = viewport?.offsetTop ?? 0
-      const visibleBottom = visibleTop + height - bottomOcclusion
-      if (visibleBottom <= visibleTop) return
-      const caret = view.coordsAtPos(selection.head)
-      if (caret.top < visibleTop) {
-        window.scrollBy(0, Math.floor(caret.top - visibleTop))
-      } else if (caret.bottom > visibleBottom) {
-        window.scrollBy(0, Math.ceil(caret.bottom - visibleBottom))
-      }
-    }, 100)
+  function setScrollClearance(height) {
+    if (scrollClearance === height) return
+    scrollClearance = height
+    document.documentElement.style.setProperty('--bottom-scroll-clearance', `${height}px`)
   }
 
-  window.addEventListener('resize', schedule)
-  viewport?.addEventListener('resize', schedule)
-  editor.on('destroy', () => {
-    window.removeEventListener('resize', schedule)
-    viewport?.removeEventListener('resize', schedule)
-    window.clearTimeout(resizeTimer)
-  })
+  editor.on('blur', () => setScrollClearance(bottomOcclusion))
 
   return height => {
     if (bottomOcclusion === height) return
     bottomOcclusion = height
-    document.documentElement.style.setProperty('--bottom-occlusion', `${height}px`)
+    // Keep the end of the document stable while SwiftUI and WebKit resize independently.
+    setScrollClearance(view.hasFocus() ? Math.max(scrollClearance, height) : height)
     view.setProps({
       scrollThreshold: { top: 0, right: 0, bottom: height, left: 0 },
       scrollMargin: { top: 5, right: 5, bottom: height + 5, left: 5 },
     })
-    if (height > 0) schedule()
+    updateFocusReveal(height)
+  }
+}
+
+function installFocusReveal(editor) {
+  const { view } = editor
+  const viewport = window.visualViewport
+  let pending = false
+  let frame
+  let previousGeometry
+  let stableFrames
+  let bottomOcclusion = 0
+  let startingViewportTop
+  let startingViewportHeight
+  let startingScroll
+
+  function cancel() {
+    pending = false
+    if (frame !== undefined) window.cancelAnimationFrame(frame)
+    frame = undefined
+  }
+
+  function measure() {
+    frame = undefined
+    const formatPanelOpen = formatPanelKey.getState(view.state)
+    if (!pending || !editor.isEditable || (!formatPanelOpen && !view.hasFocus())) return
+    const top = viewport?.offsetTop ?? 0
+    const height = viewport?.height ?? window.innerHeight
+    const viewportTop = window.scrollY + top
+    const visibleBottom = top + height - bottomOcclusion
+    const geometry = [viewportTop, height, bottomOcclusion].map(Math.round).join(',')
+    const { selection } = view.state
+    if (visibleBottom <= top || !(selection instanceof TextSelection) || (!formatPanelOpen && !selection.empty)) return
+    const openingKeyboardMovedPage = !formatPanelOpen && height < startingViewportHeight - 1 &&
+      Math.abs(window.scrollY - startingScroll) > 1 && Math.abs(top) < 1
+    if (openingKeyboardMovedPage) {
+      const caret = view.coordsAtPos(selection.head)
+      const overlap = caret.bottom - visibleBottom
+      // Finish the native keyboard pan in the same frame. A tap on visible text never
+      // needs to move the page back toward the top of the document to reveal that text.
+      const scrollTop = Math.max(startingScroll, window.scrollY, Math.ceil(window.scrollY + overlap))
+      const correction = scrollTop - window.scrollY
+      if (correction > 1) {
+        cancel()
+        window.scrollBy({ top: correction, behavior: 'auto' })
+      }
+      return
+    }
+    // Wait for both the viewport and WebKit's own scroll to stop moving.
+    stableFrames = geometry === previousGeometry ? stableFrames + 1 : 0
+    previousGeometry = geometry
+    if (stableFrames < 2) {
+      frame = window.requestAnimationFrame(measure)
+      return
+    }
+
+    const caret = view.coordsAtPos(selection.head)
+    const overlap = caret.bottom - visibleBottom
+    if (formatPanelOpen) {
+      // The docked panel and a newly shown draft status both change the writing area.
+      const correction = caret.top < top ? Math.floor(caret.top - top) : Math.ceil(overlap)
+      if (caret.top >= top && overlap <= 1) return
+      cancel()
+      window.scrollBy({ top: correction, behavior: 'auto' })
+      return
+    }
+    if (overlap <= 1) return
+    cancel()
+    // Avoid animating a second trip in the opposite direction after WebKit moved the page.
+    const reversesNativeScroll = viewportTop < startingViewportTop - 1
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    window.scrollBy({
+      top: Math.ceil(overlap),
+      behavior: reversesNativeScroll || reduceMotion ? 'auto' : 'smooth',
+    })
+  }
+
+  function schedule() {
+    if (!pending || frame !== undefined) return
+    previousGeometry = undefined
+    stableFrames = 0
+    frame = window.requestAnimationFrame(measure)
+  }
+
+  editor.on('focus', () => {
+    startingScroll = window.scrollY
+    startingViewportHeight = viewport?.height ?? window.innerHeight
+    startingViewportTop = window.scrollY + (viewport?.offsetTop ?? 0)
+    pending = true
+  })
+  editor.on('blur', cancel)
+  view.dom.addEventListener('beforeinput', cancel)
+  view.dom.addEventListener('touchmove', cancel, { passive: true })
+  view.dom.addEventListener('wheel', cancel, { passive: true })
+  window.addEventListener('resize', schedule)
+  viewport?.addEventListener('resize', schedule)
+  editor.on('destroy', () => {
+    cancel()
+    view.dom.removeEventListener('beforeinput', cancel)
+    view.dom.removeEventListener('touchmove', cancel)
+    view.dom.removeEventListener('wheel', cancel)
+    window.removeEventListener('resize', schedule)
+    viewport?.removeEventListener('resize', schedule)
+  })
+  return {
+    updateBottomOcclusion(height) {
+      bottomOcclusion = height
+      schedule()
+    },
+    revealPanelSelection() {
+      pending = true
+      schedule()
+    },
+    cancel,
   }
 }
 
@@ -281,14 +384,30 @@ export function mountEditor(configuration) {
   }, {
     labels: configuration.imageLabels,
     load: source => window.webkit?.messageHandlers?.editorImage?.postMessage(source),
-  }, configuration.tableLabels)
+  }, configuration.tableLabels, configuration.codeLabels && {
+    labels: configuration.codeLabels,
+    copy: text => window.webkit?.messageHandlers?.editorCopyCode?.postMessage({ documentID, text }),
+  })
   editor.setEditable(configuration.isEditable, false)
-  window.editorBridge.setBottomOcclusion = installCaretVisibility(editor)
+  const focusReveal = installFocusReveal(editor)
+  window.editorBridge.setBottomOcclusion = installBottomOcclusion(editor, focusReveal.updateBottomOcclusion)
   window.editorBridge.setBottomOcclusion(configuration.bottomOcclusion ?? 0)
   const tableControls = installTableControls(editor, () => documentID)
   window.editorBridge.refreshTableControls = tableControls.refresh
   window.editorBridge.executeTableAction = tableControls.execute
   const input = editor.view.dom
+  if (configuration.refreshNativeKeyboard) {
+    input.addEventListener('pointerup', event => {
+      if (event.defaultPrevented || event.pointerType !== 'touch' || !event.isPrimary ||
+          !editor.isEditable || editor.view.hasFocus() ||
+          event.target.closest('[contenteditable="false"]')) return
+      const point = editor.view.posAtCoords({ left: event.clientX, top: event.clientY })
+      if (!point || !editor.state.doc.resolve(point.pos).parent.inlineContent) return
+      // Place the tapped caret before iOS opens the keyboard and scrolls the editable surface.
+      editor.commands.setTextSelection(point.pos)
+      editor.view.focus()
+    })
+  }
   const updateCodeKeyboard = installCodeKeyboard(editor, configuration.refreshNativeKeyboard)
   input.setAttribute('aria-label', configuration.editorLabel)
   input.setAttribute('role', 'textbox')
@@ -331,9 +450,14 @@ export function mountEditor(configuration) {
     const serialized = JSON.stringify(state)
     if (html === undefined && serialized === lastState) return
     lastState = serialized
-    window.webkit?.messageHandlers?.editorState?.postMessage(
-      html === undefined ? state : { ...state, html },
-    )
+    if (html !== undefined) {
+      const editedCaretTop = selection instanceof TextSelection &&
+        (formatPanelOpen || (state.focused && selection.empty))
+        ? editor.view.coordsAtPos(selection.head).top : undefined
+      window.webkit?.messageHandlers?.editorState?.postMessage({ ...state, html, editedCaretTop })
+    } else {
+      window.webkit?.messageHandlers?.editorState?.postMessage(state)
+    }
   }
 
   function blurEditor() {
@@ -348,6 +472,7 @@ export function mountEditor(configuration) {
     importing = true
     toolbarActive = false
     documentID = null
+    focusReveal.cancel()
     try {
       blurEditor()
       if (!editor.commands.setContent(html, { parseOptions: { preserveWhitespace: true } })) {
@@ -434,6 +559,7 @@ export function mountEditor(configuration) {
       setFormatPanelOpen(true)
       // Keep ProseMirror's selection while WebKit dismisses the keyboard.
       input.blur()
+      focusReveal.revealPanelSelection()
       publish()
       return true
     }
@@ -454,6 +580,7 @@ export function mountEditor(configuration) {
       if (!Object.hasOwn(commands, name)) return false
       result = commands[name](chain, editor).run()
     }
+    if (result && formatPanelKey.getState(editor.state)) focusReveal.revealPanelSelection()
     publish()
     return result
   }

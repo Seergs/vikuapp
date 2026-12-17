@@ -32,10 +32,12 @@ struct TiptapConfiguration: Equatable {
         self.theme = [
             "page": cssColor(palette.pageBackground), "card": cssColor(palette.cardBackground),
             "text": cssColor(palette.textPrimary), "secondary": cssColor(palette.textSecondary),
-            "brand": cssColor(palette.brand), "table-tint": cssColor(VikuPalette.standard.brand),
+            "brand": cssColor(palette.brand), "brand-foreground": cssColor(palette.brandForeground),
+            "table-tint": cssColor(VikuPalette.standard.brand),
             "space-xxs": "\(VikuSpacing.xxs)px",
             "space-xs": "\(VikuSpacing.xs)px", "space-sm": "\(VikuSpacing.sm)px",
-            "space-md": "\(VikuSpacing.md)px", "radius": "\(VikuRadius.md)px",
+            "space-md": "\(VikuSpacing.md)px", "space-lg": "\(VikuSpacing.lg)px",
+            "radius": "\(VikuRadius.md)px",
             "font-size": "\(bodySize)px", "heading-size": "\(headingSize)px",
         ]
     }
@@ -59,6 +61,11 @@ struct TiptapConfiguration: Equatable {
                 "imageLabels": [
                     "unavailable": String(localized: "Image unavailable", bundle: .module),
                     "retry": String(localized: "Retry", bundle: .module),
+                ],
+                "codeLabels": [
+                    "copy": String(localized: "Copy", bundle: .module),
+                    "copied": String(localized: "Copied", bundle: .module),
+                    "failed": String(localized: "Couldn't copy code", bundle: .module),
                 ],
             ],
         ]

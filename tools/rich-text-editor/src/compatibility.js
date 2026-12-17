@@ -23,6 +23,32 @@ function pastedContent(fragment) {
 }
 
 export const IdentifiedTaskItem = TaskItem.extend({
+  addNodeView() {
+    const createTaskItem = this.parent()
+    return props => {
+      const nodeView = createTaskItem(props)
+      const { editor, getPos } = props
+      const label = nodeView.dom.querySelector(':scope > label')
+      const checkbox = label.querySelector('input[type="checkbox"]')
+      label.addEventListener('pointerdown', event => event.preventDefault())
+      // Keep Tiptap's DOM and accessibility updates, but skip its focus command on edits.
+      label.addEventListener('change', event => {
+        if (event.target !== checkbox || !editor.isEditable) return
+        event.stopImmediatePropagation()
+        editor.commands.command(({ tr }) => {
+          const position = getPos()
+          const item = position === undefined ? null : tr.doc.nodeAt(position)
+          if (!item || item.type !== props.node.type) return false
+          tr.setNodeMarkup(position, undefined, { ...item.attrs, checked: checkbox.checked })
+          return true
+        })
+      }, true)
+      return {
+        ...nodeView,
+        stopEvent: event => label.contains(event.target) || nodeView.stopEvent?.(event) === true,
+      }
+    }
+  },
   addAttributes() {
     return {
       ...this.parent?.(),
