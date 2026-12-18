@@ -12,6 +12,12 @@ const axes = {
   row: { start: 'top', end: 'bottom', size: 'height', insert: addRow, move: moveTableRow, remove: deleteRow },
 }
 
+function selectCell(transaction, table, row, column) {
+  const map = TableMap.get(transaction.doc.nodeAt(table.pos))
+  const offset = map.map[row * map.width + column]
+  transaction.setSelection(Selection.near(transaction.doc.resolve(table.start + offset + 1)))
+}
+
 function cellActions(state, table, axis) {
   const cell = cellAround(state.selection.$head)
   const map = TableMap.get(table.node)
@@ -46,8 +52,7 @@ function cellActions(state, table, axis) {
     const remainingMap = TableMap.get(remaining)
     const row = Math.min(rect.top, remainingMap.height - 1)
     const column = Math.min(rect.left, remainingMap.width - 1)
-    const offset = remainingMap.map[row * remainingMap.width + column]
-    transaction.setSelection(Selection.near(transaction.doc.resolve(table.start + offset + 1)))
+    selectCell(transaction, table, row, column)
     dispatch(transaction)
   })
   return {
@@ -133,14 +138,14 @@ export function installTableControls(editor, currentDocumentID) {
       const actions = cellActions(state, findTable(state.selection.$head), axes[axis])
       if (!Object.hasOwn(actions, action) || !actions[action]) return false
       editor.view.focus()
-      actions[action](transaction => editor.view.dispatch(closeHistory(transaction)))
+      actions[action](transaction => editor.view.dispatch(closeHistory(transaction).scrollIntoView()))
       return true
     },
   }
 }
 
 class EditorTableView extends TableView {
-  constructor({ node, view, getPos, decorations }, attributes, labels) {
+  constructor({ node, view, getPos, decorations }, attributes, { labels, getBottomOcclusion }) {
     // Keep narrow tables filling the editor and let wide ones scroll before their cells get cramped.
     super(node, 96, view, attributes)
     this.dom.className = 'table-shell'
@@ -149,21 +154,32 @@ class EditorTableView extends TableView {
     this.scroller.addEventListener('scroll', () => this.updateScrollEdges())
     this.layout = document.createElement('div')
     this.layout.className = 'table-layout'
-    const append = (insert, dimension) => {
-      const position = getPos()
-      if (!view.editable || position === undefined || !this.layout.classList.contains('table-active')) return
-      const table = view.state.doc.nodeAt(position)
-      const map = TableMap.get(table)
+    const append = axis => {
+      if (!view.editable) return
+      const { $head } = view.state.selection
+      const table = findTable($head)
+      const cell = cellAround($head)
+      if (!cell || !table || table.pos !== getPos()) return
       view.focus()
-      view.dispatch(insert(closeHistory(view.state.tr), { table, map, tableStart: position + 1 }, map[dimension]))
+      const map = TableMap.get(table.node)
+      const { left, top } = map.findCell(cell.pos - table.start)
+      const index = map[axis.size]
+      const transaction = axis.insert(closeHistory(view.state.tr), { table: table.node, map, tableStart: table.start }, index)
+      const row = axis === axes.row ? index : top
+      const column = axis === axes.column ? index : left
+      selectCell(transaction, table, row, column)
+      view.dispatch(transaction.scrollIntoView())
+
+      if (axis === axes.column) {
+        // Keep the adjacent append button reachable for another tap.
+        const overflow = this.addColumn.getBoundingClientRect().right - this.scroller.getBoundingClientRect().right
+        if (overflow > 0) this.scroller.scrollLeft += Math.ceil(overflow)
+      } else {
+        this.revealAppendRow(view, getBottomOcclusion())
+      }
     }
-    this.addColumn = this.addButton('table-add-column', labels?.column, () => {
-      append(addColumn, 'width')
-      this.updateLayout()
-      this.scroller.scrollLeft = this.scroller.scrollWidth
-      this.updateScrollEdges()
-    })
-    this.addRow = this.addButton('table-add-row', labels?.row, () => append(addRow, 'height'))
+    this.addColumn = this.addButton('table-add-column', labels?.column, () => append(axes.column))
+    this.addRow = this.addButton('table-add-row', labels?.row, () => append(axes.row))
     this.columnMarker = this.marker('column')
     this.rowMarker = this.marker('row')
     this.layout.append(this.table, this.addColumn, this.addRow, this.columnMarker, this.rowMarker)
@@ -175,6 +191,18 @@ class EditorTableView extends TableView {
       this.observer.observe(this.dom)
       this.observer.observe(this.table)
     }
+  }
+
+  revealAppendRow(view, bottomOcclusion) {
+    const viewport = window.visualViewport
+    const top = viewport?.offsetTop ?? 0
+    const bottom = top + (viewport?.height ?? window.innerHeight) - bottomOcclusion
+    const overflow = Math.ceil(this.addRow.getBoundingClientRect().bottom - bottom)
+    if (overflow <= 0) return
+    // Keep the caret visible if there is only enough room for part of the row and its button.
+    const caret = view.coordsAtPos(view.state.selection.head)
+    const correction = Math.min(overflow, Math.floor(caret.top - top))
+    if (correction > 0) window.scrollBy({ top: correction, behavior: 'instant' })
   }
 
   addButton(className, label, action) {
@@ -247,12 +275,12 @@ class EditorTableView extends TableView {
 
 export const EditorTable = Table.extend({
   addOptions() {
-    return { ...this.parent(), labels: undefined }
+    return { ...this.parent(), labels: undefined, getBottomOcclusion: () => 0 }
   },
 
   addNodeView() {
     return props => new EditorTableView(
-      props, mergeAttributes(this.options.HTMLAttributes, props.HTMLAttributes), this.options.labels,
+      props, mergeAttributes(this.options.HTMLAttributes, props.HTMLAttributes), this.options,
     )
   },
 
