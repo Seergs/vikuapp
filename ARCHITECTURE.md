@@ -871,7 +871,12 @@ Open threads:
   immediately. The editor inserts only the reference into the local draft.
   Discard and undo remove references from the draft; the uploaded file remains
   in Attachments. Retrying an insertion that failed after confirmation reuses
-  that attachment.
+  that attachment. The image goes at the end of the selection and the caret
+  lands right after it. A paragraph or cell text splits at that point, while a
+  code block stays whole and the image follows the entire block. The editor
+  stays paused from the source menu until the picker and upload finish, then
+  returns the keyboard and caret if the person was writing. An upload can stop
+  until its image reaches the editor. Closing during an upload asks first.
 - **`SessionManager`** (a single source of truth for the active account's live
   `APIClient` + `CapabilityProvider`) and **OIDC** are still unbuilt — today
   each `AppContainer` factory builds its own repository per screen from the

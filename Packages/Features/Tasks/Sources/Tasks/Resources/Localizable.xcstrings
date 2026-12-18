@@ -21,6 +21,56 @@
         }
       }
     },
+    "Image Still Uploading": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La imagen se sigue subiendo"
+          }
+        }
+      }
+    },
+    "Stop Upload and Close": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener subida y cerrar"
+          }
+        }
+      }
+    },
+    "Keep Uploading": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir subiendo"
+          }
+        }
+      }
+    },
+    "If you close now, the image won't be added to the description.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si cierras ahora, la imagen no se añadirá a la descripción."
+          }
+        }
+      }
+    },
+    "Stop Upload": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener subida"
+          }
+        }
+      }
+    },
     "Sync this task before inserting images.": {
       "localizations": {
         "es": {
