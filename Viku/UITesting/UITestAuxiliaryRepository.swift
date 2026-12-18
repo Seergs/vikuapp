@@ -129,6 +129,11 @@ actor UITestAuxiliaryRepository: AuthServiceProtocol, LabelRepositoryProtocol, U
            let data = Data(base64Encoded: UITestFixtures.attachmentPNG, options: .ignoreUnknownCharacters) {
             return data
         }
+        if taskID == 2, id == 9,
+           let data = Data(base64Encoded: UITestFixtures.portraitAttachmentPNG, options: .ignoreUnknownCharacters) {
+            try await Task.sleep(for: .seconds(8))
+            return data
+        }
         if taskID == 2, id == 8 {
             throw VikunjaError.offline
         }

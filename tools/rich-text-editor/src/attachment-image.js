@@ -37,6 +37,12 @@ export const AttachmentImage = Image.extend({
 
       const placeholder = document.createElement('div')
       placeholder.className = 'editor-image-placeholder'
+      const width = Number(node.attrs.width)
+      const height = Number(node.attrs.height)
+      if (Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0) {
+        placeholder.style.inlineSize = `${width}px`
+        placeholder.style.aspectRatio = `${width} / ${height}`
+      }
       const status = document.createElement('span')
       status.setAttribute('role', 'status')
       const retry = document.createElement('button')
@@ -47,11 +53,21 @@ export const AttachmentImage = Image.extend({
 
       let destroyed = false
 
+      function updatePreview(update) {
+        if (preview.preserveScroll && dom.isConnected) {
+          preview.preserveScroll(dom, update)
+        } else {
+          update()
+        }
+      }
+
       async function showPreview() {
-        image.hidden = true
-        placeholder.hidden = false
-        status.textContent = ''
-        retry.hidden = true
+        updatePreview(() => {
+          image.hidden = true
+          placeholder.hidden = false
+          status.textContent = ''
+          retry.hidden = true
+        })
         try {
           const dataURL = embedded ? source : source && await preview.load(source)
           if (destroyed) return
@@ -59,13 +75,17 @@ export const AttachmentImage = Image.extend({
           image.src = dataURL
           await image.decode()
           if (destroyed) return
-          image.hidden = false
-          placeholder.hidden = true
+          updatePreview(() => {
+            image.hidden = false
+            placeholder.hidden = true
+          })
         } catch {
           if (destroyed) return
           image.removeAttribute('src')
-          status.textContent = preview.labels?.unavailable
-          retry.hidden = !source || embedded
+          updatePreview(() => {
+            status.textContent = preview.labels?.unavailable
+            retry.hidden = !source || embedded
+          })
         }
       }
 

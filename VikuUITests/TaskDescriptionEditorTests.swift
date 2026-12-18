@@ -503,6 +503,33 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertLessThanOrEqual(hideKeyboard.frame.maxY, keyboard.frame.minY)
     }
 
+    func testDelayedDescriptionImageKeepsCaretAboveKeyboard() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .delayedDescriptionImage).openTask("UI Test: Review overdue").app
+        let description = app.staticTexts["Text with a delayed attachment"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let web = app.webViews.firstMatch
+        let paragraph = web.staticTexts["Text below the image"]
+        XCTAssertTrue(paragraph.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        paragraph.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+
+        let preview = web.images["Portrait attachment"]
+        XCTAssertFalse(preview.exists, "The keyboard must be open before the preview arrives.")
+        let before = paragraph.frame.minY
+        XCTAssertTrue(preview.waitForExistence(timeout: 12))
+
+        let toolbar = app.buttons["Hide Keyboard"]
+        XCTAssertTrue(keyboard.exists)
+        XCTAssertEqual(paragraph.frame.minY, before, accuracy: 3)
+        XCTAssertLessThanOrEqual(paragraph.frame.maxY, toolbar.frame.minY)
+    }
+
     func testDescriptionKeepsAvailableAndUnavailableImagesAfterSaving() {
         continueAfterFailure = false
         let application = UITestApp()

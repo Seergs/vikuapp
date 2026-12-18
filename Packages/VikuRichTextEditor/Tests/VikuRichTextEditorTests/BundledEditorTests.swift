@@ -742,6 +742,19 @@ struct BundledEditorTests {
         #expect(events.values == [.ready(documentID: original.id), .changed(documentID: original.id, html: editedHTML)])
     }
 
+    @Test(arguments: ["caret", "panel", "reading", "below", "drag", "sized", "consecutive"])
+    func `preview layout preserves the visible text when an image loads`(mode: String) async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 420), configuration: configuration)
+        let host = WebViewTestHost(webView: webView)
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run(Self.imageScrollScript, arguments: Self.configuration.arguments.merging(
+            ["mode": mode], uniquingKeysWith: { _, mode in mode },
+        ))
+        #expect(result == "verified")
+    }
+
     @Test
     func `native image insertion publishes draft HTML before acknowledging completion`() async throws {
         let document = RichTextEditor.Document(html: "")
@@ -886,6 +899,59 @@ struct BundledEditorTests {
 }
 
 private extension BundledEditorTests {
+    static let imageScrollScript = #"""
+    const bridge = window.editorBridge;
+    bridge.configure(configuration);
+    const decodes = [];
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+        return new Promise(resolve => decodes.push(() => resolve(decode.call(this))));
+    };
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="350" height="660"/>';
+    const size = mode === 'sized' ? ' width="350" height="660"' : '';
+    const image = '<img src="data:image/svg+xml;base64,' + btoa(svg) + '"' + size + '>';
+    const target = '<p>Keep this text in place</p>';
+    const images = mode === 'consecutive' ? image.repeat(2) : image;
+    const content = mode === 'below' ? target + images : images + target;
+    bridge.loadDocument('<p>Start</p>'.repeat(16) + content + '<p>After</p>'.repeat(30), 'image-anchor');
+    const editor = bridge.editor;
+    const paragraph = [...editor.view.dom.querySelectorAll('p')].find(p => p.textContent === 'Keep this text in place');
+    const position = editor.view.posAtDOM(paragraph, 0) + 2;
+    editor.commands.setTextSelection(position);
+    if (['caret', 'below', 'drag', 'consecutive'].includes(mode)) editor.view.focus();
+    if (mode === 'panel') bridge.execute('openFormatPanel', 'image-anchor');
+    const settle = () => new Promise(resolve => setTimeout(resolve, 32));
+    const previews = [...editor.view.dom.querySelectorAll('.editor-image')];
+    const totalHeight = () => previews.reduce((height, preview) => height + preview.getBoundingClientRect().height, 0);
+    await settle();
+    window.scrollBy(0, paragraph.getBoundingClientRect().top - (mode === 'reading' ? 20 : 110));
+    await settle();
+    const before = paragraph.getBoundingClientRect().top;
+    const initialScroll = window.scrollY;
+    const initialHeight = totalHeight();
+    const html = editor.getHTML();
+    if (mode === 'drag') window.dispatchEvent(new Event('touchmove'));
+    const deltas = [];
+    for (const preview of previews) {
+        decodes.shift()();
+        for (let attempt = 0; preview.querySelector('img').hidden && attempt < 100; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        await settle();
+        deltas.push(paragraph.getBoundingClientRect().top - before);
+    }
+    const growth = totalHeight() - initialHeight;
+    const offset = window.scrollY - initialScroll;
+    const preserved = mode === 'drag' ? Math.abs(offset) <= 1 && deltas[0] > 200
+        : deltas.every(delta => Math.abs(delta) <= 1);
+    const layout = mode === 'sized' ? Math.abs(growth) <= 1 : growth > 200;
+    const expectedOffset = mode !== 'below' || Math.abs(offset) <= 1;
+    const unchanged = editor.getHTML() === html && editor.state.selection.head === position;
+    return before >= 0 && before < 180 && preserved && layout && expectedOffset && unchanged
+        ? 'verified'
+        : JSON.stringify({ mode, before, deltas, growth, offset, unchanged, focus: editor.view.hasFocus() });
+    """#
+
     static let codeBlockLayoutScript = #"""
     const bridge = window.editorBridge;
     bridge.configure(configuration);
