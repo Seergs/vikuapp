@@ -97,6 +97,7 @@ struct TiptapWebView {
             document = view.document
             animatesDocumentReplacement = view.animatesDocumentReplacement
             let themeChanged = configuration != view.configuration
+            let becameEditable = !configuration.isEditable && view.configuration.isEditable
             configuration = view.configuration
             let endedFinalization = finalizationRequest != nil && view.finalizationRequest == nil
             finalizationRequest = view.finalizationRequest
@@ -107,6 +108,9 @@ struct TiptapWebView {
                     tableControls.remove()
                 }
                 configure(webView)
+                if becameEditable {
+                    resumeEditing(in: webView)
+                }
             }
             loadDocument(webView)
             if finalizationRequest == nil, view.focusesEmptyDocument, configuration.isEditable,
@@ -216,6 +220,25 @@ struct TiptapWebView {
                 }
                 onUpdate(.event(.imageInsertionFinished(requestID: request.id, inserted: snapshot != nil)))
             }
+        }
+
+        /// A caller disables the editor while a picker, dialog or upload covers it. Return
+        /// the keyboard and caret afterward when the person was writing.
+        private func resumeEditing(in webView: WKWebView) {
+            guard let editorState, editorState.documentID == document.id,
+                  editorState.documentID == readyDocumentID, editorState.toolbarActive
+            else { return }
+
+            #if os(iOS)
+            if !editorState.formatPanelOpen {
+                webView.becomeFirstResponder()
+            }
+            #endif
+            webView.callAsyncJavaScript(
+                "window.editorBridge.resumeEditing?.(documentID)",
+                arguments: ["documentID": document.id.uuidString],
+                in: nil, in: .page, completionHandler: nil,
+            )
         }
 
         private func focusEmptyDocument(in webView: WKWebView) {

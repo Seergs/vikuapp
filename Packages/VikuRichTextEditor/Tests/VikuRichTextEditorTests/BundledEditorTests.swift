@@ -191,6 +191,35 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `bundled editor inserts images after code blocks and resumes the caret after a picker`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let configuration = Self.configuration
+        let result = try await host.run("""
+        window.editorBridge.configure(configuration);
+        const bridge = window.editorBridge;
+        const editor = bridge.editor;
+        bridge.loadDocument('<pre><code>line one\\nline two</code></pre><p>after</p>', 'image');
+        editor.view.focus();
+        editor.commands.setTextSelection(5);
+        window.editorBridge.configure({ ...configuration, isEditable: false });
+        const blurred = document.activeElement !== editor.view.dom;
+        window.editorBridge.configure(configuration);
+        const resumed = bridge.resumeEditing('image') && document.activeElement === editor.view.dom;
+        const inserted = bridge.insertImage('image', 'https://example.test/api/v1/tasks/1/attachments/2');
+        const output = new DOMParser().parseFromString(inserted.html, 'text/html').body;
+        const checks = [
+            blurred, resumed,
+            [...output.children].map(element => element.tagName).join() === 'PRE,IMG,P',
+            output.querySelector('pre').textContent === 'line one\\nline two',
+            editor.state.selection.$head.parent.textContent === 'after',
+        ];
+        return checks.every(Boolean) ? 'verified' : JSON.stringify({ checks, html: inserted.html });
+        """, arguments: configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
     func `dark code blocks scroll long lines and preserve explicit line breaks`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
@@ -903,6 +932,44 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `re-enabling the editor resumes the caret only for an active editing session`() async throws {
+        let document = RichTextEditor.Document(html: "<p>hello world</p>")
+        let events = EditorEvents()
+        let coordinator = Self.editor(document, events: events).makeCoordinator()
+        let webView = coordinator.makeWebView()
+        defer { coordinator.detach(webView) }
+        let host = WebViewTestHost(webView: webView)
+        try await events.wait(for: .ready(documentID: document.id))
+        let focusState = """
+        const editor = window.editorBridge.editor;
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return (document.activeElement === editor.view.dom) + ':' + editor.state.selection.head;
+        """
+
+        _ = try await host.run("""
+        const editor = window.editorBridge.editor;
+        editor.view.focus();
+        editor.commands.setTextSelection(6);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return 'editing';
+        """)
+        // A picker pauses the editor, then the editor becomes available again.
+        coordinator.update(webView, with: Self.editor(document, events: events, isEditable: false))
+        #expect(try await host.run(focusState) == "false:6")
+        coordinator.update(webView, with: Self.editor(document, events: events))
+        #expect(try await host.run(focusState) == "true:6")
+
+        _ = try await host.run("""
+        window.editorBridge.execute('dismissKeyboard', documentID);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return 'dismissed';
+        """, arguments: ["documentID": document.id.uuidString])
+        coordinator.update(webView, with: Self.editor(document, events: events, isEditable: false))
+        coordinator.update(webView, with: Self.editor(document, events: events))
+        #expect(try await host.run(focusState) == "false:6")
+    }
+
+    @Test
     func `finalization returns the latest formatted HTML while the snapshot is pending`() async throws {
         let document = RichTextEditor.Document(html: "<p>Before</p>")
         let events = EditorEvents()
@@ -1052,9 +1119,14 @@ struct BundledEditorTests {
         command: TiptapCommandRequest? = nil,
         finalizationRequest: UUID? = nil,
         loadImagePreview: RichTextEditor.ImagePreviewLoader? = nil,
+        isEditable: Bool = true,
     ) -> TiptapWebView {
         TiptapWebView(
-            configuration: configuration, command: command, finalizationRequest: finalizationRequest,
+            configuration: TiptapConfiguration(
+                palette: .standard, environment: EnvironmentValues(), bodySize: 17, headingSize: 22,
+                isEditable: isEditable,
+            ),
+            command: command, finalizationRequest: finalizationRequest,
             document: document, loadImagePreview: loadImagePreview,
         ) { update in
             if case let .event(event) = update {
