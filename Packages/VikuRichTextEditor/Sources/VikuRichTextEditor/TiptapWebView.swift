@@ -12,6 +12,7 @@ struct TiptapWebView {
     let configuration: TiptapConfiguration
     let command: TiptapCommandRequest?
     var imageInsertion: RichTextEditor.ImageInsertion?
+    var finalizationRequest: UUID?
     let document: RichTextEditor.Document
     var focusesEmptyDocument = false
     var animatesDocumentReplacement = false
@@ -40,6 +41,10 @@ struct TiptapWebView {
         private var readyDocumentID: UUID?
         private var lastCommandID: UUID?
         private var lastImageInsertionID: UUID?
+        private var finalizationRequest: UUID?
+        private var lastFinalizationID: UUID?
+        private var latestRevision = 0
+        private var pendingCommands: Set<UUID> = []
         private var requestedInitialFocus = false
         private var editorState: TiptapEditorState?
         private let tableControls = TiptapTableControls()
@@ -87,25 +92,34 @@ struct TiptapWebView {
             animatesDocumentReplacement = view.animatesDocumentReplacement
             let themeChanged = configuration != view.configuration
             configuration = view.configuration
+            let endedFinalization = finalizationRequest != nil && view.finalizationRequest == nil
+            finalizationRequest = view.finalizationRequest
             guard configured, !stopped else { return }
 
-            if themeChanged {
+            if finalizationRequest == nil, themeChanged || endedFinalization {
                 if !configuration.isEditable {
                     tableControls.remove()
                 }
                 configure(webView)
             }
             loadDocument(webView)
-            if view.focusesEmptyDocument, configuration.isEditable, document.id == readyDocumentID,
+            if finalizationRequest == nil, view.focusesEmptyDocument, configuration.isEditable,
+               document.id == readyDocumentID,
                !requestedInitialFocus {
                 requestedInitialFocus = true
                 focusEmptyDocument(in: webView)
             }
             insertImage(view.imageInsertion, in: webView)
-            guard let command = view.command, command.documentID == readyDocumentID,
+            sendCommand(view.command, in: webView)
+            finalizeDocumentIfReady(in: webView)
+        }
+
+        private func sendCommand(_ command: TiptapCommandRequest?, in webView: WKWebView) {
+            guard let command, command.documentID == readyDocumentID,
                   command.documentID == document.id, command.id != lastCommandID
             else { return }
             lastCommandID = command.id
+            pendingCommands.insert(command.id)
             var arguments: [String: Any] = [
                 "documentID": command.documentID.uuidString,
                 "blockStyle": NSNull(),
@@ -128,12 +142,49 @@ struct TiptapWebView {
                 "return window.editorBridge.execute(command, documentID, blockStyle)",
                 arguments: arguments,
                 in: nil, in: .page,
-            ) { [weak self] result in
-                guard let self, !stopped, command.documentID == document.id, command.id == lastCommandID else { return }
-                if (try? result.get()) as? Bool != true {
+            ) { [weak self, weak webView] result in
+                guard let self, let webView, !stopped else { return }
+                pendingCommands.remove(command.id)
+                if command.documentID == document.id, command.id == lastCommandID,
+                   (try? result.get()) as? Bool != true {
                     onUpdate(.commandFailed)
                 }
+                finalizeDocumentIfReady(in: webView)
             }
+        }
+
+        private func finalizeDocumentIfReady(in webView: WKWebView) {
+            guard let request = finalizationRequest, request != lastFinalizationID,
+                  pendingCommands.isEmpty, document.id == readyDocumentID
+            else { return }
+            lastFinalizationID = request
+            tableControls.remove()
+            let id = document.id
+            webView.callAsyncJavaScript(
+                "return await window.editorBridge.finalizeDocument(documentID)",
+                arguments: ["documentID": id.uuidString], in: nil, in: .page,
+            ) { [weak self] result in
+                guard let self, !stopped, id == document.id, request == finalizationRequest else { return }
+                let captured = snapshot(from: result).map { snapshot in
+                    guard snapshot.revision >= latestRevision else { return false }
+                    receive(snapshot)
+                    return true
+                } ?? false
+                onUpdate(.event(.finalizationFinished(requestID: request, captured: captured)))
+            }
+        }
+
+        private func snapshot(from result: Result<Any, any Error>) -> TiptapDocumentSnapshot? {
+            guard let value = try? result.get(), JSONSerialization.isValidJSONObject(value),
+                  let data = try? JSONSerialization.data(withJSONObject: value)
+            else { return nil }
+            return try? JSONDecoder().decode(TiptapDocumentSnapshot.self, from: data)
+        }
+
+        private func receive(_ snapshot: TiptapDocumentSnapshot) {
+            guard snapshot.revision > latestRevision else { return }
+            latestRevision = snapshot.revision
+            onUpdate(.event(.changed(documentID: document.id, html: snapshot.html)))
         }
 
         private func insertImage(_ request: RichTextEditor.ImageInsertion?, in webView: WKWebView) {
@@ -151,11 +202,11 @@ struct TiptapWebView {
                       request.id == lastImageInsertionID
                 else { return }
 
-                let html = (try? result.get()) as? String
-                if let html {
-                    onUpdate(.event(.changed(documentID: request.documentID, html: html)))
+                let snapshot = snapshot(from: result)
+                if let snapshot {
+                    receive(snapshot)
                 }
-                onUpdate(.event(.imageInsertionFinished(requestID: request.id, inserted: html != nil)))
+                onUpdate(.event(.imageInsertionFinished(requestID: request.id, inserted: snapshot != nil)))
             }
         }
 
@@ -190,7 +241,9 @@ struct TiptapWebView {
             else { return }
 
             let html = state.html
+            let revision = state.revision
             state.html = nil
+            state.revision = nil
             #if os(iOS)
             if let editorView = webView as? EditorWebView {
                 editorView.updateEditingState(focused: state.focused, formatPanelOpen: state.formatPanelOpen)
@@ -206,28 +259,34 @@ struct TiptapWebView {
                 onUpdate(.event(.ready(documentID: state.documentID)))
             }
             onUpdate(.presentation(state))
-            if let html {
-                onUpdate(.event(.changed(documentID: state.documentID, html: html)))
+            if let html, let revision {
+                receive(TiptapDocumentSnapshot(revision: revision, html: html))
             }
         }
 
         private func receiveTableControls(_ data: Data, in webView: WKWebView) {
-            guard configuration.isEditable,
+            guard configuration.isEditable, finalizationRequest == nil,
                   let state = try? JSONDecoder().decode(TiptapTableControlState.self, from: data),
                   state.documentID == document.id, state.documentID == loadingDocumentID
             else { return }
             tableControls.update(state, in: webView) { [weak self, weak webView] axis, action, requestID in
-                guard let self, let webView, !stopped, configuration.isEditable,
+                guard let self, let webView, !stopped, configuration.isEditable, finalizationRequest == nil,
                       state.documentID == document.id, state.documentID == readyDocumentID
                 else { return }
+                let commandID = UUID()
+                pendingCommands.insert(commandID)
                 webView.callAsyncJavaScript(
                     "return window.editorBridge.executeTableAction(documentID, requestID, axis, action)",
                     arguments: [
                         "documentID": state.documentID.uuidString, "requestID": requestID,
                         "axis": axis.rawValue, "action": action.rawValue,
                     ],
-                    in: nil, in: .page, completionHandler: nil,
-                )
+                    in: nil, in: .page,
+                ) { [weak self, weak webView] _ in
+                    guard let self, let webView, !stopped else { return }
+                    pendingCommands.remove(commandID)
+                    finalizeDocumentIfReady(in: webView)
+                }
             }
         }
 
@@ -306,6 +365,7 @@ struct TiptapWebView {
             tableControls.remove()
             loadingDocumentID = id
             readyDocumentID = nil
+            latestRevision = 0
             webView.callAsyncJavaScript(
                 "await window.editorBridge.loadDocument(html, documentID, animate)",
                 arguments: ["html": document.html, "documentID": id.uuidString, "animate": animatesDocumentReplacement],

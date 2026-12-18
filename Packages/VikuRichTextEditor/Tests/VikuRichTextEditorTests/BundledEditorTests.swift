@@ -893,6 +893,47 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `finalization returns the latest formatted HTML when edit messages have not arrived`() async throws {
+        let document = RichTextEditor.Document(html: "<p>Before</p>")
+        let events = EditorEvents()
+        let coordinator = Self.editor(document, events: events).makeCoordinator()
+        let webView = coordinator.makeWebView()
+        defer { coordinator.detach(webView) }
+        let host = WebViewTestHost(webView: webView)
+        try await events.wait(for: .ready(documentID: document.id))
+
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "editorState")
+        _ = try await host.run("""
+        window.editorBridge.editor.commands.insertContentAt(7, '!');
+        return 'edited';
+        """)
+        #expect(events.values == [.ready(documentID: document.id)])
+
+        let request = UUID()
+        let command = TiptapCommandRequest(documentID: document.id, command: .blockStyle(.heading2))
+        coordinator.update(webView, with: Self.editor(
+            document, events: events, command: command, finalizationRequest: request,
+        ))
+        let finished = RichTextEditor.Event.finalizationFinished(requestID: request, captured: true)
+        try await events.wait(for: finished)
+        #expect(events.values == [
+            .ready(documentID: document.id),
+            .changed(documentID: document.id, html: "<h2>Before!</h2><p></p>"),
+            finished,
+        ])
+
+        coordinator.update(webView, with: Self.editor(document, events: events))
+        _ = try await host.run("""
+        window.editorBridge.finalizeDocument = () => ({ html: '<p>Stale</p>', revision: 1 });
+        return 'overridden';
+        """)
+        let retry = UUID()
+        coordinator.update(webView, with: Self.editor(document, events: events, finalizationRequest: retry))
+        try await events.wait(for: .finalizationFinished(requestID: retry, captured: false))
+        #expect(events.values.count == 4)
+    }
+
+    @Test
     func `format panel highlights retained text without changing document markup`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
@@ -994,10 +1035,13 @@ struct BundledEditorTests {
     private static func editor(
         _ document: RichTextEditor.Document,
         events: EditorEvents,
+        command: TiptapCommandRequest? = nil,
+        finalizationRequest: UUID? = nil,
         loadImagePreview: RichTextEditor.ImagePreviewLoader? = nil,
     ) -> TiptapWebView {
         TiptapWebView(
-            configuration: configuration, command: nil, document: document, loadImagePreview: loadImagePreview,
+            configuration: configuration, command: command, finalizationRequest: finalizationRequest,
+            document: document, loadImagePreview: loadImagePreview,
         ) { update in
             if case let .event(event) = update {
                 events.values.append(event)
