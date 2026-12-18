@@ -24,6 +24,9 @@ struct EditDescriptionSheet: View {
     @State private var submission = TaskComposerSubmission()
     @State private var imageUpload = TaskComposerSubmission()
     @State private var imageSource: AttachmentSource?
+    /// The editor stays paused from the source menu until the picker closes, so the
+    /// keyboard returns once, after the image flow ends.
+    @State private var isPickingImage = false
     @State private var imageInsertion: RichTextEditor.ImageInsertion?
     @State private var pendingImage: PendingImage?
     @State private var imageError: String?
@@ -68,7 +71,7 @@ struct EditDescriptionSheet: View {
     }
 
     private var isBusy: Bool {
-        submission.isSubmitting || imageUpload.isSubmitting || imageInsertion != nil
+        submission.isSubmitting || imageUpload.isSubmitting || imageInsertion != nil || isPickingImage
             || finalization != nil || isClosingOrDiscarding || session.phase == .replacingDescription
     }
 
@@ -169,9 +172,11 @@ struct EditDescriptionSheet: View {
             imagesOnly: true,
             onPick: pickImage,
             onReadFailure: {
+                isPickingImage = false
                 pendingImage = nil
                 reportImageError(TaskDetailViewModel.DescriptionImageUploadError.unreadable)
             },
+            onCancel: { isPickingImage = false },
         ))
         .presentationDetents([.large])
         .presentationBackground(palette.pageBackground)
@@ -431,12 +436,14 @@ struct EditDescriptionSheet: View {
             }
         } onSuccess: { canChoose in
             if canChoose {
+                isPickingImage = true
                 imageSource = source
             }
         }
     }
 
     private func pickImage(_ load: @escaping @MainActor () async throws -> PickedFile?) async {
+        isPickingImage = false
         guard !isBusy, session.phase == .ready else { return }
         imageError = nil
         pendingImage = nil

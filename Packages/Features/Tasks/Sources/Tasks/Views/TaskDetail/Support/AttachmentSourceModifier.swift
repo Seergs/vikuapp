@@ -14,6 +14,8 @@ struct AttachmentSourceModifier: ViewModifier {
     var imagesOnly = false
     let onPick: @MainActor (@escaping @MainActor () async throws -> PickedFile?) async -> Void
     let onReadFailure: @MainActor () -> Void
+    /// Called when a picker closes, or the camera can't open, without a file to read.
+    var onCancel: (@MainActor () -> Void)?
     @State private var isShowingFileImporter = false
     @State private var isShowingPhotos = false
     @State private var selectedPhoto: PhotosPickerItem?
@@ -53,6 +55,11 @@ struct AttachmentSourceModifier: ViewModifier {
                 preferredItemEncoding: .current,
             )
             .task(id: selectedPhoto) { await importPhoto() }
+            .onChange(of: isShowingPhotos) { _, isShowing in
+                if !isShowing {
+                    Task { await reportPhotosDismissal() }
+                }
+            }
             #if os(iOS)
             .fullScreenCover(isPresented: $isShowingCamera, onDismiss: attachCapturedPhoto) {
                 AttachmentCamera { capture in
@@ -66,8 +73,9 @@ struct AttachmentSourceModifier: ViewModifier {
                 isPresented: Binding(
                     get: { cameraIssue != nil },
                     set: {
-                        if !$0 {
+                        if !$0, cameraIssue != nil {
                             cameraIssue = nil
+                            onCancel?()
                         }
                     },
                 ),
@@ -96,17 +104,29 @@ struct AttachmentSourceModifier: ViewModifier {
     private func importFile(_ result: Result<[URL], any Error>) {
         switch result {
         case let .success(urls):
-            if let url = urls.first {
-                Task {
-                    await onPick {
-                        await Task.detached { PickedFile(contentsOf: url) }.value
-                    }
+            guard let url = urls.first else {
+                onCancel?()
+                return
+            }
+            Task {
+                await onPick {
+                    await Task.detached { PickedFile(contentsOf: url) }.value
                 }
             }
         case let .failure(error):
-            if (error as? CocoaError)?.code != .userCancelled {
+            if (error as? CocoaError)?.code == .userCancelled {
+                onCancel?()
+            } else {
                 onReadFailure()
             }
+        }
+    }
+
+    private func reportPhotosDismissal() async {
+        // The picker publishes a selection before it reports dismissal.
+        await Task.yield()
+        if selectedPhoto == nil {
+            onCancel?()
         }
     }
 
@@ -194,7 +214,7 @@ struct AttachmentSourceModifier: ViewModifier {
         case .unreadable:
             onReadFailure()
         case .cancelled, nil:
-            break
+            onCancel?()
         }
     }
     #endif
