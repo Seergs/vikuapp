@@ -17,6 +17,7 @@ struct EditDescriptionSheet: View {
     let onSave: (TaskDescriptionDraft, String?) async throws -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.vikuPalette) private var palette
@@ -27,6 +28,9 @@ struct EditDescriptionSheet: View {
     @State private var pendingImage: PendingImage?
     @State private var imageError: String?
     @State private var loading = LoadingPresentation()
+    @State private var draftSaving = LoadingPresentation(
+        revealDelay: .milliseconds(1500), minimumVisibleDuration: .milliseconds(1500),
+    )
     @State private var isClosingOrDiscarding = false
     @State private var showsCloseOptions = false
     @State private var draftStatusDuringDiscard: DescriptionEditSession.DraftStatus?
@@ -170,6 +174,16 @@ struct EditDescriptionSheet: View {
                 loading.advance()
             }
         }
+        .task(id: isWritingDraft) {
+            let writing = isWritingDraft
+            draftSaving.setLoading(writing)
+            let clock = ContinuousClock()
+            while let next = draftSaving.nextUpdate {
+                do { try await clock.sleep(until: next) } catch { return }
+                guard !Task.isCancelled, isWritingDraft == writing else { return }
+                draftSaving.advance()
+            }
+        }
         .onChange(of: session.phase) { previous, phase in
             if previous == .replacingDescription, phase != .replacingDescription {
                 draftStatusDuringDiscard = nil
@@ -188,18 +202,7 @@ struct EditDescriptionSheet: View {
 
     @ViewBuilder
     private var editorError: some View {
-        if let error = session.draftWriteError {
-            HStack(spacing: VikuSpacing.sm) {
-                Text(verbatim: draftErrorMessage(error))
-                    .foregroundStyle(palette.semanticDangerText)
-                Spacer()
-                if !(error is TaskDescriptionDraftError) {
-                    Button(String(localized: "Retry", bundle: .module), action: session.persistDraft)
-                }
-            }
-            .font(VikuFont.callout)
-            .padding(VikuSpacing.md)
-        } else if let errorMessage {
+        if let errorMessage {
             Text(verbatim: errorMessage)
                 .font(VikuFont.callout)
                 .foregroundStyle(palette.semanticDangerText)
@@ -208,42 +211,63 @@ struct EditDescriptionSheet: View {
         }
     }
 
-    private var shownDraftStatus: DescriptionEditSession.DraftStatus? {
-        session.draftStatus ?? draftStatusDuringDiscard
+    private var isWritingDraft: Bool {
+        session.draftStatus == .saving
     }
 
-    private var showsDraftBar: Bool {
-        shownDraftStatus != nil || (session.draft != nil && session.draftWriteError != nil)
+    private var displayedDraftStatus: DescriptionEditSession.DraftStatus? {
+        if draftSaving.isVisible {
+            return .saving
+        }
+        // Keep the confirmation steady during the grace period for fast writes.
+        return isWritingDraft ? .savedLocally : session.draftStatus
     }
 
     private var draftBar: some View {
-        VStack(spacing: 0) {
-            if showsDraftBar {
-                HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.md) {
-                    if let status = shownDraftStatus {
-                        HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
-                            Image(systemName: "iphone")
-                                .accessibilityHidden(true)
-                            draftStatus(status)
+        let displayedStatus = displayedDraftStatus
+        let shownDraftStatus = displayedStatus ?? draftStatusDuringDiscard
+        return VStack(spacing: 0) {
+            if let shownDraftStatus {
+                let hasWriteIssue = shownDraftStatus == .writeFailed || shownDraftStatus == .writeConflict
+                let stackVertically = hasWriteIssue || dynamicTypeSize.isAccessibilitySize
+                let layout = stackVertically
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: VikuSpacing.xs))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: VikuSpacing.md))
+                layout {
+                    HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
+                        Image(systemName: hasWriteIssue ? "exclamationmark.circle" : "iphone")
+                            .accessibilityHidden(true)
+                        draftStatus(shownDraftStatus)
+                    }
+                    .foregroundStyle(hasWriteIssue ? palette.semanticDangerText : palette.textSecondary)
+                    if !stackVertically {
+                        Spacer(minLength: 0)
+                    }
+                    if shownDraftStatus == .writeFailed {
+                        Button(action: session.persistDraft) {
+                            Text("Retry", bundle: .module)
                         }
-                        .foregroundStyle(palette.textSecondary)
-                        .transition(.opacity)
+                        .disabled(isBusy)
                     }
-                    Spacer(minLength: 0)
-                    Button(role: .destructive) {
-                        discard(close: false)
-                    } label: {
-                        Text("Discard Draft", bundle: .module)
+                    if session.draft != nil || draftStatusDuringDiscard != nil {
+                        Button(role: .destructive) {
+                            discard(close: false)
+                        } label: {
+                            Text("Discard Draft", bundle: .module)
+                        }
+                        .disabled(isBusy)
                     }
-                    .disabled(isBusy)
                 }
                 .font(VikuFont.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, VikuSpacing.md)
                 .padding(.vertical, VikuSpacing.sm)
+                .opacity(displayedStatus == nil ? 0 : 1)
+                .accessibilityHidden(displayedStatus == nil)
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: showsDraftBar)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: shownDraftStatus != nil)
     }
 
     private func draftStatus(_ status: DescriptionEditSession.DraftStatus) -> some View {
@@ -256,6 +280,20 @@ struct EditDescriptionSheet: View {
                 }
             case .savedLocally:
                 Text(verbatim: savedDraftStatus)
+            case .saving:
+                if session.draft == nil {
+                    Text("Removing draft…", bundle: .module)
+                } else {
+                    Text("Saving draft…", bundle: .module)
+                }
+            case .writeFailed:
+                if session.draft == nil {
+                    Text("Couldn't remove the previous draft from this device.", bundle: .module)
+                } else {
+                    Text("Your latest changes are still here but haven't been saved.", bundle: .module)
+                }
+            case .writeConflict:
+                Text("The draft changed in another editor. Reopen it to continue.", bundle: .module)
             }
         }
         .accessibilityIdentifier("descriptionEditor.draftStatus")
@@ -485,11 +523,8 @@ struct EditDescriptionSheet: View {
         errorMessage = nil
         Task {
             defer { isClosingOrDiscarding = false }
-            do {
-                try await session.flushDraft()
+            if await session.flushDraft() {
                 dismiss()
-            } catch {
-                errorMessage = draftErrorMessage(error)
             }
         }
     }
@@ -499,7 +534,7 @@ struct EditDescriptionSheet: View {
         isClosingOrDiscarding = true
         errorMessage = nil
         if !close {
-            draftStatusDuringDiscard = session.draftStatus
+            draftStatusDuringDiscard = displayedDraftStatus
         }
         Task {
             defer {
