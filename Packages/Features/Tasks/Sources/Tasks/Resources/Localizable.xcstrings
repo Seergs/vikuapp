@@ -91,6 +91,46 @@
         }
       }
     },
+    "Saving draft…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando borrador…"
+          }
+        }
+      }
+    },
+    "Removing draft…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminando borrador…"
+          }
+        }
+      }
+    },
+    "Couldn't remove the previous draft from this device.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo eliminar el borrador anterior de este dispositivo."
+          }
+        }
+      }
+    },
+    "Your latest changes are still here but haven't been saved.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus cambios recientes siguen aquí, pero aún no se han guardado."
+          }
+        }
+      }
+    },
     "Draft saved on this iPhone": {
       "localizations": {
         "es": {

@@ -20,6 +20,9 @@ final class DescriptionEditSession: Identifiable {
     enum DraftStatus: Equatable {
         case restored(Date)
         case savedLocally
+        case saving
+        case writeFailed
+        case writeConflict
     }
 
     let id = UUID()
@@ -31,10 +34,10 @@ final class DescriptionEditSession: Identifiable {
     private(set) var phase: Phase = .checkingDraft
     private(set) var focusesEmptyDescription = false
     private(set) var draft: TaskDescriptionDraft?
-    private(set) var draftWriteError: (any Error)?
+    private var draftWriteFailure: DraftStatus?
     private var storedDraft: TaskDescriptionDraft?
     private var restoredRevision: UUID?
-    @ObservationIgnored private var draftWriter: Task<Void, Never>?
+    private var draftWriter: Task<Void, Never>?
     @ObservationIgnored private var isSaving = false
     @ObservationIgnored private var isDiscarding = false
 
@@ -46,12 +49,15 @@ final class DescriptionEditSession: Identifiable {
     }
 
     var draftStatus: DraftStatus? {
-        guard draft != nil, let storedDraft else { return nil }
+        guard draft?.revision == storedDraft?.revision, draftWriter == nil else {
+            return draftWriteFailure ?? .saving
+        }
+        guard let storedDraft else { return nil }
         return storedDraft.revision == restoredRevision ? .restored(storedDraft.updatedAt) : .savedLocally
     }
 
     var hasDraftToRemove: Bool {
-        draft != nil || storedDraft != nil
+        draft != nil || storedDraft != nil || draftWriter != nil
     }
 
     func loadDraft() async {
@@ -103,7 +109,7 @@ final class DescriptionEditSession: Identifiable {
         }
         storedDraft = nil
         draft = nil
-        draftWriteError = nil
+        draftWriteFailure = nil
         restoredRevision = nil
     }
 
@@ -131,10 +137,8 @@ final class DescriptionEditSession: Identifiable {
     func persistDraft() {
         let canWriteDraft = phase == .loadingEditor || phase == .ready || phase == .editorUnavailable
         guard canWriteDraft, draftWriter == nil, !isSaving, !isDiscarding else { return }
-        guard draft != storedDraft else {
-            draftWriteError = nil
-            return
-        }
+        draftWriteFailure = nil
+        guard draft != storedDraft else { return }
         draftWriter = Task {
             defer { draftWriter = nil }
             while draft != storedDraft {
@@ -144,23 +148,23 @@ final class DescriptionEditSession: Identifiable {
                         next, previousRevision: storedDraft?.revision, for: taskID,
                     )
                     storedDraft = next
-                    draftWriteError = nil
+                } catch TaskDescriptionDraftError.draftChanged {
+                    draftWriteFailure = .writeConflict
+                    return
                 } catch {
-                    draftWriteError = error
+                    draftWriteFailure = .writeFailed
                     return
                 }
             }
         }
     }
 
-    func flushDraft() async throws {
+    func flushDraft() async -> Bool {
         persistDraft()
         while let writer = draftWriter {
             await writer.value
         }
-        if let draftWriteError {
-            throw draftWriteError
-        }
+        return draft == storedDraft
     }
 
     /// Save waits for the current revision. Events delivered during the commit
@@ -168,7 +172,7 @@ final class DescriptionEditSession: Identifiable {
     func save(
         replacing expectedHTML: String?, commit: (TaskDescriptionDraft, String?) async throws -> Void,
     ) async throws -> Bool {
-        try await flushDraft()
+        guard await flushDraft() else { return false }
         try Task.checkCancellation()
         guard let saved = draft else { return true }
 
