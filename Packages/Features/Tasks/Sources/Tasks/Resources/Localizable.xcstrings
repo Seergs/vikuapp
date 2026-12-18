@@ -211,6 +211,16 @@
         }
       }
     },
+    "Couldn't finish editing the description. Try again.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo terminar de editar la descripción. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
     "Couldn't discard the description draft.": {
       "localizations": {
         "es": {

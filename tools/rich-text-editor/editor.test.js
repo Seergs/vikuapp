@@ -451,7 +451,7 @@ test('typing five or six hashes followed by a space creates the matching heading
   editor.destroy()
 })
 
-test('confirmed attachments insert into the current document and survive reopening without replacing selected text', () => {
+test('confirmed attachments insert into the current document and survive reopening without replacing selected text', async () => {
   const messages = []
   window.editorBridge.editor = null
   window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
@@ -464,7 +464,8 @@ test('confirmed attachments insert into the current document and survive reopeni
   bridge.loadDocument('<p>Keep this text</p><p>Last paragraph</p>', 'draft')
   editor.commands.setTextSelection({ from: 1, to: 15 })
   assert.equal(bridge.insertImage('stale', source), null)
-  const html = bridge.insertImage('draft', source)
+  const { html, revision } = bridge.insertImage('draft', source)
+  assert.equal(revision, 1)
   const content = parse(html).body.children
   assert.deepEqual([...content].map(el => el.tagName), ['P', 'IMG', 'P'])
   assert.equal(content[0].textContent, 'Keep this text')
@@ -478,8 +479,66 @@ test('confirmed attachments insert into the current document and survive reopeni
   bridge.loadDocument(html, 'reopened')
   assert.equal(parse(editor.getHTML()).querySelector('img').dataset.src, source)
   bridge.loadDocument('', 'empty')
-  assert.equal(parse(bridge.insertImage('empty', source)).querySelector('img').dataset.src, source)
+  const insertion = bridge.insertImage('empty', source)
+  assert.deepEqual(await bridge.finalizeDocument('empty'), insertion)
+  assert.equal(parse(insertion.html).querySelector('img').dataset.src, source)
   editor.destroy()
+})
+
+test('finalizing waits for composition and captures the corrected DOM even before native receives the edit', async () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  const configuration = { language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} }
+  mountEditor(configuration)
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  try {
+    bridge.loadDocument('<p>before</p>', 'composition')
+    const input = editor.view.dom
+    input.dispatchEvent(new window.CompositionEvent('compositionstart', { bubbles: true }))
+    assert.equal(editor.view.composing, true)
+    const snapshot = bridge.finalizeDocument('composition')
+    // The keyboard can supply the last text and compositionend after blur.
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.equal(editor.isEditable, true)
+    input.querySelector('p').firstChild.nodeValue = '日本語'
+    input.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true, data: '日本語' }))
+    const expected = { html: '<p>日本語</p>', revision: 1 }
+    assert.deepEqual(await snapshot, expected)
+    assert.equal(messages.findLast(message => message.html).revision, expected.revision)
+    assert.equal(editor.isEditable, false)
+    mountEditor(configuration)
+    assert.equal(editor.isEditable, true)
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+    delete window.webkit
+  }
+})
+
+test('a snapshot captures the latest formatting and keeps the original HTML on undo', async () => {
+  window.editorBridge.editor = null
+  delete window.webkit
+  const configuration = { language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} }
+  mountEditor(configuration)
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  try {
+    const original = '<p class="original">First</p>'
+    bridge.loadDocument(original, 'format')
+    assert.equal(await bridge.finalizeDocument('stale'), null)
+    assert.equal(bridge.execute('setBlockStyle', 'format', 2), true)
+    assert.deepEqual(await bridge.finalizeDocument('format'), { html: '<h2>First</h2><p></p>', revision: 1 })
+    mountEditor(configuration)
+    // JSDOM does not lay out the caret that ProseMirror reveals after undo.
+    editor.view.coordsAtPos = () => ({ top: 0, right: 0, bottom: 0, left: 0 })
+    assert.equal(bridge.execute('undo', 'format'), true)
+    assert.deepEqual(await bridge.finalizeDocument('format'), { html: original, revision: 2 })
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+  }
 })
 
 test('the format panel keeps the selected text and applies styles without refocusing', async () => {

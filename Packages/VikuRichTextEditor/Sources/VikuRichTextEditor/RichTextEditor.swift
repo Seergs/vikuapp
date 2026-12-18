@@ -39,6 +39,8 @@ public struct RichTextEditor: View {
         /// The caller can recreate the view with its latest HTML to retry.
         case failed(documentID: UUID)
         case imageInsertionFinished(requestID: UUID, inserted: Bool)
+        /// The final edit, if any, is emitted before this acknowledgement.
+        case finalizationFinished(requestID: UUID, captured: Bool)
     }
 
     private let document: Document
@@ -47,6 +49,7 @@ public struct RichTextEditor: View {
     private let animatesDocumentReplacement: Bool
     private let loadImagePreview: ImagePreviewLoader?
     private let imageInsertion: ImageInsertion?
+    private let finalizationRequest: UUID?
     private let imageMenu: AnyView?
     private let onEvent: @MainActor (Event) -> Void
 
@@ -65,6 +68,7 @@ public struct RichTextEditor: View {
     private enum LayoutSpace { case viewport }
     #endif
 
+    /// Set `finalizationRequest` to capture the last edit and pause editing until the request is cleared.
     public init(
         document: Document,
         placeholder: String? = nil,
@@ -72,6 +76,7 @@ public struct RichTextEditor: View {
         animatesDocumentReplacement: Bool = false,
         loadImagePreview: ImagePreviewLoader? = nil,
         imageInsertion: ImageInsertion? = nil,
+        finalizationRequest: UUID? = nil,
         imageMenu: AnyView? = nil,
         onEvent: @escaping @MainActor (Event) -> Void,
     ) {
@@ -81,6 +86,7 @@ public struct RichTextEditor: View {
         self.animatesDocumentReplacement = animatesDocumentReplacement
         self.loadImagePreview = loadImagePreview
         self.imageInsertion = imageInsertion
+        self.finalizationRequest = finalizationRequest
         self.imageMenu = imageMenu
         self.onEvent = onEvent
     }
@@ -102,6 +108,7 @@ public struct RichTextEditor: View {
             ),
             command: command,
             imageInsertion: imageInsertion,
+            finalizationRequest: finalizationRequest,
             document: document,
             focusesEmptyDocument: focusesEmptyDocument,
             animatesDocumentReplacement: animatesDocumentReplacement && !reduceMotion,
@@ -148,6 +155,7 @@ public struct RichTextEditor: View {
                 commandFailed = false
                 command = TiptapCommandRequest(documentID: document.id, command: formatting)
             }
+            .disabled(finalizationRequest != nil)
         }
         .padding(.horizontal, VikuSpacing.md)
         .padding(.vertical, VikuSpacing.sm)
