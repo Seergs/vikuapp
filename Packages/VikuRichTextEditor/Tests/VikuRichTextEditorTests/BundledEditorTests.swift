@@ -453,6 +453,68 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `edge insertion uses the merged cell origin and keeps the row button above the toolbar`() async throws {
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 402, height: 325))
+        let host = WebViewTestHost(webView: webView)
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const editor = bridge.editor;
+        const view = editor.view;
+        const html = '<table><tr><td>A</td><td>B</td><td>C</td></tr>' +
+            '<tr><td>D</td><td rowspan="2" colspan="2"><p>Merged</p></td></tr><tr><td>E</td></tr></table>';
+        bridge.loadDocument(html, 'merged-column');
+        const selectMergedCell = () => {
+            const paragraph = view.dom.querySelector('[rowspan="2"] p');
+            editor.commands.setTextSelection(view.posAtDOM(paragraph, 0) + 1);
+            view.focus();
+        };
+        selectMergedCell();
+        view.dom.querySelector('.table-add-column').click();
+        const columnCell = view.dom.querySelector('.focused-table-cell');
+        const appendedToOriginRow = columnCell === view.dom.querySelector('table').rows[1].lastElementChild &&
+            columnCell.textContent === '';
+
+        const bottomOcclusion = 60;
+        bridge.setBottomOcclusion(bottomOcclusion);
+        bridge.loadDocument('<p>Above</p>'.repeat(12) + html, 'merged-row');
+        selectMergedCell();
+        const button = view.dom.querySelector('.table-add-row');
+        const visibleBottom = () => visualViewport.offsetTop + visualViewport.height - bottomOcclusion;
+        const buttonIsVisible = () => {
+            const rect = button.getBoundingClientRect();
+            const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            return rect.top >= visualViewport.offsetTop && rect.bottom <= visibleBottom() && button.contains(target);
+        };
+        window.scrollBy(0, Math.ceil(button.getBoundingClientRect().bottom - visibleBottom() + 1));
+        const before = window.scrollY;
+        const table = view.dom.querySelector('table');
+        const initialButtonVisible = buttonIsVisible();
+        const additions = [];
+        for (let row = 3; row < 9; row++) {
+            button.click();
+            const caret = view.coordsAtPos(editor.state.selection.head);
+            additions.push({
+                sameColumn: view.dom.querySelector('.focused-table-cell') === table.rows[row].cells[1],
+                caretVisible: caret.top >= visualViewport.offsetTop && caret.bottom <= visibleBottom(),
+                buttonVisible: buttonIsVisible(),
+            });
+        }
+        const checks = {
+            appendedToOriginRow, initialButtonVisible,
+            appendedToOriginColumn: additions.every(addition => addition.sameColumn),
+            caretAboveToolbar: window.scrollY > before && additions.every(addition => addition.caretVisible),
+            buttonAboveToolbar: additions.every(addition => addition.buttonVisible),
+            staysFocused: view.hasFocus(),
+            preservesSpans: table.querySelector('[rowspan="2"][colspan="2"]').textContent === 'Merged',
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, before, after: scrollY});
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
     func `tables fit short text and wrap long content within scrollable columns`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
@@ -600,12 +662,58 @@ struct BundledEditorTests {
         checks.push(table.rows.length === 4, table.rows[1].cells.length === 4, caret() === 'A');
         checks.push(await choose('column', 'remove'), table.rows[1].cells.length === 3);
         checks.push(await choose('row', 'remove'), table.rows.length === 3);
+
         bridge.loadDocument('<table><tr><td>Only cell</td></tr></table>', 'single-cell');
         editor.view.focus();
         await settle();
         checks.push(!current.row.enabled.includes('remove'), !current.column.enabled.includes('moveAfter'));
         checks.push(!bridge.executeTableAction('table-menu', stale, 'column', 'remove'));
         return checks.every(Boolean) ? 'verified' : JSON.stringify({checks, current});
+        """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `column actions reveal the caret after insert move and delete`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run("""
+        let current;
+        Object.defineProperty(window, 'webkit', { value: {
+            messageHandlers: { editorTableControls: { postMessage: state => { current = state; } } }
+        } });
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        const cells = Array.from({length: 6}, (_, i) => '<td><p>Column ' + i + '</p></td>').join('');
+        bridge.loadDocument('<table><tr>' + cells + '</tr></table>', 'wide-table');
+        const editor = bridge.editor;
+        const view = editor.view;
+        view.dom.style.width = '320px';
+        const wrapper = view.dom.querySelector('.tableWrapper');
+        const lastCell = wrapper.querySelector('td:last-child p');
+        editor.commands.setTextSelection(view.posAtDOM(lastCell, 0) + 1);
+        view.focus();
+        wrapper.scrollLeft = wrapper.scrollWidth - wrapper.clientWidth - 40;
+
+        const caretIsVisible = () => {
+            const clip = wrapper.getBoundingClientRect();
+            const caret = view.coordsAtPos(editor.state.selection.head);
+            return caret.left >= clip.left && caret.right <= clip.right;
+        };
+        const selectedText = () => editor.state.selection.$head.parent.textContent;
+        const choose = async action => {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            return bridge.executeTableAction(current.documentID, current.requestID, 'column', action);
+        };
+        const before = wrapper.scrollLeft;
+        const checks = {
+            initiallyVisible: caretIsVisible(),
+            insertKeepsCaret: await choose('insertBefore') && selectedText() === 'Column 5' &&
+                wrapper.scrollLeft > before && caretIsVisible(),
+            moveKeepsCaret: await choose('moveBefore') && selectedText() === 'Column 5' && caretIsVisible(),
+            deleteSelectsNeighbor: await choose('remove') && selectedText() === '' && caretIsVisible(),
+        };
+        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, current});
         """, arguments: Self.configuration.arguments)
         #expect(result == "verified")
     }
@@ -1084,11 +1192,32 @@ private extension BundledEditorTests {
             Math.abs(area.top + area.height / 2 - icon.top - icon.height / 2) < 1;
     });
 
-    addColumn.click();
+    const caretIsVisible = () => {
+        const caret = editor.view.coordsAtPos(editor.state.selection.head);
+        const clip = wrapper.getBoundingClientRect();
+        return caret.left >= clip.left && caret.right <= clip.right;
+    };
+    const selectionIs = (row, column) =>
+        wrapper.querySelector('.focused-table-cell') === table.rows[row].cells[column];
+
+    const additions = [];
+    for (let column = 2; column < 6; column++) {
+        addColumn.click();
+        const button = addColumn.getBoundingClientRect();
+        const clip = wrapper.getBoundingClientRect();
+        additions.push(selectionIs(0, column) && caretIsVisible() && editor.view.hasFocus() &&
+            button.left >= clip.left && button.right <= clip.right + 1);
+    }
     const wideScrolls = wrapper.scrollLeft > 0 && document.body.scrollWidth === document.body.clientWidth;
+    editor.commands.insertContent('New column');
+    const typedInNewColumn = table.rows[0].cells[5].textContent === 'New column' &&
+        table.rows[0].cells[0].textContent === 'A';
+
     addRow.click();
+    const caretInNewRow = selectionIs(2, 5) && caretIsVisible();
     const matrixAfterAppend = JSON.stringify(matrix());
-    const caretRetained = editor.state.selection.$head.parent.textContent === 'A';
+    editor.commands.undo();
+    const undoRevealsPreviousCell = table.rows.length === 2 && selectionIs(0, 5) && caretIsVisible();
 
     editor.state.doc.descendants((node, position) => {
         if (node.isText && node.text === 'D') editor.commands.setTextSelection(position);
@@ -1104,9 +1233,11 @@ private extension BundledEditorTests {
     const hiddenOutside = !visible(addColumn) && !visible(addRow);
     const serialized = editor.getHTML();
     const checks = {
-        hiddenBeforeFocus, visibleOnFocus, plusCentered, narrowFits, wideScrolls, caretRetained,
-        controlsInMargins, markersFollow, hiddenOutside,
-        appendedAtEdges: matrixAfterAppend === '[["A","B",""],["C","D",""],["","",""]]',
+        hiddenBeforeFocus, visibleOnFocus, plusCentered, narrowFits, wideScrolls,
+        controlsInMargins, markersFollow, hiddenOutside, typedInNewColumn,
+        columnsKeepCaretAndButtonVisible: additions.every(Boolean), caretInNewRow, undoRevealsPreviousCell,
+        appendedAtEdges: matrixAfterAppend ===
+            '[["A","B","","","","New column"],["C","D","","","",""],["","","","","",""]]',
         controlsExcluded: !serialized.includes('<button') && !serialized.includes('table-row-marker'),
     };
     return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, matrixAfterAppend});

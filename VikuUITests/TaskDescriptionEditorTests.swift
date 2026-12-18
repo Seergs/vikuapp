@@ -450,8 +450,8 @@ final class TaskDescriptionEditorTests: XCTestCase {
         appendColumn.tap()
         XCTAssertTrue(app.keyboards.firstMatch.exists)
 
-        chooseTableAction("Move Right", from: "Column Actions", in: app)
         chooseTableAction("Move Left", from: "Column Actions", in: app)
+        chooseTableAction("Move Right", from: "Column Actions", in: app)
         chooseTableAction("Insert Below", from: "Row Actions", in: app)
 
         let tableOptions = app.buttons["Table Options"]
@@ -474,6 +474,33 @@ final class TaskDescriptionEditorTests: XCTestCase {
         deleteTable.tap()
         XCTAssertTrue(insert.waitForExistence(timeout: 5))
         XCTAssertFalse(addRow.exists)
+    }
+
+    func testAppendingRowsKeepsTheBottomButtonAboveTheToolbar() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .descriptionEditor).openTask("UI Test: Plan today").app
+        app.buttons["Add description..."].tap()
+
+        let insert = app.buttons["descriptionEditor.insert"]
+        XCTAssertTrue(insert.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        insert.tap()
+        let insertTable = app.buttons["Table"].firstMatch
+        XCTAssertTrue(insertTable.waitForExistence(timeout: 5))
+        insertTable.tap()
+
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        let toolbarButton = app.buttons["Hide Keyboard"]
+        let appendRow = app.webViews.firstMatch.buttons["Append Row"]
+        for index in 0 ..< 16 {
+            XCTAssertTrue(appendRow.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertLessThan(appendRow.frame.midY, toolbarButton.frame.minY, "Before adding row \(index + 1)")
+            appendRow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertLessThan(appendRow.frame.midY, toolbarButton.frame.minY)
+        XCTAssertTrue(keyboard.exists)
     }
 
     private func chooseTableAction(_ action: String, from menu: String, in app: XCUIApplication) {
