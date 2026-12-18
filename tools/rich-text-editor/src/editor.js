@@ -425,6 +425,7 @@ export function mountEditor(configuration) {
   let replacementFade = null
   let originalHTML
   let originalDocument
+  let revision = 0
   let lastState = ''
   let importing = false
   let insertingImage = false
@@ -433,8 +434,9 @@ export function mountEditor(configuration) {
   const editor = createEditor(root, '', () => {
     // Selection, focus and import events carry no serialized document.
     if (!importing && !insertingImage && documentID !== null) {
+      revision++
       updatePlaceholderVisibility()
-      publish(editor.state.doc.eq(originalDocument) ? originalHTML : editor.getHTML())
+      publish(currentHTML())
     }
   }, {
     labels: configuration.imageLabels,
@@ -459,6 +461,9 @@ export function mountEditor(configuration) {
   window.editorBridge.refreshTableControls = tableControls.refresh
   window.editorBridge.executeTableAction = tableControls.execute
   const input = editor.view.dom
+  let composing = false
+  input.addEventListener('compositionstart', () => { composing = true })
+  input.addEventListener('compositionend', () => { composing = false })
   if (configuration.refreshNativeKeyboard) {
     input.addEventListener('pointerup', event => {
       if (event.defaultPrevented || event.pointerType !== 'touch' || !event.isPrimary ||
@@ -479,6 +484,10 @@ export function mountEditor(configuration) {
 
   function updatePlaceholderVisibility() {
     input.classList.toggle('is-empty', editor.isEmpty)
+  }
+
+  function currentHTML() {
+    return editor.state.doc.eq(originalDocument) ? originalHTML : editor.getHTML()
   }
 
   function setFormatPanelOpen(open) {
@@ -517,7 +526,7 @@ export function mountEditor(configuration) {
       const editedCaretTop = selection instanceof TextSelection &&
         (formatPanelOpen || (state.focused && selection.empty))
         ? editor.view.coordsAtPos(selection.head).top : undefined
-      window.webkit?.messageHandlers?.editorState?.postMessage({ ...state, html, editedCaretTop })
+      window.webkit?.messageHandlers?.editorState?.postMessage({ ...state, html, revision, editedCaretTop })
     } else {
       window.webkit?.messageHandlers?.editorState?.postMessage(state)
     }
@@ -538,6 +547,7 @@ export function mountEditor(configuration) {
     focusReveal.cancel()
     try {
       blurEditor()
+      composing = false
       if (!editor.commands.setContent(html, { parseOptions: { preserveWhitespace: true } })) {
         throw new Error('Could not load editor document')
       }
@@ -548,6 +558,7 @@ export function mountEditor(configuration) {
       updatePlaceholderVisibility()
       originalHTML = html
       originalDocument = editor.state.doc
+      revision = 0
       documentID = id
       root.hidden = false
       tableControls.refresh()
@@ -591,6 +602,26 @@ export function mountEditor(configuration) {
     // Focus synchronously inside WebKit's native JavaScript call to show the iOS keyboard.
     input.focus()
   }
+  window.editorBridge.finalizeDocument = async id => {
+    if (id !== documentID || transitioningDocumentID !== null) return null
+    // Let the keyboard finish marked text while the DOM is still editable.
+    input.blur()
+    const deadline = performance.now() + 1000
+    do {
+      await new Promise(resolve => setTimeout(resolve, 16))
+      if (id !== documentID || editor.isDestroyed) return null
+    } while ((composing || editor.view.composing) && performance.now() < deadline)
+    if (composing || editor.view.composing) return null
+
+    // Safari can leave a delayed DOM read even after compositionend.
+    editor.view.domObserver.forceFlush()
+    editor.view.domObserver.flush()
+    editor.setEditable(false, false)
+    toolbarActive = false
+    setFormatPanelOpen(false)
+    publish()
+    return { html: currentHTML(), revision }
+  }
   window.editorBridge.insertImage = (id, source) => {
     if (id !== documentID || transitioningDocumentID !== null || !source) return null
     const before = editor.state.doc
@@ -605,10 +636,11 @@ export function mountEditor(configuration) {
       insertingImage = false
     }
     if (editor.state.doc.eq(before)) return null
+    revision++
     updatePlaceholderVisibility()
     publish()
     // The native caller receives the edit before it enables Save again.
-    return editor.getHTML()
+    return { html: currentHTML(), revision }
   }
   window.editorBridge.execute = (name, id, blockStyle) => {
     if (documentID === null || id !== documentID || !editor.isEditable) return false

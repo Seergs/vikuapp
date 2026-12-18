@@ -32,6 +32,7 @@ struct EditDescriptionSheet: View {
         revealDelay: .milliseconds(1500), minimumVisibleDuration: .milliseconds(1500),
     )
     @State private var isClosingOrDiscarding = false
+    @State private var finalization: Finalization?
     @State private var showsCloseOptions = false
     @State private var draftStatusDuringDiscard: DescriptionEditSession.DraftStatus?
     @State private var errorMessage: String?
@@ -51,13 +52,23 @@ struct EditDescriptionSheet: View {
         let html: String?
     }
 
+    private enum FinalizationAction {
+        case close
+        case save(replacing: String?)
+    }
+
+    private struct Finalization {
+        let id = UUID()
+        let action: FinalizationAction
+    }
+
     private var isLoading: Bool {
         session.phase == .checkingDraft || session.phase == .loadingEditor || session.phase == .replacingDescription
     }
 
     private var isBusy: Bool {
         submission.isSubmitting || imageUpload.isSubmitting || imageInsertion != nil
-            || isClosingOrDiscarding || session.phase == .replacingDescription
+            || finalization != nil || isClosingOrDiscarding || session.phase == .replacingDescription
     }
 
     private var canSave: Bool {
@@ -163,7 +174,8 @@ struct EditDescriptionSheet: View {
         ))
         .presentationDetents([.large])
         .presentationBackground(palette.pageBackground)
-        .interactiveDismissDisabled(session.hasDraftToRemove || isBusy)
+        // A swipe could dismiss before the first edit crosses the WebKit bridge.
+        .interactiveDismissDisabled()
         .task { await session.loadDraft() }
         .task(id: isLoading) {
             loading.setLoading(isLoading)
@@ -195,6 +207,7 @@ struct EditDescriptionSheet: View {
             }
         }
         .onDisappear {
+            finalization = nil
             submission.cancel()
             imageUpload.cancel()
         }
@@ -326,13 +339,14 @@ struct EditDescriptionSheet: View {
                     animatesDocumentReplacement: isReplacing,
                     loadImagePreview: imagePreviewLoader,
                     imageInsertion: imageInsertion,
+                    finalizationRequest: finalization?.id,
                     imageMenu: AnyView(AttachmentSourceActions(onSelect: chooseImage)),
                     onEvent: receiveEditorEvent,
                 )
                 .id(session.editorInstanceID)
                 .opacity(isReplacing || isReady ? 1 : 0)
-                .disabled(isBusy)
-                .allowsHitTesting(isReady && !isBusy)
+                .disabled((isBusy && finalization == nil) || showsCloseOptions)
+                .allowsHitTesting(isReady && !isBusy && !showsCloseOptions)
                 .accessibilityHidden(!isReady)
             }
 
@@ -472,6 +486,10 @@ struct EditDescriptionSheet: View {
     private func receiveEditorEvent(_ event: RichTextEditor.Event) {
         session.receive(event)
         switch event {
+        case let .finalizationFinished(requestID, captured):
+            finishFinalization(requestID, captured: captured)
+        case let .failed(documentID) where documentID == session.document.id && finalization != nil:
+            finalization = nil
         case let .imageInsertionFinished(requestID, inserted) where requestID == imageInsertion?.id:
             imageInsertion = nil
             if inserted {
@@ -508,6 +526,43 @@ struct EditDescriptionSheet: View {
     }
 
     private func closeEditor() {
+        guard !isBusy else { return }
+        if session.phase == .ready {
+            beginFinalization(.close)
+        } else {
+            closeAfterCheckingDraft()
+        }
+    }
+
+    private func beginFinalization(_ action: FinalizationAction) {
+        errorMessage = nil
+        finalization = Finalization(action: action)
+    }
+
+    private func finishFinalization(_ requestID: UUID, captured: Bool) {
+        guard let request = finalization, request.id == requestID else { return }
+        guard captured else {
+            finalization = nil
+            errorMessage = String(localized: "Couldn't finish editing the description. Try again.", bundle: .module)
+            return
+        }
+        switch request.action {
+        case .close:
+            Task {
+                let saved = await session.flushDraft()
+                guard finalization?.id == requestID else { return }
+                finalization = nil
+                if saved {
+                    closeAfterCheckingDraft()
+                }
+            }
+        case let .save(expectedHTML):
+            finalization = nil
+            saveFinalizedDraft(replacing: expectedHTML)
+        }
+    }
+
+    private func closeAfterCheckingDraft() {
         if session.draft != nil {
             showsCloseOptions = true
         } else if session.hasDraftToRemove {
@@ -564,7 +619,10 @@ struct EditDescriptionSheet: View {
 
     private func save(replacing expectedHTML: String?) {
         guard canSave else { return }
-        errorMessage = nil
+        beginFinalization(.save(replacing: expectedHTML))
+    }
+
+    private func saveFinalizedDraft(replacing expectedHTML: String?) {
         submission.submit { () async -> Result<Bool, any Error>? in
             do {
                 return try await .success(session.save(replacing: expectedHTML, commit: onSave))

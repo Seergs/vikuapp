@@ -228,9 +228,9 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertFalse(save.isEnabled)
         editor.tap()
-        editor.typeText("Saved from the sheet")
-        dismissKeyboard(in: app)
+        editor.typeText("Saved from the ")
         XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        editor.typeText("sheet")
         save.tap()
 
         let description = app.staticTexts["Saved from the sheet"]
@@ -257,6 +257,32 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
         XCTAssertTrue(discardDraft.waitForNonExistence(timeout: 5))
         XCTAssertFalse(save.isEnabled)
+    }
+
+    func testClosingWithTheFirstEditKeepsItAsADraft() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch(scenario: .descriptionEditor)
+        today.assertFixtureVisible()
+        let app = today.openTask("UI Test: Plan today").app
+        let addDescription = app.buttons["Add description..."]
+        XCTAssertTrue(addDescription.waitForExistence(timeout: 5))
+        addDescription.tap()
+
+        let editor = app.webViews.firstMatch.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.typeText("A")
+        app.navigationBars["Edit Description"].buttons["Cancel"].tap()
+        let keepDraft = app.buttons["Keep Draft"]
+        XCTAssertTrue(keepDraft.waitForExistence(timeout: 5))
+        keepDraft.tap()
+
+        let continueDraft = app.buttons["Continue"]
+        XCTAssertTrue(continueDraft.waitForExistence(timeout: 5))
+        continueDraft.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertEqual(editor.value as? String, "A")
     }
 
     func testClosingImageMenuKeepsTheDescriptionDraft() {
