@@ -17,8 +17,8 @@ struct DescriptionEditSessionTests {
 
         session.receive(.changed(documentID: session.document.id, html: "<p>First edit</p>"))
         session.receive(.changed(documentID: session.document.id, html: "<p>Latest draft</p>"))
-        #expect(session.draftStatus == nil)
-        try await session.flushDraft()
+        #expect(session.draftStatus == .saving)
+        #expect(await session.flushDraft())
         #expect(session.draftStatus == .savedLocally)
 
         let reopened = makeSession(repository)
@@ -31,13 +31,13 @@ struct DescriptionEditSessionTests {
         #expect(reopened.draftStatus == .restored(stored.updatedAt))
 
         // Keeping the draft leaves its revision and date unchanged.
-        try await reopened.flushDraft()
+        #expect(await reopened.flushDraft())
         #expect(try await repository.descriptionDraft(for: 1) == stored)
 
         reopened.receive(.ready(documentID: reopened.document.id))
         reopened.receive(.changed(documentID: reopened.document.id, html: "<p>Another edit</p>"))
-        #expect(reopened.draftStatus == .restored(stored.updatedAt))
-        try await reopened.flushDraft()
+        #expect(reopened.draftStatus == .saving)
+        #expect(await reopened.flushDraft())
         #expect(reopened.draftStatus == .savedLocally)
     }
 
@@ -46,7 +46,7 @@ struct DescriptionEditSessionTests {
         let repository = DraftRepository()
         let session = await openEditor(repository)
         session.receive(.changed(documentID: session.document.id, html: "<p>Draft</p>"))
-        try await session.flushDraft()
+        #expect(await session.flushDraft())
 
         let reopened = makeSession(repository)
         await reopened.loadDraft()
@@ -73,13 +73,21 @@ struct DescriptionEditSessionTests {
         let repository = DraftRepository()
         let session = await openEditor(repository)
         session.receive(.changed(documentID: session.document.id, html: "<p></p>"))
-        try await session.flushDraft()
+        #expect(await session.flushDraft())
         let stored = try #require(await repository.descriptionDraft(for: 1))
         #expect(stored.html == nil)
 
         let original = try #require(session.originalHTML)
+        await repository.setWriteError(CocoaError(.fileWriteOutOfSpace))
         session.receive(.changed(documentID: session.document.id, html: original))
-        try await session.flushDraft()
+        #expect(session.draftStatus == .saving)
+        #expect(await session.flushDraft() == false)
+        #expect(session.draftStatus == .writeFailed)
+        #expect(try await repository.descriptionDraft(for: 1) == stored)
+
+        await repository.setWriteError(nil)
+        #expect(await session.flushDraft())
+        #expect(session.draftStatus == nil)
         #expect(try await repository.descriptionDraft(for: 1) == nil)
     }
 
@@ -102,19 +110,82 @@ struct DescriptionEditSessionTests {
     }
 
     @Test
-    func `failed writes retain draft content for foreground retry`() async throws {
+    func `a slow failed write never reports the previous revision as saved and retry persists the latest edit`() async throws {
         let repository = DraftRepository()
         let session = await openEditor(repository)
-        await repository.setWriteError(.offline)
-        session.receive(.changed(documentID: session.document.id, html: "<p>Draft</p>"))
-        await #expect(throws: VikunjaError.offline) { try await session.flushDraft() }
-        #expect(session.draft?.html == "<p>Draft</p>")
-        #expect(session.draftWriteError != nil)
+        let first = "<p>First revision</p>"
+        let latest = "<p>Latest edit</p>"
+        session.receive(.changed(documentID: session.document.id, html: first))
+        #expect(await session.flushDraft())
+        #expect(session.draftStatus == .savedLocally)
+
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        await repository.beforeNextWrite {
+            started.continuation.finish()
+            for await _ in release.stream {}
+        }
+        await repository.setWriteError(CocoaError(.fileWriteOutOfSpace))
+        session.receive(.changed(documentID: session.document.id, html: "<p>Second revision</p>"))
+        for await _ in started.stream {}
+        #expect(session.draftStatus == .saving)
+        #expect(try await repository.descriptionDraft(for: 1)?.html == first)
+
+        session.receive(.changed(documentID: session.document.id, html: latest))
+        release.continuation.finish()
+        #expect(await session.flushDraft() == false)
+        #expect(session.draft?.html == latest)
+        #expect(session.draftStatus == .writeFailed)
+        let reopenedBeforeRetry = await openEditor(repository)
+        #expect(reopenedBeforeRetry.document.html == first)
 
         await repository.setWriteError(nil)
-        try await session.flushDraft()
-        #expect(try await repository.descriptionDraft(for: 1)?.html == "<p>Draft</p>")
-        #expect(session.draftWriteError == nil)
+        session.persistDraft()
+        #expect(session.draftStatus == .saving)
+        #expect(await session.flushDraft())
+        #expect(session.draftStatus == .savedLocally)
+        let reopenedAfterRetry = await openEditor(repository)
+        #expect(reopenedAfterRetry.document.html == latest)
+    }
+
+    @Test
+    func `undoing the first edit while it writes waits for draft removal`() async throws {
+        let repository = DraftRepository()
+        let session = await openEditor(repository)
+        let original = try #require(session.originalHTML)
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        await repository.beforeNextWrite {
+            started.continuation.finish()
+            for await _ in release.stream {}
+        }
+
+        session.receive(.changed(documentID: session.document.id, html: "<p>First edit</p>"))
+        for await _ in started.stream {}
+        session.receive(.changed(documentID: session.document.id, html: original))
+        #expect(session.draftStatus == .saving)
+        #expect(session.hasDraftToRemove)
+
+        release.continuation.finish()
+        #expect(await session.flushDraft())
+        #expect(session.draftStatus == nil)
+        #expect(!session.hasDraftToRemove)
+        #expect(try await repository.descriptionDraft(for: 1) == nil)
+    }
+
+    @Test
+    func `a concurrent draft change is shown as a conflict and preserves both edits`() async throws {
+        let repository = DraftRepository()
+        let session = await openEditor(repository)
+        let otherDraft = TaskDescriptionDraft(originalHTML: session.originalHTML, html: "<p>Other draft</p>")
+        try await repository.replaceDescriptionDraft(otherDraft, previousRevision: nil, for: 1)
+
+        let latest = "<p>Latest edit</p>"
+        session.receive(.changed(documentID: session.document.id, html: latest))
+        #expect(await session.flushDraft() == false)
+        #expect(session.draftStatus == .writeConflict)
+        #expect(session.draft?.html == latest)
+        #expect(try await repository.descriptionDraft(for: 1) == otherDraft)
     }
 
     @Test
@@ -134,7 +205,7 @@ struct DescriptionEditSessionTests {
         }
 
         #expect(!closed)
-        try await session.flushDraft()
+        #expect(await session.flushDraft())
         let draft = try #require(await repository.descriptionDraft(for: 1))
         #expect(draft.html == newer)
         #expect(draft.originalHTML == first)
@@ -157,10 +228,15 @@ struct DescriptionEditSessionTests {
 
 private actor DraftRepository: TaskDescriptionDraftRepositoryProtocol {
     private var stored: TaskDescriptionDraft?
-    private var writeError: VikunjaError?
+    private var writeError: CocoaError?
+    private var nextWriteHook: (@Sendable () async -> Void)?
 
-    func setWriteError(_ error: VikunjaError?) {
+    func setWriteError(_ error: CocoaError?) {
         writeError = error
+    }
+
+    func beforeNextWrite(_ hook: @escaping @Sendable () async -> Void) {
+        nextWriteHook = hook
     }
 
     func descriptionDraft(for _: EntityID) async throws -> TaskDescriptionDraft? {
@@ -170,6 +246,10 @@ private actor DraftRepository: TaskDescriptionDraftRepositoryProtocol {
     func replaceDescriptionDraft(
         _ draft: TaskDescriptionDraft?, previousRevision: UUID?, for _: EntityID,
     ) async throws {
+        if let hook = nextWriteHook {
+            nextWriteHook = nil
+            await hook()
+        }
         if let writeError {
             throw writeError
         }
