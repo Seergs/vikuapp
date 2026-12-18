@@ -54,6 +54,7 @@ struct EditDescriptionSheet: View {
 
     private enum FinalizationAction {
         case close
+        case discard
         case save(replacing: String?)
     }
 
@@ -72,7 +73,7 @@ struct EditDescriptionSheet: View {
     }
 
     private var canSave: Bool {
-        session.phase == .ready && session.draft != nil && !loading.isVisible && !isBusy
+        session.phase == .ready && session.hasEdits && !loading.isVisible && !isBusy
     }
 
     var body: some View {
@@ -264,7 +265,11 @@ struct EditDescriptionSheet: View {
                     }
                     if session.draft != nil || draftStatusDuringDiscard != nil {
                         Button(role: .destructive) {
-                            discard(close: false)
+                            if session.phase == .ready {
+                                beginFinalization(.discard)
+                            } else {
+                                discard(close: false)
+                            }
                         } label: {
                             Text("Discard Draft", bundle: .module)
                         }
@@ -556,6 +561,9 @@ struct EditDescriptionSheet: View {
                     closeAfterCheckingDraft()
                 }
             }
+        case .discard:
+            finalization = nil
+            discard(close: false)
         case let .save(expectedHTML):
             finalization = nil
             saveFinalizedDraft(replacing: expectedHTML)

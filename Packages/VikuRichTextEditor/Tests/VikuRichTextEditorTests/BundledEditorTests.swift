@@ -785,7 +785,12 @@ struct BundledEditorTests {
         editor.commands.insertContentAt(1, 'Edited ');
         return editor.getHTML();
         """)
-        try await events.wait(for: .changed(documentID: next.id, html: html))
+        try await events.wait(for: .snapshotPending(documentID: next.id, isPending: false))
+        #expect(events.values.suffix(3) == [
+            .snapshotPending(documentID: next.id, isPending: true),
+            .changed(documentID: next.id, html: html),
+            .snapshotPending(documentID: next.id, isPending: false),
+        ])
         #expect(html.contains("Edited"))
         #expect(html.contains("<strong>"))
         #expect(html.contains("  spaces"))
@@ -847,7 +852,12 @@ struct BundledEditorTests {
         return correctPreview && window.editorBridge.editor.getHTML() === savedHTML ? 'rendered' : 'failed';
         """, arguments: ["savedHTML": editedHTML])
         #expect(result == "rendered")
-        #expect(events.values == [.ready(documentID: original.id), .changed(documentID: original.id, html: editedHTML)])
+        #expect(events.values == [
+            .ready(documentID: original.id),
+            .snapshotPending(documentID: original.id, isPending: true),
+            .changed(documentID: original.id, html: editedHTML),
+            .snapshotPending(documentID: original.id, isPending: false),
+        ])
     }
 
     @Test(arguments: ["caret", "panel", "reading", "below", "drag", "sized", "consecutive"])
@@ -893,7 +903,7 @@ struct BundledEditorTests {
     }
 
     @Test
-    func `finalization returns the latest formatted HTML when edit messages have not arrived`() async throws {
+    func `finalization returns the latest formatted HTML while the snapshot is pending`() async throws {
         let document = RichTextEditor.Document(html: "<p>Before</p>")
         let events = EditorEvents()
         let coordinator = Self.editor(document, events: events).makeCoordinator()
@@ -902,12 +912,14 @@ struct BundledEditorTests {
         let host = WebViewTestHost(webView: webView)
         try await events.wait(for: .ready(documentID: document.id))
 
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "editorState")
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "editorSnapshot")
         _ = try await host.run("""
         window.editorBridge.editor.commands.insertContentAt(7, '!');
         return 'edited';
         """)
-        #expect(events.values == [.ready(documentID: document.id)])
+        let pending = RichTextEditor.Event.snapshotPending(documentID: document.id, isPending: true)
+        try await events.wait(for: pending)
+        #expect(events.values == [.ready(documentID: document.id), pending])
 
         let request = UUID()
         let command = TiptapCommandRequest(documentID: document.id, command: .blockStyle(.heading2))
@@ -918,7 +930,9 @@ struct BundledEditorTests {
         try await events.wait(for: finished)
         #expect(events.values == [
             .ready(documentID: document.id),
+            pending,
             .changed(documentID: document.id, html: "<h2>Before!</h2><p></p>"),
+            .snapshotPending(documentID: document.id, isPending: false),
             finished,
         ])
 
@@ -930,7 +944,7 @@ struct BundledEditorTests {
         let retry = UUID()
         coordinator.update(webView, with: Self.editor(document, events: events, finalizationRequest: retry))
         try await events.wait(for: .finalizationFinished(requestID: retry, captured: false))
-        #expect(events.values.count == 4)
+        #expect(events.values.count == 6)
     }
 
     @Test
