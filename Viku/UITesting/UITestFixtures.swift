@@ -11,6 +11,7 @@ nonisolated enum UITestScenario: String, Codable {
     case capabilityLimited
     case descriptionEditor
     case longDescriptionEditor
+    case delayedDescriptionImage
 
     var instances: [InstanceAccount] {
         let primary = Self.account(number: 1, name: "UI Test Account", host: "ui-testing.invalid")
@@ -42,6 +43,13 @@ nonisolated enum UITestFixtures {
     7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWPHYBFn3AxMq4
     L64AAAAASUVORK5CYII=
     """
+    /// A portrait PNG without dimensions in the task description.
+    static let portraitAttachmentPNG = """
+    iVBORw0KGgoAAAANSUhEUgAAAV4AAAKUAQAAAABky234AAAAcElEQVR4nO3KMQEAAAwCIPuX1gy7BzfpQWRZlmVZlm
+    VZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZlmVZ
+    lmVZlmVZlmVZlmX5Xx42BQUwBgxqpQAAAABJRU5ErkJggg==
+    """
+
     static let imageDescription = """
     <p>Text with attachments</p>
     <img src="#" data-src="/api/v1/tasks/2/attachments/7" alt="Fixture attachment">
@@ -70,6 +78,13 @@ nonisolated enum UITestFixtures {
         switch scenario {
         case .descriptionEditor:
             overdueDescription = imageDescription
+        case .delayedDescriptionImage:
+            overdueDescription = """
+            <p>Text with a delayed attachment</p>
+            <img src="#" data-src="/api/v1/tasks/2/attachments/9" alt="Portrait attachment">
+            <p>Text below the image</p>
+            \((1 ... 20).map { "<p>Paragraph \($0) after the image.</p>" }.joined())
+            """
         case .longDescriptionEditor:
             let paragraphs = (1 ... 40).map { "<p>Paragraph \($0) in a long description.</p>" }.joined()
             overdueDescription = """

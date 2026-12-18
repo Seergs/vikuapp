@@ -308,6 +308,60 @@ function installFocusReveal(editor) {
   }
 }
 
+function installImageScrollAnchor(editor, getBottomOcclusion) {
+  const { view } = editor
+  const controls = new window.AbortController()
+  const passive = { passive: true, signal: controls.signal }
+  let dragging = false
+  let lastScrollGesture = -Infinity
+  const isCoasting = () => performance.now() - lastScrollGesture < 150
+  const markScrollGesture = () => { lastScrollGesture = performance.now() }
+  window.addEventListener('touchmove', () => {
+    dragging = true
+    markScrollGesture()
+  }, passive)
+  for (const event of ['touchend', 'touchcancel']) {
+    window.addEventListener(event, () => { dragging = false }, passive)
+  }
+  window.addEventListener('wheel', markScrollGesture, passive)
+  // Scroll events continue during momentum after the touch or wheel event ends.
+  window.addEventListener('scroll', () => {
+    if (dragging || isCoasting()) markScrollGesture()
+  }, passive)
+  editor.on('destroy', () => controls.abort())
+
+  return (image, update) => {
+    if (dragging || isCoasting()) return update()
+
+    const viewport = window.visualViewport
+    const visibleTop = viewport?.offsetTop ?? 0
+    const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight) - getBottomOcclusion()
+    const imageBottom = image.getBoundingClientRect().bottom
+    const { selection } = view.state
+    let anchor
+
+    if (selection instanceof TextSelection && (view.hasFocus() || formatPanelKey.getState(view.state))) {
+      anchor = () => view.coordsAtPos(selection.head)
+    } else if (window.scrollY > 0) {
+      // At the start of a document, leave newly revealed images in view.
+      const block = [...view.dom.querySelectorAll('p, h1, h2, h3, h4, h5, h6, pre')].find(element => {
+        const rect = element.getBoundingClientRect()
+        return rect.bottom > visibleTop && rect.top < visibleBottom
+      })
+      if (block) anchor = () => block.getBoundingClientRect()
+    }
+
+    const before = anchor?.()
+    update()
+    if (!before || before.bottom <= visibleTop || before.top >= visibleBottom || imageBottom > before.top) return
+
+    const relativeTop = before.top - visibleTop
+    const delta = Math.round(anchor().top - (viewport?.offsetTop ?? 0) - relativeTop)
+    // Apply only the remaining movement if the browser already anchored the viewport.
+    if (delta) window.scrollBy({ top: delta, behavior: 'instant' })
+  }
+}
+
 function installCodeKeyboard(editor, refreshNativeKeyboard) {
   const view = editor.view
   const input = view.dom
@@ -375,6 +429,7 @@ export function mountEditor(configuration) {
   let importing = false
   let insertingImage = false
   let toolbarActive = false
+  let bottomOcclusion = 0
   const editor = createEditor(root, '', () => {
     // Selection, focus and import events carry no serialized document.
     if (!importing && !insertingImage && documentID !== null) {
@@ -384,13 +439,18 @@ export function mountEditor(configuration) {
   }, {
     labels: configuration.imageLabels,
     load: source => window.webkit?.messageHandlers?.editorImage?.postMessage(source),
+    preserveScroll: (image, update) => preserveImageScroll(image, update),
   }, configuration.tableLabels, configuration.codeLabels && {
     labels: configuration.codeLabels,
     copy: text => window.webkit?.messageHandlers?.editorCopyCode?.postMessage({ documentID, text }),
   })
   editor.setEditable(configuration.isEditable, false)
   const focusReveal = installFocusReveal(editor)
-  window.editorBridge.setBottomOcclusion = installBottomOcclusion(editor, focusReveal.updateBottomOcclusion)
+  const preserveImageScroll = installImageScrollAnchor(editor, () => bottomOcclusion)
+  window.editorBridge.setBottomOcclusion = installBottomOcclusion(editor, height => {
+    bottomOcclusion = height
+    focusReveal.updateBottomOcclusion(height)
+  })
   window.editorBridge.setBottomOcclusion(configuration.bottomOcclusion ?? 0)
   const tableControls = installTableControls(editor, () => documentID)
   window.editorBridge.refreshTableControls = tableControls.refresh
