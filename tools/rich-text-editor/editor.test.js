@@ -280,6 +280,7 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   mountEditor({ ...configuration, placeholder: 'Add description...' })
   const bridge = window.editorBridge
   const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
   const input = editor.view.dom
   assert.equal(bridge.execute('bold', 'first'), false)
 
@@ -287,7 +288,7 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   assert.equal(input.getAttribute('aria-placeholder'), 'Add description...')
   assert.ok(input.classList.contains('is-empty'))
   assert.equal(messages.at(-1).isEmpty, true)
-  assert.equal(messages.at(-1).html, undefined)
+  assert.equal(messages.at(-1).editRevision, undefined)
   assert.equal(editor.getHTML(), '<p></p>')
   bridge.focusEmptyDocument('stale')
   assert.notEqual(document.activeElement, input)
@@ -315,7 +316,7 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   bridge.loadDocument(source, 'first')
   assert.ok(editor.getHTML().includes('two  spaces'))
   assert.equal(messages.at(-1).documentID, 'first')
-  assert.equal(messages.at(-1).html, undefined)
+  assert.equal(messages.at(-1).editRevision, undefined)
   assert.equal(messages.at(-1).canUndo, false)
 
   const getHTML = editor.getHTML.bind(editor)
@@ -324,7 +325,7 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   const messageStart = messages.length
   for (let position = 1; position <= 6; position++) editor.commands.setTextSelection(position)
   assert.equal(serializations, 0)
-  assert.ok(messages.slice(messageStart).every(state => state.html === undefined))
+  assert.ok(messages.slice(messageStart).every(state => state.editRevision === undefined))
 
   editor.commands.setTextSelection({ from: 1, to: 5 })
   const selection = editor.state.selection.toJSON()
@@ -335,8 +336,8 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   assert.deepEqual(editor.state.selection.toJSON(), selection)
   assert.ok(messages.at(-1).active.includes('bold'))
   assert.equal(messages.at(-1).canUndo, true)
-  assert.equal(serializations, 1)
-  assert.equal(messages.at(-1).html, getHTML())
+  assert.equal(serializations, 0)
+  assert.equal(messages.at(-1).editRevision, 1)
 
   mountEditor({ ...configuration, theme: { text: 'white' } })
   assert.equal(bridge.editor, editor)
@@ -345,17 +346,18 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   mountEditor({ ...configuration, isEditable: false })
   assert.equal(editor.view.dom.getAttribute('contenteditable'), 'false')
   assert.equal(bridge.execute('undo', 'first'), false)
-  assert.equal(messages.slice(eventCount).some(state => state.html !== undefined), false)
+  assert.equal(messages.slice(eventCount).some(state => state.editRevision !== undefined), false)
   mountEditor(configuration)
   assert.equal(bridge.execute('undo', 'first'), true)
   assert.equal(messages.at(-1).canRedo, true)
-  assert.equal(messages.at(-1).html, source, 'undo restores the original HTML after import normalization')
+  assert.equal((await bridge.finalizeDocument('first')).html, source, 'undo restores the original HTML')
+  mountEditor(configuration)
   bridge.loadDocument('<p>Another document</p>', 'second')
   assert.equal(bridge.execute('redo', 'first'), false)
   assert.equal(bridge.execute('undo', 'second'), false)
   assert.equal(editor.getText(), 'Another document')
   assert.equal(messages.at(-1).documentID, 'second')
-  assert.equal(messages.at(-1).html, undefined)
+  assert.equal(messages.at(-1).editRevision, undefined)
 
   let finishReveal
   const animations = []
@@ -375,9 +377,69 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   finishReveal()
   await replacement
   assert.equal(messages.at(-1).documentID, 'saved')
-  assert.equal(messages.at(-1).html, undefined)
+  assert.equal(messages.at(-1).editRevision, undefined)
 
   editor.destroy()
+})
+
+test('the bridge batches snapshots through a pause or a continuous edit deadline', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+  const { timers } = context.mock
+  const states = []
+  const snapshots = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: {
+    editorState: { postMessage: state => states.push(state) },
+    editorSnapshot: { postMessage: snapshot => snapshots.push(snapshot) },
+  } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  try {
+    bridge.loadDocument('<p>Text</p>', 'draft')
+    const getHTML = editor.getHTML.bind(editor)
+    let serializations = 0
+    editor.getHTML = () => { serializations++; return getHTML() }
+    editor.commands.insertContentAt(1, 'a')
+    timers.tick(100)
+    editor.commands.insertContentAt(1, 'b')
+    timers.tick(249)
+    assert.equal(serializations, 0)
+    assert.equal(snapshots.length, 0)
+    assert.deepEqual(states.filter(state => state.editRevision).map(state => state.editRevision), [1, 2])
+    assert.ok(states.every(state => state.html === undefined))
+    timers.tick(1)
+    assert.deepEqual(snapshots, [{ documentID: 'draft', revision: 2, html: '<p>baText</p>' }])
+
+    for (let edit = 0; edit < 5; edit++) {
+      editor.commands.insertContentAt(1, 'x')
+      timers.tick(200)
+    }
+    assert.equal(snapshots.length, 2)
+    assert.deepEqual(snapshots[1], { documentID: 'draft', revision: 7, html: '<p>xxxxxbaText</p>' })
+    assert.equal(serializations, 2)
+    timers.tick(250)
+    assert.equal(snapshots.length, 2)
+
+    editor.commands.insertContentAt(1, '!')
+    const finalization = bridge.finalizeDocument('draft')
+    timers.tick(16)
+    assert.deepEqual(await finalization, { revision: 8, html: '<p>!xxxxxbaText</p>' })
+    timers.tick(1000)
+    assert.equal(snapshots.length, 2)
+    assert.equal(serializations, 3)
+
+    mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+    editor.commands.insertContentAt(1, '?')
+    bridge.loadDocument('<p>Replacement</p>', 'replacement')
+    timers.tick(1000)
+    assert.equal(snapshots.length, 2)
+    assert.equal(serializations, 3)
+  } finally {
+    editor.destroy()
+    window.editorBridge.editor = null
+    delete window.webkit
+  }
 })
 
 test('block style commands apply H1–H6, preserve the selection, and restore paragraph formatting', async () => {
@@ -398,7 +460,7 @@ test('block style commands apply H1–H6, preserve the selection, and restore pa
   for (const level of [1, 2, 3, 4, 5, 6]) {
     assert.equal(bridge.execute('setBlockStyle', 'styles', level), true)
     assert.equal(messages.at(-1).blockStyle, level)
-    assert.equal(messages.at(-1).html, source.replace(
+    assert.equal(editor.getHTML(), source.replace(
       '<p><strong>Format me</strong></p>', `<h${level}><strong>Format me</strong></h${level}>`,
     ))
     assert.deepEqual(editor.state.selection.toJSON(), selection)
@@ -410,15 +472,15 @@ test('block style commands apply H1–H6, preserve the selection, and restore pa
     assert.equal(bridge.execute('setBlockStyle', 'styles', level), false)
   }
   assert.equal(bridge.execute('setBlockStyle', 'other-document', 2), false)
-  const editsBefore = messages.filter(state => state.html !== undefined).length
+  const editsBefore = messages.filter(state => state.editRevision !== undefined).length
   assert.equal(bridge.execute('setBlockStyle', 'styles', 6), true)
   assert.equal(editor.state.doc.firstChild.attrs.level, 6)
-  assert.equal(messages.filter(state => state.html !== undefined).length, editsBefore)
+  assert.equal(messages.filter(state => state.editRevision !== undefined).length, editsBefore)
 
   const headingHTML = editor.getHTML()
   bridge.loadDocument(headingHTML, 'reopened')
   assert.equal(messages.at(-1).blockStyle, 6)
-  assert.equal(messages.at(-1).html, undefined)
+  assert.equal(messages.at(-1).editRevision, undefined)
   editor.commands.setTextSelection({ from: 1, to: 15 })
   assert.equal(messages.at(-1).blockStyle, null)
   editor.commands.setTextSelection(15)
@@ -428,10 +490,10 @@ test('block style commands apply H1–H6, preserve the selection, and restore pa
 
   assert.equal(bridge.execute('setBlockStyle', 'reopened', 0), true)
   assert.equal(messages.at(-1).blockStyle, 0)
-  assert.equal(messages.at(-1).html, source)
+  assert.equal(editor.getHTML(), source)
   assert.equal(bridge.execute('undo', 'reopened'), true)
   assert.equal(messages.at(-1).blockStyle, 6)
-  assert.equal(messages.at(-1).html, headingHTML)
+  assert.equal(editor.getHTML(), headingHTML)
   editor.destroy()
 })
 
@@ -471,11 +533,11 @@ test('confirmed attachments insert into the current document and survive reopeni
   assert.equal(content[0].textContent, 'Keep this text')
   assert.equal(content[1].getAttribute('src'), '#')
   assert.equal(content[1].dataset.src, source)
-  assert.equal(messages.at(-1).html, undefined, 'native bridge receives the insertion HTML as its result')
+  assert.equal(messages.at(-1).editRevision, undefined, 'native bridge receives the insertion HTML as its result')
 
   mountEditor({ ...configuration, isEditable: true })
   editor.commands.undo()
-  assert.equal(messages.at(-1).html, '<p>Keep this text</p><p>Last paragraph</p>')
+  assert.equal((await bridge.finalizeDocument('draft')).html, '<p>Keep this text</p><p>Last paragraph</p>')
   bridge.loadDocument(html, 'reopened')
   assert.equal(parse(editor.getHTML()).querySelector('img').dataset.src, source)
   bridge.loadDocument('', 'empty')
@@ -506,7 +568,7 @@ test('finalizing waits for composition and captures the corrected DOM even befor
     input.dispatchEvent(new window.CompositionEvent('compositionend', { bubbles: true, data: '日本語' }))
     const expected = { html: '<p>日本語</p>', revision: 1 }
     assert.deepEqual(await snapshot, expected)
-    assert.equal(messages.findLast(message => message.html).revision, expected.revision)
+    assert.equal(messages.findLast(message => message.editRevision).editRevision, expected.revision)
     assert.equal(editor.isEditable, false)
     mountEditor(configuration)
     assert.equal(editor.isEditable, true)
@@ -524,6 +586,7 @@ test('a snapshot captures the latest formatting and keeps the original HTML on u
   mountEditor(configuration)
   const bridge = window.editorBridge
   const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
   try {
     const original = '<p class="original">First</p>'
     bridge.loadDocument(original, 'format')
@@ -567,7 +630,7 @@ test('the format panel keeps the selected text and applies styles without refocu
   const heading = parse(editor.getHTML()).querySelector('h1')
   assert.equal(heading.textContent, 'Format only this')
   assert.equal(heading.querySelector('s').textContent, 'Format')
-  assert.equal(messages.findLast(state => state.html !== undefined).editedCaretTop, 20)
+  assert.equal(messages.findLast(state => state.editRevision !== undefined).editedCaretTop, 20)
 
   assert.equal(bridge.execute('closeFormatPanel', 'format-panel'), true)
   assert.equal(messages.at(-1).formatPanelOpen, false)

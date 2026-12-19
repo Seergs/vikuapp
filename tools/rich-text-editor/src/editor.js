@@ -426,6 +426,9 @@ export function mountEditor(configuration) {
   let originalHTML
   let originalDocument
   let revision = 0
+  let lastSnapshot
+  let snapshotDebounce
+  let snapshotDeadline
   let lastState = ''
   let importing = false
   let insertingImage = false
@@ -436,7 +439,8 @@ export function mountEditor(configuration) {
     if (!importing && !insertingImage && documentID !== null) {
       revision++
       updatePlaceholderVisibility()
-      publish(currentHTML())
+      publish(true)
+      scheduleSnapshot()
     }
   }, {
     labels: configuration.imageLabels,
@@ -486,8 +490,31 @@ export function mountEditor(configuration) {
     input.classList.toggle('is-empty', editor.isEmpty)
   }
 
-  function currentHTML() {
-    return editor.state.doc.eq(originalDocument) ? originalHTML : editor.getHTML()
+  function cancelSnapshotTimers() {
+    clearTimeout(snapshotDebounce)
+    clearTimeout(snapshotDeadline)
+    snapshotDebounce = undefined
+    snapshotDeadline = undefined
+  }
+
+  function captureSnapshot() {
+    cancelSnapshotTimers()
+    if (lastSnapshot?.revision !== revision) {
+      const html = editor.state.doc.eq(originalDocument) ? originalHTML : editor.getHTML()
+      lastSnapshot = { html, revision }
+    }
+    return lastSnapshot
+  }
+
+  function sendSnapshot() {
+    const snapshot = captureSnapshot()
+    window.webkit?.messageHandlers?.editorSnapshot?.postMessage({ documentID, ...snapshot })
+  }
+
+  function scheduleSnapshot() {
+    clearTimeout(snapshotDebounce)
+    snapshotDebounce = setTimeout(sendSnapshot, 250)
+    snapshotDeadline ??= setTimeout(sendSnapshot, 1000)
   }
 
   function setFormatPanelOpen(open) {
@@ -496,7 +523,7 @@ export function mountEditor(configuration) {
     }
   }
 
-  function publish(html) {
+  function publish(edited = false) {
     if (documentID === null || importing || documentID === transitioningDocumentID) return
     const formatPanelOpen = formatPanelKey.getState(editor.state)
     const { selection } = editor.state
@@ -520,13 +547,13 @@ export function mountEditor(configuration) {
         : headingLevels.find(level => editor.isActive('heading', { level })) ?? null,
     }
     const serialized = JSON.stringify(state)
-    if (html === undefined && serialized === lastState) return
+    if (!edited && serialized === lastState) return
     lastState = serialized
-    if (html !== undefined) {
+    if (edited) {
       const editedCaretTop = selection instanceof TextSelection &&
         (formatPanelOpen || (state.focused && selection.empty))
         ? editor.view.coordsAtPos(selection.head).top : undefined
-      window.webkit?.messageHandlers?.editorState?.postMessage({ ...state, html, revision, editedCaretTop })
+      window.webkit?.messageHandlers?.editorState?.postMessage({ ...state, editRevision: revision, editedCaretTop })
     } else {
       window.webkit?.messageHandlers?.editorState?.postMessage(state)
     }
@@ -541,6 +568,8 @@ export function mountEditor(configuration) {
 
   window.editorBridge.editor = editor
   function importDocument(html, id) {
+    cancelSnapshotTimers()
+    lastSnapshot = undefined
     importing = true
     toolbarActive = false
     documentID = null
@@ -620,7 +649,7 @@ export function mountEditor(configuration) {
     toolbarActive = false
     setFormatPanelOpen(false)
     publish()
-    return { html: currentHTML(), revision }
+    return captureSnapshot()
   }
   window.editorBridge.insertImage = (id, source) => {
     if (id !== documentID || transitioningDocumentID !== null || !source) return null
@@ -640,7 +669,7 @@ export function mountEditor(configuration) {
     updatePlaceholderVisibility()
     publish()
     // The native caller receives the edit before it enables Save again.
-    return { html: currentHTML(), revision }
+    return captureSnapshot()
   }
   window.editorBridge.execute = (name, id, blockStyle) => {
     if (documentID === null || id !== documentID || !editor.isEditable) return false
@@ -690,6 +719,7 @@ export function mountEditor(configuration) {
     publish()
   })
   editor.on('blur', () => publish())
+  editor.on('destroy', cancelSnapshotTimers)
   root.addEventListener('click', event => {
     if (event.target.closest('a')) event.preventDefault()
   })

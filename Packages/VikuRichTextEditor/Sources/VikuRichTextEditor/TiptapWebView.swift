@@ -44,6 +44,11 @@ struct TiptapWebView {
         private var finalizationRequest: UUID?
         private var lastFinalizationID: UUID?
         private var latestRevision = 0
+        private var latestEditRevision = 0
+        private var hasPendingSnapshot: Bool {
+            latestEditRevision > latestRevision
+        }
+
         private var pendingCommands: Set<UUID> = []
         private var requestedInitialFocus = false
         private var editorState: TiptapEditorState?
@@ -65,6 +70,7 @@ struct TiptapWebView {
             let settings = WKWebViewConfiguration()
             settings.websiteDataStore = .nonPersistent()
             settings.userContentController.add(self, name: "editorState")
+            settings.userContentController.add(self, name: "editorSnapshot")
             settings.userContentController.add(self, name: "editorTableControls")
             settings.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "editorImage")
             settings.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "editorCopyCode")
@@ -166,7 +172,7 @@ struct TiptapWebView {
             ) { [weak self] result in
                 guard let self, !stopped, id == document.id, request == finalizationRequest else { return }
                 let captured = snapshot(from: result).map { snapshot in
-                    guard snapshot.revision >= latestRevision else { return false }
+                    guard snapshot.revision >= max(latestRevision, latestEditRevision) else { return false }
                     receive(snapshot)
                     return true
                 } ?? false
@@ -175,16 +181,18 @@ struct TiptapWebView {
         }
 
         private func snapshot(from result: Result<Any, any Error>) -> TiptapDocumentSnapshot? {
-            guard let value = try? result.get(), JSONSerialization.isValidJSONObject(value),
-                  let data = try? JSONSerialization.data(withJSONObject: value)
-            else { return nil }
-            return try? JSONDecoder().decode(TiptapDocumentSnapshot.self, from: data)
+            guard let value = (try? result.get()) as? [String: Any] else { return nil }
+            return TiptapDocumentSnapshot(value)
         }
 
         private func receive(_ snapshot: TiptapDocumentSnapshot) {
             guard snapshot.revision > latestRevision else { return }
+            let wasPending = hasPendingSnapshot
             latestRevision = snapshot.revision
             onUpdate(.event(.changed(documentID: document.id, html: snapshot.html)))
+            if wasPending, !hasPendingSnapshot {
+                onUpdate(.event(.snapshotPending(documentID: document.id, isPending: false)))
+            }
         }
 
         private func insertImage(_ request: RichTextEditor.ImageInsertion?, in webView: WKWebView) {
@@ -228,26 +236,37 @@ struct TiptapWebView {
 
         func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
             guard !stopped, message.frameInfo.isMainFrame, let webView = message.webView,
-                  webView.url == TiptapAssets.indexURL,
-                  let data = try? JSONSerialization.data(withJSONObject: message.body)
+                  webView.url == TiptapAssets.indexURL
             else { return }
 
-            if message.name == "editorTableControls" {
-                receiveTableControls(data, in: webView)
+            if message.name == "editorSnapshot" {
+                guard loadingDocumentID == document.id, readyDocumentID == document.id,
+                      let body = message.body as? [String: Any],
+                      let id = body["documentID"] as? String, UUID(uuidString: id) == document.id,
+                      let snapshot = TiptapDocumentSnapshot(body)
+                else { return }
+                receive(snapshot)
                 return
             }
+            guard let data = try? JSONSerialization.data(withJSONObject: message.body) else { return }
+            if message.name == "editorTableControls" {
+                receiveTableControls(data, in: webView)
+            } else {
+                receiveEditorState(data, in: webView)
+            }
+        }
+
+        private func receiveEditorState(_ data: Data, in webView: WKWebView) {
             guard var state = try? JSONDecoder().decode(TiptapEditorState.self, from: data),
                   state.documentID == document.id, state.documentID == loadingDocumentID
             else { return }
 
-            let html = state.html
-            let revision = state.revision
-            state.html = nil
-            state.revision = nil
+            let editRevision = state.editRevision
+            state.editRevision = nil
             #if os(iOS)
             if let editorView = webView as? EditorWebView {
                 editorView.updateEditingState(focused: state.focused, formatPanelOpen: state.formatPanelOpen)
-                if html != nil {
+                if editRevision != nil {
                     editorView.recordEditedCaret(top: state.editedCaretTop)
                 }
             }
@@ -259,8 +278,12 @@ struct TiptapWebView {
                 onUpdate(.event(.ready(documentID: state.documentID)))
             }
             onUpdate(.presentation(state))
-            if let html, let revision {
-                receive(TiptapDocumentSnapshot(revision: revision, html: html))
+            if let editRevision, editRevision > latestEditRevision {
+                let wasPending = hasPendingSnapshot
+                latestEditRevision = editRevision
+                if !wasPending, hasPendingSnapshot {
+                    onUpdate(.event(.snapshotPending(documentID: document.id, isPending: true)))
+                }
             }
         }
 
@@ -366,6 +389,7 @@ struct TiptapWebView {
             loadingDocumentID = id
             readyDocumentID = nil
             latestRevision = 0
+            latestEditRevision = 0
             webView.callAsyncJavaScript(
                 "await window.editorBridge.loadDocument(html, documentID, animate)",
                 arguments: ["html": document.html, "documentID": id.uuidString, "animate": animatesDocumentReplacement],
@@ -411,6 +435,7 @@ struct TiptapWebView {
             webView.stopLoading()
             let controller = webView.configuration.userContentController
             controller.removeScriptMessageHandler(forName: "editorState")
+            controller.removeScriptMessageHandler(forName: "editorSnapshot")
             controller.removeScriptMessageHandler(forName: "editorTableControls")
             controller.removeScriptMessageHandler(forName: "editorImage", contentWorld: .page)
             controller.removeScriptMessageHandler(forName: "editorCopyCode", contentWorld: .page)

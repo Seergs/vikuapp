@@ -34,6 +34,8 @@ public struct RichTextEditor: View {
 
     public enum Event: Sendable, Equatable {
         case ready(documentID: UUID)
+        /// True while WebKit has an edit newer than the latest emitted HTML.
+        case snapshotPending(documentID: UUID, isPending: Bool)
         /// Emitted for edits only. Initial HTML normalization never emits this event.
         case changed(documentID: UUID, html: String)
         /// The caller can recreate the view with its latest HTML to retry.

@@ -34,6 +34,12 @@ final class DescriptionEditSession: Identifiable {
     private(set) var phase: Phase = .checkingDraft
     private(set) var focusesEmptyDescription = false
     private(set) var draft: TaskDescriptionDraft?
+    private(set) var hasPendingSnapshot = false
+
+    var hasEdits: Bool {
+        draft != nil || hasPendingSnapshot
+    }
+
     private var draftWriteFailure: DraftStatus?
     private var storedDraft: TaskDescriptionDraft?
     private var restoredRevision: UUID?
@@ -96,6 +102,7 @@ final class DescriptionEditSession: Identifiable {
 
     private func openDescription(_ html: String?, originalHTML: String?) {
         self.originalHTML = originalHTML
+        hasPendingSnapshot = false
         document = RichTextEditor.Document(html: html ?? "")
         phase = .loadingEditor
     }
@@ -118,10 +125,13 @@ final class DescriptionEditSession: Identifiable {
         case let .ready(documentID)
             where documentID == document.id && (phase == .loadingEditor || phase == .replacingDescription):
             phase = .ready
+        case let .snapshotPending(documentID, isPending) where documentID == document.id && phase == .ready:
+            hasPendingSnapshot = isPending
         case let .changed(documentID, html) where documentID == document.id && phase == .ready && !isDiscarding:
             updateDraft(canonicalHTML(html))
             persistDraft()
         case let .failed(documentID) where documentID == document.id:
+            hasPendingSnapshot = false
             phase = .editorUnavailable
         default:
             break
@@ -164,7 +174,7 @@ final class DescriptionEditSession: Identifiable {
         while let writer = draftWriter {
             await writer.value
         }
-        return draft == storedDraft
+        return !hasPendingSnapshot && draft == storedDraft
     }
 
     /// Save waits for the current revision. Events delivered during the commit

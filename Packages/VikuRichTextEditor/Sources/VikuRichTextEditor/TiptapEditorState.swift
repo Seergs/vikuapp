@@ -1,6 +1,6 @@
 import Foundation
 
-/// Editor presentation and the current HTML draft; no credentials enter WebKit.
+/// Editor presentation and lightweight edit notifications; no credentials enter WebKit.
 struct TiptapEditorState: Decodable, Equatable {
     let focused: Bool
     let toolbarActive: Bool
@@ -13,8 +13,7 @@ struct TiptapEditorState: Decodable, Equatable {
     let availableCommands: Set<TiptapFormattingButton>
     let blockStyle: TiptapBlockStyle?
     let documentID: UUID
-    var html: String?
-    var revision: Int?
+    var editRevision: Int?
     var editedCaretTop: CGFloat?
 
     enum ToolbarMode {
@@ -35,9 +34,15 @@ struct TiptapEditorState: Decodable, Equatable {
     }
 }
 
-struct TiptapDocumentSnapshot: Decodable {
+struct TiptapDocumentSnapshot {
     let revision: Int
     let html: String
+
+    init?(_ value: [String: Any]) {
+        guard let revision = value["revision"] as? Int, let html = value["html"] as? String else { return nil }
+        self.revision = revision
+        self.html = html
+    }
 }
 
 enum TiptapBlockStyle: Int, Decodable {
