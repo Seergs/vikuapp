@@ -855,7 +855,10 @@ Open threads:
   description, with a separate status and Continue action for any draft.
   Draft revisions carry their edit time and are stored per account and local
   task UUID, so assigning a remote ID leaves the draft attached to its task.
-  Edits write promptly and coalesce while a local write is in progress.
+  WebKit sends lightweight edit state immediately and emits a complete HTML
+  snapshot after a 250 ms pause or 1 second of continuous editing. Local
+  snapshots coalesce while a write is in progress. Save and Close capture the
+  latest HTML directly from WebKit and wait for the local draft to persist.
   Closing the sheet offers to keep or discard a draft. Save checks the
   draft revision and the task description in the same
   transaction that updates the cached task, queues its edit and clears the

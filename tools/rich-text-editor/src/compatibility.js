@@ -1,6 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core'
 import { Fragment, Slice } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { AddMarkStep, RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform'
 import { TaskItem } from '@tiptap/extension-list'
 import Blockquote from '@tiptap/extension-blockquote'
 import { TableCell, TableHeader } from '@tiptap/extension-table'
@@ -20,6 +21,20 @@ function pastedContent(fragment) {
       : node.copy(content))
   })
   return Fragment.fromArray(nodes)
+}
+
+function canChangeChecklistIdentity(step, doc) {
+  if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) return false
+  if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd) return true
+  const from = doc.resolve(step.from)
+  const to = doc.resolve(step.to)
+  // Replacing text within a single textblock keeps all enclosing checklist items.
+  if (!from.parent.isTextblock || !from.sameParent(to)) return true
+  const { content } = step.slice
+  for (let index = 0; index < content.childCount; index++) {
+    if (!content.child(index).isText) return true
+  }
+  return false
 }
 
 export const IdentifiedTaskItem = TaskItem.extend({
@@ -71,8 +86,10 @@ export const IdentifiedTaskItem = TaskItem.extend({
           // go through this clipboard hook.
           transformPasted: slice => new Slice(pastedContent(slice.content), slice.openStart, slice.openEnd),
         },
-        appendTransaction(transactions, oldState, state) {
-          if (!transactions.some(transaction => transaction.docChanged)) return null
+        appendTransaction(transactions, _oldState, state) {
+          if (!transactions.some(transaction => transaction.steps.some(
+            (step, index) => canChangeChecklistIdentity(step, transaction.docs[index]),
+          ))) return null
           const used = new Set()
           const repair = []
           state.doc.descendants((node, position) => {

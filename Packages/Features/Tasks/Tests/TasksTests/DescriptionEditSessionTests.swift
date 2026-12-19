@@ -7,6 +7,28 @@ import VikunjaCore
 @MainActor
 struct DescriptionEditSessionTests {
     @Test
+    func `pending editor changes are actionable before the local draft arrives`() async {
+        let repository = DraftRepository()
+        let session = await openEditor(repository)
+        let documentID = session.document.id
+
+        session.receive(.snapshotPending(documentID: UUID(), isPending: true))
+        #expect(!session.hasEdits)
+
+        session.receive(.snapshotPending(documentID: documentID, isPending: true))
+        #expect(session.hasEdits)
+        #expect(session.draft == nil)
+        let flushedEarly = await session.flushDraft()
+        #expect(!flushedEarly)
+
+        session.receive(.changed(documentID: documentID, html: "<p>Latest</p>"))
+        session.receive(.snapshotPending(documentID: documentID, isPending: false))
+        let flushed = await session.flushDraft()
+        #expect(flushed)
+        #expect(session.draft?.html == "<p>Latest</p>")
+    }
+
+    @Test
     func `the editor opens a stored draft directly and changes its note after a new write`() async throws {
         let repository = DraftRepository()
         let session = await openEditor(repository)
