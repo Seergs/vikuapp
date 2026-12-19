@@ -17,6 +17,7 @@ struct AttachmentSourceModifier: ViewModifier {
     /// Called when a picker closes, or the camera can't open, without a file to read.
     var onCancel: (@MainActor () -> Void)?
     @State private var isShowingFileImporter = false
+    @State private var receivedFileResult = false
     @State private var isShowingPhotos = false
     @State private var selectedPhoto: PhotosPickerItem?
     #if os(iOS)
@@ -27,7 +28,7 @@ struct AttachmentSourceModifier: ViewModifier {
     #endif
 
     func body(content: Content) -> some View {
-        content
+        reportingCancellation(content)
             .confirmationDialog(
                 Text("Add Attachment", bundle: .module),
                 isPresented: isChoosingAttachmentSource ?? .constant(false),
@@ -55,11 +56,6 @@ struct AttachmentSourceModifier: ViewModifier {
                 preferredItemEncoding: .current,
             )
             .task(id: selectedPhoto) { await importPhoto() }
-            .onChange(of: isShowingPhotos) { _, isShowing in
-                if !isShowing {
-                    Task { await reportPhotosDismissal() }
-                }
-            }
             #if os(iOS)
             .fullScreenCover(isPresented: $isShowingCamera, onDismiss: attachCapturedPhoto) {
                 AttachmentCamera { capture in
@@ -102,6 +98,7 @@ struct AttachmentSourceModifier: ViewModifier {
     }
 
     private func importFile(_ result: Result<[URL], any Error>) {
+        receivedFileResult = true
         switch result {
         case let .success(urls):
             guard let url = urls.first else {
@@ -119,6 +116,31 @@ struct AttachmentSourceModifier: ViewModifier {
             } else {
                 onReadFailure()
             }
+        }
+    }
+
+    /// Neither system picker reports a cancellation, so infer one from a dismissal without a result.
+    private func reportingCancellation(_ content: Content) -> some View {
+        content
+            .onChange(of: isShowingFileImporter) { _, isShowing in
+                if isShowing {
+                    receivedFileResult = false
+                } else {
+                    Task { await reportFileImporterDismissal() }
+                }
+            }
+            .onChange(of: isShowingPhotos) { _, isShowing in
+                if !isShowing {
+                    Task { await reportPhotosDismissal() }
+                }
+            }
+    }
+
+    private func reportFileImporterDismissal() async {
+        // iOS closes the file importer without calling its completion when the person cancels.
+        await Task.yield()
+        if !receivedFileResult {
+            onCancel?()
         }
     }
 
