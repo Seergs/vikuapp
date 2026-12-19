@@ -1447,6 +1447,10 @@ private extension BundledEditorTests {
     """
 }
 
+/// Guards against a WebView that never loads. Tests run many WebViews in parallel, so a
+/// busy CI runner can take well over 15 seconds to load one that works.
+private let webViewLoadTimeout = Duration.seconds(60)
+
 @MainActor
 private final class WebViewTestHost: NSObject, WKNavigationDelegate {
     private let webView: WKWebView
@@ -1465,7 +1469,7 @@ private final class WebViewTestHost: NSObject, WKNavigationDelegate {
         try await withCheckedThrowingContinuation { continuation in
             loading = continuation
             timeout = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                do { try await Task.sleep(for: webViewLoadTimeout) } catch { return }
                 self?.finish(.failure(URLError(.timedOut)))
             }
             webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
@@ -1517,7 +1521,7 @@ private final class EditorEvents {
     var values: [RichTextEditor.Event] = []
 
     func wait(for event: RichTextEditor.Event) async throws {
-        let deadline = ContinuousClock.now + .seconds(15)
+        let deadline = ContinuousClock.now + webViewLoadTimeout
         while !values.contains(event) {
             if ContinuousClock.now >= deadline {
                 throw URLError(.timedOut)
