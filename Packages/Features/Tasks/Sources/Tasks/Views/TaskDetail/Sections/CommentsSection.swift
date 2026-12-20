@@ -15,7 +15,6 @@ struct CommentsSection: View {
     var isComposerFocused: FocusState<Bool>.Binding
     @State private var draft = ""
     @State private var isSubmitting = false
-    @State private var isRetrying = false
 
     @Environment(\.vikuPalette) private var palette
 
@@ -32,18 +31,6 @@ struct CommentsSection: View {
                     Text(verbatim: notice)
                         .font(VikuFont.caption)
                         .foregroundStyle(palette.textTertiary)
-                    if !isRetrying, viewModel.canRetryCommentsDownload {
-                        Button {
-                            isRetrying = true
-                            Task {
-                                await viewModel.retryCommentsDownload()
-                                isRetrying = false
-                            }
-                        } label: {
-                            Text("Retry", bundle: .module)
-                        }
-                        .font(VikuFont.subheadline)
-                    }
                 }
 
                 if comments.isEmpty, notice == nil {
@@ -72,10 +59,7 @@ struct CommentsSection: View {
     }
 
     private var visibleNotice: String? {
-        if isRetrying {
-            return String(localized: "Retrying…", bundle: .module)
-        }
-        return viewModel.isLoadingComments ? nil : viewModel.commentsNotice
+        viewModel.isLoadingComments ? nil : viewModel.commentsNotice
     }
 
     private func submitComment() {
