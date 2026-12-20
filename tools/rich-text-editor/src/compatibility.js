@@ -53,8 +53,9 @@ export const IdentifiedTaskItem = TaskItem.extend({
         editor.commands.command(({ tr }) => {
           const position = getPos()
           const item = position === undefined ? null : tr.doc.nodeAt(position)
-          if (!item || item.type !== props.node.type) return false
+          if (!item || item.type !== props.node.type || item.attrs.checked === checkbox.checked) return false
           tr.setNodeMarkup(position, undefined, { ...item.attrs, checked: checkbox.checked })
+          tr.setMeta('editorFeedback', 'checklistToggled')
           return true
         })
       }, true)

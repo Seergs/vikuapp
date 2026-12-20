@@ -747,7 +747,19 @@ export function mountEditor(configuration) {
   }
   editor.on('transaction', ({ transaction }) => {
     updateCodeKeyboard()
-    if (!transaction.docChanged) publish()
+    if (!transaction.docChanged) {
+      publish()
+      return
+    }
+    if (documentID === null || transitioningDocumentID !== null || !editor.isEditable) return
+
+    let action = transaction.getMeta('editorFeedback')
+    // Tiptap tags applied input rules for undo. Imports, paste rules, and
+    // formatting commands do not carry that tag.
+    if (!action && editor.state.plugins.some(plugin => plugin.spec.isInputRules && transaction.getMeta(plugin))) {
+      action = 'markdownShortcutConverted'
+    }
+    if (action) window.webkit?.messageHandlers?.editorFeedback?.postMessage({ documentID, action })
   })
   editor.on('focus', () => {
     // Native menus can blur WebKit without ending the editing interaction.
