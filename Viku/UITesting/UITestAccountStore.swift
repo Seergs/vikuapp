@@ -2,7 +2,9 @@
 import Foundation
 import VikunjaCore
 
-/// Stores fixture credentials in the isolated run directory.
+/// Stores fixture credentials in the isolated run directory. Adding accounts
+/// is refused unless the caller opts in: fake-server runs only know their
+/// seeded instances, while real-server runs connect through onboarding.
 actor UITestAccountStore: AccountStoreProtocol {
     private nonisolated struct State: Codable, Sendable {
         var accounts: [InstanceAccount]
@@ -17,11 +19,13 @@ actor UITestAccountStore: AccountStoreProtocol {
 
     private let file: UITestStateFile<State>
     private var state: State
+    private let allowsAddingAccounts: Bool
 
-    init(directory: URL, seed: UITestScenario?) throws {
+    init(directory: URL, seed: UITestScenario?, allowsAddingAccounts: Bool = false) throws {
         let file = UITestStateFile<State>(url: directory.appendingPathComponent("accounts.json"))
         self.state = try file.load(seed: seed.map(State.init))
         self.file = file
+        self.allowsAddingAccounts = allowsAddingAccounts
     }
 
     func fetchAccounts() async throws -> [InstanceAccount] {
@@ -32,8 +36,19 @@ actor UITestAccountStore: AccountStoreProtocol {
         state.accounts.first { $0.id == state.activeID } ?? state.accounts.first
     }
 
+    /// Mirrors `KeychainAccountStore.addAccount`: identity guards, then the
+    /// new account becomes active.
     func addAccount(_ account: InstanceAccount, token: String) async throws {
-        throw UITestFixtureError.unsupported("Adding accounts")
+        guard allowsAddingAccounts else { throw UITestFixtureError.unsupported("Adding accounts") }
+        guard !state.accounts.contains(where: { $0.id == account.id }) else {
+            throw ConnectionIdentityError.sessionChanged
+        }
+        guard let userID = account.userID, userID > 0 else { throw ConnectionIdentityError.unverifiedUser }
+        try file.update(&state) {
+            $0.accounts.append(account)
+            $0.credentials[account.id] = token
+            $0.activeID = account.id
+        }
     }
 
     func updateAccount(_ account: InstanceAccount, token: String?) async throws {
