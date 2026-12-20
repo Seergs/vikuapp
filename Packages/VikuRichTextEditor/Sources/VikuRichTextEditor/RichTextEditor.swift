@@ -1,5 +1,6 @@
 import SwiftUI
 import VikuDesignSystem
+import VikunjaCore
 #if os(iOS)
 import UIKit
 #endif
@@ -53,6 +54,7 @@ public struct RichTextEditor: View {
     private let imageInsertion: ImageInsertion?
     private let finalizationRequest: UUID?
     private let imageMenu: AnyView?
+    private let hapticPresenter: HapticFeedbackPresenting
     private let onEvent: @MainActor (Event) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -69,7 +71,6 @@ public struct RichTextEditor: View {
     @State private var showsLinkSheet = false
     @State private var linkRequestPending = false
     @State private var linkResult: TiptapLinkResult?
-    @State private var linkInsertionCount = 0
     @State private var floatingToolbarHeight: CGFloat = 0
     #if os(iOS)
     @State private var bottomExtension: CGFloat = 0
@@ -86,6 +87,7 @@ public struct RichTextEditor: View {
         imageInsertion: ImageInsertion? = nil,
         finalizationRequest: UUID? = nil,
         imageMenu: AnyView? = nil,
+        hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
         onEvent: @escaping @MainActor (Event) -> Void,
     ) {
         self.document = document
@@ -96,6 +98,7 @@ public struct RichTextEditor: View {
         self.imageInsertion = imageInsertion
         self.finalizationRequest = finalizationRequest
         self.imageMenu = imageMenu
+        self.hapticPresenter = hapticPresenter
         self.onEvent = onEvent
     }
 
@@ -121,6 +124,7 @@ public struct RichTextEditor: View {
             focusesEmptyDocument: focusesEmptyDocument,
             animatesDocumentReplacement: animatesDocumentReplacement && !reduceMotion,
             loadImagePreview: loadImagePreview,
+            hapticPresenter: hapticPresenter,
             onUpdate: receive,
         )
         .background(palette.pageBackground)
@@ -152,7 +156,6 @@ public struct RichTextEditor: View {
             linkRequestPending = false
             showsLinkSheet = false
         }
-        .vikuHaptic(.selection, trigger: linkInsertionCount)
         .sheet(isPresented: $showsLinkSheet, onDismiss: resumeAfterLink) {
             if let linkContext {
                 TiptapLinkSheet(context: linkContext, result: $linkResult, isSubmitting: linkRequestPending) {
@@ -235,7 +238,7 @@ public struct RichTextEditor: View {
             linkResult = result
             if result == .applied {
                 if let linkContext, linkContext.href == nil {
-                    linkInsertionCount += 1
+                    hapticPresenter.play(.selection)
                 }
                 showsLinkSheet = false
             }

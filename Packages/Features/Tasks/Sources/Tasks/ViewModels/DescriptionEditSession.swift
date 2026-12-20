@@ -25,6 +25,12 @@ final class DescriptionEditSession: Identifiable {
         case writeConflict
     }
 
+    enum SaveOutcome: Equatable {
+        case draftNotSaved
+        case unchanged
+        case saved(shouldClose: Bool)
+    }
+
     let id = UUID()
     let taskID: EntityID
     private let repository: TaskDescriptionDraftRepositoryProtocol
@@ -181,10 +187,11 @@ final class DescriptionEditSession: Identifiable {
     /// become a new draft against the description that just committed.
     func save(
         replacing expectedHTML: String?, commit: (TaskDescriptionDraft, String?) async throws -> Void,
-    ) async throws -> Bool {
-        guard await flushDraft() else { return false }
+    ) async throws -> SaveOutcome {
+        let flushed = await flushDraft()
         try Task.checkCancellation()
-        guard let saved = draft else { return true }
+        guard flushed else { return .draftNotSaved }
+        guard let saved = draft else { return .unchanged }
 
         isSaving = true
         defer {
@@ -197,7 +204,7 @@ final class DescriptionEditSession: Identifiable {
         draft = nil
         originalHTML = saved.html
         updateDraft(latestHTML)
-        return draft == nil
+        return .saved(shouldClose: draft == nil)
     }
 
     private func updateDraft(_ html: String?) {

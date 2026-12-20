@@ -138,7 +138,13 @@ export function installTableControls(editor, currentDocumentID) {
       const actions = cellActions(state, findTable(state.selection.$head), axes[axis])
       if (!Object.hasOwn(actions, action) || !actions[action]) return false
       editor.view.focus()
-      actions[action](transaction => editor.view.dispatch(closeHistory(transaction).scrollIntoView()))
+      actions[action](transaction => {
+        if (action === 'remove') transaction.setMeta('editorFeedback', 'tableContentRemoved')
+        if (action === 'insertBefore' || action === 'insertAfter') {
+          transaction.setMeta('editorFeedback', 'tableAxisInserted')
+        }
+        editor.view.dispatch(closeHistory(transaction).scrollIntoView())
+      })
       return true
     },
   }
@@ -168,7 +174,7 @@ class EditorTableView extends TableView {
       const row = axis === axes.row ? index : top
       const column = axis === axes.column ? index : left
       selectCell(transaction, table, row, column)
-      view.dispatch(transaction.scrollIntoView())
+      view.dispatch(transaction.setMeta('editorFeedback', 'tableAxisInserted').scrollIntoView())
 
       if (axis === axes.column) {
         // Keep the adjacent append button reachable for another tap.
@@ -276,6 +282,28 @@ class EditorTableView extends TableView {
 export const EditorTable = Table.extend({
   addOptions() {
     return { ...this.parent(), labels: undefined, getBottomOcclusion: () => 0 }
+  },
+
+  addCommands() {
+    const commands = this.parent()
+    const withFeedback = (command, action) => () => props => {
+      const stepCount = props.tr.steps.length
+      const result = commands[command]()(props)
+      if (result && props.dispatch && props.tr.steps.length > stepCount) {
+        props.tr.setMeta('editorFeedback', action)
+      }
+      return result
+    }
+    return {
+      ...commands,
+      addColumnBefore: withFeedback('addColumnBefore', 'tableAxisInserted'),
+      addColumnAfter: withFeedback('addColumnAfter', 'tableAxisInserted'),
+      addRowBefore: withFeedback('addRowBefore', 'tableAxisInserted'),
+      addRowAfter: withFeedback('addRowAfter', 'tableAxisInserted'),
+      deleteColumn: withFeedback('deleteColumn', 'tableContentRemoved'),
+      deleteRow: withFeedback('deleteRow', 'tableContentRemoved'),
+      deleteTable: withFeedback('deleteTable', 'tableContentRemoved'),
+    }
   },
 
   addNodeView() {
