@@ -136,6 +136,37 @@ final class AppContainer {
         return url
     }()
 
+    /// The app's single browser session for signing in through an instance's
+    /// own OAuth authorization server (Vikunja 2.3.0+). See
+    /// `OAuthWebAuthenticator`.
+    let oauthAuthenticator: OAuthAuthorizing = OAuthWebAuthenticator()
+    /// Identifies Viku to an instance's OAuth server. Vikunja doesn't register
+    /// clients, so nothing has to be configured on the server for it.
+    let oauthClientID = "viku-ios"
+    /// Vikunja only accepts redirect URIs with a `vikunja-` prefixed scheme, so
+    /// this can't reuse the `viku://` deep-link scheme: it prefixes it instead
+    /// (`vikunja-viku://`, `vikunja-viku-dev://` in Debug). The browser
+    /// session captures the redirect itself, so the scheme needs no
+    /// `Info.plist` registration, and admins don't register it anywhere.
+    let oauthRedirectURI: URL = {
+        guard let url = URL(string: "vikunja-\(VikuWidgetConfig.urlScheme)://oauth-callback") else {
+            fatalError("oauth redirect URI scheme is invalid")
+        }
+        return url
+    }()
+
+    /// The OAuth sign-in for the instance at `baseURL`.
+    func makeOAuthLoginCoordinator(baseURL: URL) -> OAuthLoginCoordinator {
+        OAuthLoginCoordinator(
+            baseURL: baseURL,
+            authService: clientFactory.makeAuthService(baseURL: baseURL),
+            capabilityProvider: clientFactory.makeCapabilityProvider(baseURL: baseURL),
+            authorizer: oauthAuthenticator,
+            clientID: oauthClientID,
+            redirectURI: oauthRedirectURI,
+        )
+    }
+
     /// The app's single task sort preference store, read/written by project
     /// overview view models.
     let taskSortStore: TaskSortStore
