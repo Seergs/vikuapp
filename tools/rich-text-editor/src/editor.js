@@ -402,6 +402,35 @@ function installCodeKeyboard(editor, refreshNativeKeyboard) {
   return update
 }
 
+// Inserts an image at the end of the selection and leaves the caret right after it.
+// Selected text is kept. A code block cannot hold an image, so it stays whole and
+// the image follows the entire block.
+export function imageInsertion(state, source) {
+  const { schema, selection } = state
+  const image = schema.nodes.image.create({ src: '#', 'data-src': source })
+  const $end = selection.$to
+  let position = selection.to
+  if ($end.parent.isTextblock && $end.parent.type.spec.code) position = $end.after()
+  const tr = state.tr
+  const $position = state.doc.resolve(position)
+  if ($position.parent.isTextblock) {
+    if ($position.parentOffset === 0) {
+      position = $position.before()
+    } else if ($position.parentOffset === $position.parent.content.size) {
+      position = $position.after()
+    } else {
+      // Split the paragraph, heading or cell text at the caret.
+      tr.split(position)
+      position += 1
+    }
+  }
+  tr.insert(position, image)
+  const after = position + image.nodeSize
+  const next = tr.doc.resolve(after).nodeAfter
+  if (!next?.isTextblock) tr.insert(after, schema.nodes.paragraph.create())
+  return tr.setSelection(TextSelection.create(tr.doc, after + 1))
+}
+
 export function mountEditor(configuration) {
   for (const [key, value] of Object.entries(configuration.theme)) {
     document.documentElement.style.setProperty(`--${key}`, value)
@@ -654,13 +683,13 @@ export function mountEditor(configuration) {
   window.editorBridge.insertImage = (id, source) => {
     if (id !== documentID || transitioningDocumentID !== null || !source) return null
     const before = editor.state.doc
-    // Keep selected text and use the selection retained while the native picker is open.
     insertingImage = true
     try {
-      editor.commands.insertContentAt(editor.state.selection.to, {
-        type: 'image',
-        attrs: { src: '#', 'data-src': source },
-      })
+      const tr = imageInsertion(editor.state, source)
+      // An editing session reveals the caret when it resumes, above the keyboard and toolbar.
+      editor.view.dispatch(toolbarActive ? tr : tr.scrollIntoView())
+    } catch {
+      return null
     } finally {
       insertingImage = false
     }
@@ -670,6 +699,14 @@ export function mountEditor(configuration) {
     publish()
     // The native caller receives the edit before it enables Save again.
     return captureSnapshot()
+  }
+  window.editorBridge.resumeEditing = id => {
+    if (id !== documentID || !editor.isEditable || !toolbarActive) return false
+    // A native picker or dialog ended the keyboard session, not the editing interaction.
+    if (!formatPanelKey.getState(editor.state)) editor.view.focus()
+    focusReveal.revealPanelSelection()
+    publish()
+    return true
   }
   window.editorBridge.execute = (name, id, blockStyle) => {
     if (documentID === null || id !== documentID || !editor.isEditable) return false

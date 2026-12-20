@@ -24,6 +24,11 @@ struct EditDescriptionSheet: View {
     @State private var submission = TaskComposerSubmission()
     @State private var imageUpload = TaskComposerSubmission()
     @State private var imageSource: AttachmentSource?
+    /// The editor stays paused from the source menu until the picker closes, so the
+    /// keyboard returns once, after the image flow ends.
+    @State private var isPickingImage = false
+    @State private var showsUploadCloseOptions = false
+    @State private var closesAfterUpload = false
     @State private var imageInsertion: RichTextEditor.ImageInsertion?
     @State private var pendingImage: PendingImage?
     @State private var imageError: String?
@@ -68,8 +73,14 @@ struct EditDescriptionSheet: View {
     }
 
     private var isBusy: Bool {
-        submission.isSubmitting || imageUpload.isSubmitting || imageInsertion != nil
+        submission.isSubmitting || imageUpload.isSubmitting || imageInsertion != nil || isPickingImage
             || finalization != nil || isClosingOrDiscarding || session.phase == .replacingDescription
+    }
+
+    /// An upload can stop until its image reaches the editor.
+    private var canStopImageUpload: Bool {
+        imageUpload.isSubmitting && imageInsertion == nil && !isPickingImage && !closesAfterUpload
+            && !submission.isSubmitting && finalization == nil && !isClosingOrDiscarding
     }
 
     private var canSave: Bool {
@@ -96,7 +107,7 @@ struct EditDescriptionSheet: View {
                             .fontWeight(.semibold)
                     }
                     .accessibilityLabel(Text("Cancel", bundle: .module))
-                    .disabled(isBusy)
+                    .disabled(isBusy && !canStopImageUpload)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if submission.showsProgress {
@@ -132,6 +143,20 @@ struct EditDescriptionSheet: View {
                 Button(role: .cancel) {} label: {
                     Text("Cancel", bundle: .module)
                 }
+            }
+            .confirmationDialog(
+                Text("Image Still Uploading", bundle: .module),
+                isPresented: $showsUploadCloseOptions,
+                titleVisibility: .visible,
+            ) {
+                Button(role: .destructive, action: stopImageUploadAndClose) {
+                    Text("Stop Upload and Close", bundle: .module)
+                }
+                Button(role: .cancel) {} label: {
+                    Text("Keep Uploading", bundle: .module)
+                }
+            } message: {
+                Text("If you close now, the image won't be added to the description.", bundle: .module)
             }
             .alert(
                 Text("Description Changed", bundle: .module),
@@ -169,9 +194,11 @@ struct EditDescriptionSheet: View {
             imagesOnly: true,
             onPick: pickImage,
             onReadFailure: {
+                isPickingImage = false
                 pendingImage = nil
                 reportImageError(TaskDetailViewModel.DescriptionImageUploadError.unreadable)
             },
+            onCancel: { isPickingImage = false },
         ))
         .presentationDetents([.large])
         .presentationBackground(palette.pageBackground)
@@ -201,6 +228,11 @@ struct EditDescriptionSheet: View {
             if previous == .replacingDescription, phase != .replacingDescription {
                 draftStatusDuringDiscard = nil
             }
+        }
+        .onChange(of: imageUpload.isSubmitting) { _, isSubmitting in
+            guard !isSubmitting, closesAfterUpload else { return }
+            closesAfterUpload = false
+            closeEditor()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -397,8 +429,13 @@ struct EditDescriptionSheet: View {
     @ViewBuilder
     private var imageStatus: some View {
         if imageUpload.showsProgress {
-            ProgressView {
-                Text("Uploading image…", bundle: .module)
+            HStack(spacing: VikuSpacing.sm) {
+                ProgressView {
+                    Text("Uploading image…", bundle: .module)
+                }
+                if canStopImageUpload {
+                    Button(String(localized: "Stop Upload", bundle: .module), action: stopImageUpload)
+                }
             }
             .font(VikuFont.footnote)
             .padding(VikuSpacing.sm)
@@ -431,12 +468,14 @@ struct EditDescriptionSheet: View {
             }
         } onSuccess: { canChoose in
             if canChoose {
+                isPickingImage = true
                 imageSource = source
             }
         }
     }
 
     private func pickImage(_ load: @escaping @MainActor () async throws -> PickedFile?) async {
+        isPickingImage = false
         guard !isBusy, session.phase == .ready else { return }
         imageError = nil
         pendingImage = nil
@@ -510,6 +549,23 @@ struct EditDescriptionSheet: View {
         }
     }
 
+    private func stopImageUpload() {
+        guard canStopImageUpload else { return }
+        pendingImage = nil
+        imageError = nil
+        imageUpload.cancel()
+    }
+
+    private func stopImageUploadAndClose() {
+        if canStopImageUpload {
+            stopImageUpload()
+            closesAfterUpload = true
+        } else if !imageUpload.isSubmitting {
+            // The upload finished while the dialog was open.
+            closeEditor()
+        }
+    }
+
     private func reportInsertionFailure() {
         imageError = String(localized: "Image uploaded, but it couldn't be inserted.", bundle: .module)
     }
@@ -531,6 +587,10 @@ struct EditDescriptionSheet: View {
     }
 
     private func closeEditor() {
+        if canStopImageUpload {
+            showsUploadCloseOptions = true
+            return
+        }
         guard !isBusy else { return }
         if session.phase == .ready {
             beginFinalization(.close)
