@@ -248,14 +248,12 @@ final class TaskDescriptionEditorTests: XCTestCase {
         editor.typeText(" and discarded")
         assertFormattingBarAboveKeyboard(in: app)
         dismissKeyboard(in: app)
-        let discardDraft = app.buttons["Discard Draft"]
-        XCTAssertTrue(discardDraft.waitForExistence(timeout: 5))
-        discardDraft.tap()
+        openDiscardConfirmation(in: app).buttons["Discard Draft"].tap()
         let restored = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", "Saved from the sheet"), object: editor,
         )
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
-        XCTAssertTrue(discardDraft.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Discard Draft"].waitForNonExistence(timeout: 5))
         XCTAssertFalse(save.isEnabled)
     }
 
@@ -541,6 +539,15 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertTrue(item.waitForNonExistence(timeout: 5))
     }
 
+    private func openDiscardConfirmation(in app: XCUIApplication) -> XCUIElement {
+        let discardDraft = app.buttons["Discard Draft"]
+        XCTAssertTrue(discardDraft.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        discardDraft.tap()
+        let confirmation = app.alerts["Discard This Draft?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        return confirmation
+    }
+
     private func dismissKeyboard(in app: XCUIApplication) {
         let button = app.buttons["Hide Keyboard"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
@@ -617,7 +624,7 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertFalse(save.isEnabled)
     }
 
-    func testDraftCanBeKeptResumedAfterRelaunchAndDiscardedInsideTheEditor() {
+    func testResumedDraftSurvivesCancelingDiscardAndCanThenBeDiscarded() {
         continueAfterFailure = false
         let application = UITestApp()
         defer { application.terminate() }
@@ -635,7 +642,7 @@ final class TaskDescriptionEditorTests: XCTestCase {
         let hideKeyboard = app.buttons["Hide Keyboard"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         editor.tap()
-        editor.typeText("Draft across relaunch")
+        editor.typeText("Draft across relaunch\nSecond line")
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertEqual(status.label, "Draft saved on this iPhone")
         XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5))
@@ -661,14 +668,26 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertTrue(addDescription.exists)
         app.buttons["Continue"].tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        XCTAssertEqual(editor.value as? String, "Draft across relaunch")
+        let draft = "Draft across relaunch\n\nSecond line"
+        XCTAssertEqual(editor.value as? String, draft)
         XCTAssertTrue(status.label.hasPrefix("Draft from"))
 
-        editor.tap()
-        editor.typeText(" again")
-        XCTAssertTrue(status.waitForExistence(timeout: 5))
-        XCTAssertEqual(status.label, "Draft saved on this iPhone")
-        app.buttons["Discard Draft"].tap()
+        let firstLine = app.webViews.firstMatch.staticTexts["Draft across relaunch"]
+        firstLine.coordinate(withNormalizedOffset: CGVector(dx: -0.05, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+
+        let confirmation = openDiscardConfirmation(in: app)
+        confirmation.buttons["Keep Editing"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, draft)
+        XCTAssertTrue(status.label.hasPrefix("Draft from"))
+
+        // Typing without tapping the document again checks that the caret stayed on the first line.
+        editor.typeText("!")
+        XCTAssertEqual(editor.value as? String, "!" + draft)
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Draft saved on this iPhone", timeout: 5))
+
+        openDiscardConfirmation(in: app).buttons["Discard Draft"].tap()
         XCTAssertTrue(sheet.exists)
         XCTAssertTrue(status.waitForNonExistence(timeout: 5))
         XCTAssertFalse(sheet.buttons["Save"].isEnabled)

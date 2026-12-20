@@ -39,6 +39,7 @@ struct EditDescriptionSheet: View {
     @State private var isClosingOrDiscarding = false
     @State private var finalization: Finalization?
     @State private var showsCloseOptions = false
+    @State private var showsDiscardConfirmation = false
     @State private var draftStatusDuringDiscard: DescriptionEditSession.DraftStatus?
     @State private var errorMessage: String?
     @State private var conflict: DescriptionConflict?
@@ -93,6 +94,19 @@ struct EditDescriptionSheet: View {
                 editorError
                 imageStatus
                 draftBar
+                    .alert(
+                        Text("Discard This Draft?", bundle: .module),
+                        isPresented: $showsDiscardConfirmation,
+                    ) {
+                        Button(role: .destructive, action: discardFromEditor) {
+                            Text("Discard Draft", bundle: .module)
+                        }
+                        Button(role: .cancel) {} label: {
+                            Text("Keep Editing", bundle: .module)
+                        }
+                    } message: {
+                        Text("This removes your local draft and restores the saved description.", bundle: .module)
+                    }
                 editorContent
             }
             .background(palette.pageBackground)
@@ -297,11 +311,7 @@ struct EditDescriptionSheet: View {
                     }
                     if session.draft != nil || draftStatusDuringDiscard != nil {
                         Button(role: .destructive) {
-                            if session.phase == .ready {
-                                beginFinalization(.discard)
-                            } else {
-                                discard(close: false)
-                            }
+                            showsDiscardConfirmation = true
                         } label: {
                             Text("Discard Draft", bundle: .module)
                         }
@@ -649,6 +659,15 @@ struct EditDescriptionSheet: View {
             if await session.flushDraft() {
                 dismiss()
             }
+        }
+    }
+
+    private func discardFromEditor() {
+        guard !isBusy else { return }
+        if session.phase == .ready {
+            beginFinalization(.discard)
+        } else {
+            discard(close: false)
         }
     }
 
