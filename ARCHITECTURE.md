@@ -1127,6 +1127,14 @@ the push lands. Then `reevaluate` clears the flag and the regular drain sends
 or drops the edit. A conflict that changed since the person read it is not
 touched; the sheet shows the new version and asks again for the changed fields.
 
+When a project list omits a task with queued work, the sync engine checks the
+task by its server ID before treating it as unavailable. An inaccessible or
+deleted task with confirmed absence leaves the active cache. A queued delete
+completes, while edits and comment payloads are grouped in a single durable
+recovery entry. The recovery entry is excluded from upload and field-conflict
+resolution. Pending Sync can show and copy the saved text or discard that entry.
+This flow works with servers that do not have a task trash.
+
 ## Bulk task updates
 
 `TaskBulkUpdateRepositoryProtocol` is separate from full task replacement. Its

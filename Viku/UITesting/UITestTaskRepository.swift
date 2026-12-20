@@ -102,6 +102,10 @@ actor UITestTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepositoryProt
         try JSONEncoder().encode(state)
     }
 
+    func removeRemoteTask(taskID: Int) throws {
+        try file.update(&state) { $0.records.removeAll { $0.id == taskID } }
+    }
+
     func editRemotePriority(taskID: Int, priority: VikunjaTask.Priority) throws {
         guard let index = state.records.firstIndex(where: { $0.id == taskID }) else {
             throw VikunjaError.notFound

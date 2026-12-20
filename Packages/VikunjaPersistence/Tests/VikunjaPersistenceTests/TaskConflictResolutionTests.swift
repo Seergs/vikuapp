@@ -79,6 +79,107 @@ struct TaskConflictResolutionTests {
     }
 
     @Test
+    func `remote deletion retains local edits and comments together across reopening`() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try await fixture.engine.synchronize()
+        var task = try await fixture.tasks.fetchTask(id: 10)
+        task.description = "<p>New notes from the phone</p>"
+        _ = try await fixture.tasks.update(task)
+        let comments = OfflineTaskCommentRepository(
+            localStore: fixture.store, accountID: fixture.accountID, syncRequester: NoopKanbanSyncRequester(),
+            currentUser: User(id: 9, username: "me"),
+        )
+        _ = try await comments.addComment("Unsynced comment", toTask: 10)
+        fixture.network.tasks = []
+        try await fixture.engine.pullTasks()
+        try await fixture.engine.drainTaskMutations()
+        try await fixture.engine.drainCommentMutations()
+
+        await #expect(throws: VikunjaError.notFound) { try await fixture.tasks.fetchTask(id: 10) }
+        #expect(fixture.network.updatedTasks.isEmpty)
+        let reopened = try LocalStore(directory: fixture.directory)
+        let pending = try await reopened.pendingSyncOperations(accountID: fixture.accountID)
+        let operation = try #require(pending.first)
+        #expect(pending.count == 1)
+        #expect(operation.targetTitle == "Original")
+        #expect(operation.unavailableTaskChanges == [
+            .description("<p>New notes from the phone</p>"), .comment("Unsynced comment"),
+        ])
+        #expect(!operation.canResolveTaskConflict)
+        try await reopened.discardConflictedPendingSyncOperation(id: operation.id, accountID: UUID())
+        #expect(try await reopened.pendingSyncOperations(accountID: fixture.accountID) == pending)
+        try await reopened.discardConflictedPendingSyncOperation(id: operation.id, accountID: fixture.accountID)
+        #expect(try await reopened.pendingSyncOperations(accountID: fixture.accountID).isEmpty)
+    }
+
+    @Test
+    func `an existing conflict becomes recoverable when the server deletes the task`() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let (id, conflict) = try await fixture.conflict()
+        fixture.network.tasks = []
+        await #expect(throws: TaskConflictTargetUnavailable.self) {
+            try await fixture.resolver.refreshConflict(operationID: id)
+        }
+        await #expect(throws: TaskConflictTargetUnavailable.self) {
+            try await fixture.resolver.resolveConflict(operationID: id, seen: conflict, choices: [.title: .local])
+        }
+        let pending = try await fixture.pending()
+        let recovery = try #require(pending.first)
+        #expect(pending.count == 1)
+        #expect(recovery.id == id)
+        #expect(!recovery.canResolveTaskConflict)
+        #expect(recovery.unavailableTaskChanges?.contains(.title("Mine")) == true)
+        #expect(try await fixture.resolver.conflict(operationID: id) == nil)
+    }
+
+    @Test
+    func `missing task in a list preserves the edit when its identity is still accessible or cannot be checked`() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try await fixture.engine.synchronize()
+        var task = try await fixture.tasks.fetchTask(id: 10)
+        task.title = "Mine"
+        _ = try await fixture.tasks.update(task)
+        fixture.network.tasksByProjectID[1] = []
+        try await fixture.engine.pullTasks()
+        #expect(try await fixture.pending().first?.unavailableTaskChanges == nil)
+
+        fixture.network.fetchTaskError = VikunjaError.unauthorized
+        try await fixture.engine.pullTasks()
+        #expect(try await fixture.pending().count == 1)
+        #expect(try await fixture.pending().first?.unavailableTaskChanges == nil)
+        #expect(try await fixture.tasks.fetchTask(id: 10).title == "Mine")
+    }
+
+    @Test
+    func `a local deletion drains when the task is already gone`() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try await fixture.engine.synchronize()
+        try await fixture.tasks.delete(id: 10)
+        fixture.network.tasks = []
+        try await fixture.engine.synchronize()
+        #expect(try await fixture.pending().isEmpty)
+        await #expect(throws: VikunjaError.notFound) { try await fixture.tasks.fetchTask(id: 10) }
+    }
+
+    @Test
+    func `a task disappearing after pull is retained when its update drains`() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        try await fixture.engine.synchronize()
+        var task = try await fixture.tasks.fetchTask(id: 10)
+        task.title = "Mine"
+        _ = try await fixture.tasks.update(task)
+        fixture.network.tasks = []
+        try await fixture.engine.drainTaskMutations(onlyTaskID: 10)
+        #expect(try await fixture.pending().first?.unavailableTaskChanges == [.title("Mine")])
+        #expect(fixture.network.updatedTasks.isEmpty)
+    }
+
+    @Test
     func `keeping the server values drops the edit without sending it`() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }

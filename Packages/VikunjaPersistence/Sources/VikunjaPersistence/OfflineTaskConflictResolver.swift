@@ -40,13 +40,17 @@ public struct OfflineTaskConflictResolver: TaskConflictResolving {
         } catch is SyncIncompleteError {
             // Expected while this conflict is open; the pull still ran.
         }
-        return try await conflict(operationID: id)
+        return try await localStore.read { db in
+            try UnavailableTaskRecovery.checkConflictTarget(operationID: id, accountID: accountID, db: db)
+            return try TaskConflictReader.conflict(operationID: id, accountID: accountID, db: db)
+        }
     }
 
     public func resolveConflict(
         operationID id: Int64, seen: TaskConflict, choices: [TaskConflictField: TaskConflictSide],
     ) async throws -> TaskConflict? {
         let changed = try await localStore.write { db -> TaskConflict? in
+            try UnavailableTaskRecovery.checkConflictTarget(operationID: id, accountID: accountID, db: db)
             guard let current = try TaskConflictReader.conflict(operationID: id, accountID: accountID, db: db) else {
                 return nil
             }

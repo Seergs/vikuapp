@@ -14,17 +14,24 @@ public protocol TaskConflictResolving: Sendable {
 
     /// Syncs the account first, so the comparison uses the server's latest
     /// version, then returns the conflict like `conflict(operationID:)`.
-    /// Throws `VikunjaError.offline` without connectivity.
+    /// Throws `VikunjaError.offline` without connectivity and
+    /// `TaskConflictTargetUnavailable` if the edit moved to local recovery.
     func refreshConflict(operationID id: Int64) async throws -> TaskConflict?
 
     /// Applies one choice per field and lets the normal sync send or drop the
     /// edit. `seen` is the conflict the person decided on: when the stored
     /// conflict no longer matches it, nothing changes and the current one is
     /// returned so it can be reviewed again. Returns `nil` once applied, or
-    /// when the conflict is already gone.
+    /// when the conflict is already gone. Throws `TaskConflictTargetUnavailable`
+    /// if the edit moved to local recovery.
     func resolveConflict(
         operationID id: Int64, seen: TaskConflict, choices: [TaskConflictField: TaskConflictSide],
     ) async throws -> TaskConflict?
+}
+
+/// The task disappeared while its pending changes were being reviewed.
+public struct TaskConflictTargetUnavailable: Error, Sendable {
+    public init() {}
 }
 
 /// A resolvable task conflict and the queued operation that holds it.

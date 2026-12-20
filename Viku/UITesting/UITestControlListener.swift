@@ -119,6 +119,9 @@ final nonisolated class UITestControlListener: Sendable {
             return try await instance.tasks.controlSnapshot()
         case "/projects":
             return try await instance.projects.controlSnapshot()
+        case "/remove-task":
+            guard let task = Int(parameter("task") ?? "") else { throw RequestError.invalidRequest }
+            try await instance.tasks.removeRemoteTask(taskID: task)
         case "/edit-priority":
             guard let task = Int(parameter("task") ?? ""),
                   let rawPriority = Int(parameter("priority") ?? ""),

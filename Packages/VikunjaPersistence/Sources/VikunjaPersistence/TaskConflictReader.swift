@@ -10,6 +10,7 @@ enum TaskConflictReader {
     static func conflict(operationID: Int64, accountID: UUID, db: Database) throws -> TaskConflict? {
         guard let item = try MutationQueueRecord.fetchOne(db, key: operationID),
               item.accountID == accountID, item.entityType == .task, item.needsConflictResolution,
+              item.taskUnavailable != true,
               let row = try TaskRecord.fetchOne(db, key: item.targetLocalID),
               let (base, local) = try versions(of: item) else { return nil }
         // A newer queued edit was made against the server version, so its base

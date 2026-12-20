@@ -67,12 +67,19 @@ enum DatabaseMigrations {
             }
         }
         migrator.registerMigration("addAutomaticKanbanMembership", migrate: addAutomaticKanbanMembership)
+        migrator.registerMigration("addUnavailableTaskRecovery", migrate: addUnavailableTaskRecovery)
     }
 
     private static func addAutomaticKanbanMembership(_ db: Database) throws {
         try db.alter(table: "kanbanView") { table in
             table.add(column: "automaticMembership", .text)
             table.add(column: "needsMembershipRefresh", .boolean).notNull().defaults(to: false)
+        }
+    }
+
+    private static func addUnavailableTaskRecovery(_ db: Database) throws {
+        try db.alter(table: "mutationQueueItem") { table in
+            table.add(column: "taskUnavailable", .boolean)
         }
     }
 

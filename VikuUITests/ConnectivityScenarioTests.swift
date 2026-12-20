@@ -142,6 +142,43 @@ final class ConnectivityScenarioTests: XCTestCase {
         XCTAssertTrue(banner.waitForExistence(timeout: 5))
     }
 
+    func testRemoteDeletionKeepsOfflineTextAvailableForReviewAndDiscard() async throws {
+        continueAfterFailure = false
+        let application = UITestApp(controlled: true)
+        defer { application.terminate() }
+        let control = try XCTUnwrap(application.control)
+        let app = application.app
+        let today = application.launch()
+        today.assertFixtureVisible()
+        try await control.setOnline(false)
+        let detail = today.openTask("UI Test: Plan today")
+        detail.checkDescriptionItem("Send agenda")
+        _ = detail.backToToday()
+        try await control.removeRemoteTask(taskID: 1)
+        try await control.setOnline(true)
+
+        showPendingSync(in: app)
+        let review = app.buttons["Review changes"]
+        XCTAssertTrue(review.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Resolve"].exists)
+        XCTAssertFalse(app.buttons["Sync now"].exists)
+        review.tap()
+        XCTAssertTrue(app.navigationBars["Review changes"].waitForExistence(timeout: 5))
+        let savedText = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Send agenda")).firstMatch
+        XCTAssertTrue(savedText.exists)
+        app.buttons["Done"].tap()
+
+        app.buttons["Discard changes"].tap()
+        let confirmation = app.sheets.buttons["Discard changes"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.tap()
+        XCTAssertTrue(review.waitForNonExistence(timeout: 5))
+        let server = try await control.tasks()
+        XCTAssertEqual(server.attempts(for: .createTask), 0)
+        XCTAssertEqual(server.attempts(for: .updateTask), 0)
+        XCTAssertFalse(server.records.contains { $0.id == 1 })
+    }
+
     func testServerOutageAndUnauthorizedMutationKeepDeviceOnline() async throws {
         continueAfterFailure = false
         let application = UITestApp(controlled: true)

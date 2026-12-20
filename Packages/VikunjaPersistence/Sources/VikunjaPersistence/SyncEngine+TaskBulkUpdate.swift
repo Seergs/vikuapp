@@ -97,8 +97,10 @@ extension SyncEngine {
     private func taskBulkCandidateConflict(_ candidate: TaskBulkCandidate) async throws -> VikunjaTask? {
         // Legacy dates are evaluated at the final transaction, against the most
         // recently observed row. Their absent field snapshots cannot be invented.
-        guard let base = candidate.intent.baseFields else { return nil }
-        let current = try await taskRepository.fetchTask(id: candidate.taskID)
+        guard let base = candidate.intent.baseFields,
+              let remoteID = candidate.taskID.remoteValue,
+              let current = try await fetchTaskForEdit(localID: candidate.item.targetLocalID, remoteID: remoteID)
+        else { return nil } // The claim rechecks the live queue before submission.
         try Task.checkCancellation()
         let fields = try await localStore.read { db in
             try TaskEditableFields.server(current, accountID: self.accountID, db: db)

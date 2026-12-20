@@ -84,6 +84,10 @@ struct UITestControl: Sendable {
         _ = try await send("/fault", query)
     }
 
+    func removeRemoteTask(taskID: Int) async throws {
+        _ = try await send("/remove-task", ["task": String(taskID)])
+    }
+
     func editRemotePriority(taskID: Int, priority: Int, instance: Int = 0) async throws {
         _ = try await send("/edit-priority", [
             "task": String(taskID), "priority": String(priority), "instance": String(instance),

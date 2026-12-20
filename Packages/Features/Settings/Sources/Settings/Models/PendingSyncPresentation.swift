@@ -61,6 +61,6 @@ struct PendingSyncPresentation {
 
 extension PendingSyncOperation {
     var isAwaitingRetry: Bool {
-        status == .failed && !needsConflictResolution
+        status == .failed && !needsConflictResolution && unavailableTaskChanges == nil
     }
 }
