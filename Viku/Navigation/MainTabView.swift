@@ -15,8 +15,11 @@ import VikuUI
 /// The app's main navigation shell once a connection exists: a floating,
 /// Liquid Glass tab bar (the default look for `TabView` on iOS 26+) with one
 /// independent `NavigationStack` per tab, each owned by its own feature
-/// module. `Search` uses iOS 26's dedicated `.search` tab role, which renders
-/// it as a separated glass pill instead of grouping it with the others. The
+/// module. `Search` uses the dedicated `.search` tab role, which renders it as
+/// a separated glass pill instead of grouping it with the others. Since the
+/// iOS 27 SDK that role alone leaves the tab inline in the bar;
+/// `.tabViewSearchActivation(.searchTabSelection)` restores the separated
+/// pill while keeping the tab's search behavior. The
 /// quick-add button is a plain `.overlay`, not `.tabViewBottomAccessory` —
 /// that API always paints a system glass background behind its content and
 /// centers it over the tab bar, which can't be suppressed or anchored to a
@@ -214,6 +217,7 @@ struct MainTabView: View {
         }
         .onPreferenceChange(TaskBulkSelectionActiveKey.self) { isTaskSelectionActive = $0 }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewSearchActivation(.searchTabSelection)
         .tint(palette.brand)
         // A light selection tick whenever the active tab changes — including a
         // programmatic switch from a `viku://` deep link. Doesn't fire on
@@ -290,7 +294,7 @@ struct MainTabView: View {
             QuickAddOverlay(
                 container: container,
                 account: account,
-                showsButton: selection != .settings && !isTaskSelectionActive,
+                showsButton: selection != .settings && selection != .search && !isTaskSelectionActive,
                 isTaskDetailVisible: taskDetailPresentation.flow != nil,
                 handlesDeepLinks: taskDetailPresentation.flow == nil,
             )
