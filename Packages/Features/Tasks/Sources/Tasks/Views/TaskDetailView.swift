@@ -582,12 +582,14 @@ public struct TaskDetailView: View {
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(Color.primary)
                     .focused($focusedField, equals: .title)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 Text(verbatim: task.title)
                     .accessibilityIdentifier("taskDetail.title")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(Color.primary)
                     .strikethrough(task.isDone)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { beginEditingTitle() }
             }
@@ -676,6 +678,7 @@ public struct TaskDetailView: View {
                 Text("Add description...", bundle: .module)
                     .font(VikuFont.callout)
                     .foregroundStyle(palette.textTertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { beginEditingDescription() }
             }
