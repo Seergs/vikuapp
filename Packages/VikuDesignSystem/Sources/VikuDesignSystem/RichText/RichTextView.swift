@@ -245,6 +245,7 @@ private struct RichTextTaskListView: View {
                         checkbox(item)
                     }
                     RichTextBlocksView(blocks: item.content, baseFont: baseFont)
+                        .strikethrough(item.isChecked)
                         .opacity(item.isChecked ? 0.6 : 1)
                 }
             }
