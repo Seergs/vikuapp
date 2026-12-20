@@ -8,8 +8,9 @@
 #   scripts/real_server.sh stop <profile>
 #
 # Profiles and pinned versions live in .github/real-server-profiles.json.
-# `start` prints `VIKU_REAL_SERVER_URL=...` and `VIKU_REAL_SERVER_VERSION=...`
-# on stdout. Any failure to download, verify or boot the server exits with
+# `start` prints `VIKU_REAL_SERVER_URL=...`, `VIKU_REAL_SERVER_VERSION=...` and
+# `VIKU_REAL_SERVER_EXPECTS_API_V2=true|false` on stdout, ready to append to
+# `$GITHUB_ENV`. Any failure to download, verify or boot the server exits with
 # status 2, so CI can tell a provisioning problem apart from a test failure.
 
 set -euo pipefail
@@ -69,6 +70,8 @@ port="${3:-3456}"
 
 version="$(jq -er --arg p "$profile" '.[$p].version | strings' "$manifest")" ||
   fail "unknown profile '$profile' in $manifest"
+expects_api_v2="$(jq -er --arg p "$profile" '.[$p].expectsAPIV2 | booleans | tostring' "$manifest")" ||
+  fail "missing expectsAPIV2 for profile '$profile'"
 case "$(uname -m)" in
   arm64) arch=arm64 ;;
   x86_64) arch=amd64 ;;
@@ -146,3 +149,4 @@ fi
 
 echo "VIKU_REAL_SERVER_URL=$url"
 echo "VIKU_REAL_SERVER_VERSION=$version"
+echo "VIKU_REAL_SERVER_EXPECTS_API_V2=$expects_api_v2"
