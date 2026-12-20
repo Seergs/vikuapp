@@ -241,6 +241,26 @@
         }
       }
     },
+    "Discard This Draft?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Descartar este borrador?"
+          }
+        }
+      }
+    },
+    "This removes your local draft and restores the saved description.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminará el borrador de este dispositivo y se restaurará la descripción guardada."
+          }
+        }
+      }
+    },
     "Couldn't load the description draft.": {
       "localizations": {
         "es": {

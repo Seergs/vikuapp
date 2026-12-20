@@ -91,6 +91,26 @@ struct DescriptionEditSessionTests {
     }
 
     @Test
+    func `discard preserves a newer draft revision from another editor`() async throws {
+        let repository = DraftRepository()
+        let initial = TaskDescriptionDraft(originalHTML: nil, html: "<p>Resumed draft</p>")
+        try await repository.replaceDescriptionDraft(initial, previousRevision: nil, for: 1)
+        let session = await openEditor(repository)
+        let documentID = session.document.id
+
+        let newer = TaskDescriptionDraft(originalHTML: nil, html: "<p>Newer draft</p>")
+        try await repository.replaceDescriptionDraft(newer, previousRevision: initial.revision, for: 1)
+
+        await #expect(throws: TaskDescriptionDraftError.draftChanged) {
+            try await session.discardDraft()
+        }
+        #expect(session.draft == initial)
+        #expect(session.document.id == documentID)
+        #expect(session.document.html == initial.html)
+        #expect(try await repository.descriptionDraft(for: 1) == newer)
+    }
+
+    @Test
     func `empty drafts clear the description and undoing restores the original`() async throws {
         let repository = DraftRepository()
         let session = await openEditor(repository)
