@@ -154,7 +154,7 @@ struct ServerInfoDTOTests {
         #expect(ServerInfoMapper.toDomain(dto).oidcProviders.first?.scope == "openid email profile")
     }
 
-    @Test(arguments: [
+    private static let maxFileSizeCases: [(String, Int)] = [
         ("20MB", 20 * 1024 * 1024),
         ("20 MB", 20 * 1024 * 1024),
         ("20mb", 20 * 1024 * 1024),
@@ -162,7 +162,9 @@ struct ServerInfoDTOTests {
         ("500KB", 500 * 1024),
         ("20MiB", 20 * 1024 * 1024),
         ("1048576", 1_048_576),
-    ])
+    ]
+
+    @Test(arguments: maxFileSizeCases)
     func `parses max file size strings`(input: String, expected: Int) {
         #expect(MaxFileSizeParser.bytes(from: input) == expected)
     }
