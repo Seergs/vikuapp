@@ -60,6 +60,17 @@ final class UITestApp {
         return today
     }
 
+    /// Starts without accounts and with the production networking stack, so
+    /// onboarding connects to the disposable server in `RealServerAPI`. Local
+    /// data and credentials stay in the isolated run directory.
+    @discardableResult
+    func launchRealServer() -> OnboardingPage {
+        scenario = .unauthenticated
+        arguments = ["-UITestingRealServer"]
+        start(.unauthenticated, mode: .fresh, offline: false, slowReachability: false)
+        return OnboardingPage(app: app)
+    }
+
     @discardableResult
     func relaunch(offline: Bool = false) -> TodayPage {
         guard let scenario else { preconditionFailure("Launch a UI test scenario before relaunching it") }
