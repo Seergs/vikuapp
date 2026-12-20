@@ -13,6 +13,7 @@ struct TiptapEditorState: Decodable, Equatable {
     let hasHeaderRow: Bool
     let active: Set<TiptapFormattingButton>
     let availableCommands: Set<TiptapFormattingButton>
+    let availableBlockStyles: Set<TiptapBlockStyle>
     let blockStyle: TiptapBlockStyle?
     let documentID: UUID
     var editRevision: Int?

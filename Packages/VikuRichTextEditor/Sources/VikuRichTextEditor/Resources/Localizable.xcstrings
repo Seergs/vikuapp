@@ -387,6 +387,22 @@
         }
       }
     },
+    "Could not apply the table action. Select the cell again and retry.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not apply the table action. Select the cell again and retry."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo aplicar la acción de tabla. Vuelve a seleccionar la celda e inténtalo de nuevo."
+          }
+        }
+      }
+    },
     "Decrease List Indent": {
       "localizations": {
         "en": {
