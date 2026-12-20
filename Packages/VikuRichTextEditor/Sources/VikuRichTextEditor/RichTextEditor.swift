@@ -64,6 +64,12 @@ public struct RichTextEditor: View {
     @State private var presentation: TiptapEditorState?
     @State private var command: TiptapCommandRequest?
     @State private var commandFailed = false
+    @State private var linkContext: TiptapLinkContext?
+    @State private var linkDocumentID: UUID?
+    @State private var showsLinkSheet = false
+    @State private var linkRequestPending = false
+    @State private var linkResult: TiptapLinkResult?
+    @State private var linkInsertionCount = 0
     @State private var floatingToolbarHeight: CGFloat = 0
     #if os(iOS)
     @State private var bottomExtension: CGFloat = 0
@@ -143,7 +149,34 @@ public struct RichTextEditor: View {
         .onChange(of: document.id) {
             command = nil
             commandFailed = false
+            linkRequestPending = false
+            showsLinkSheet = false
         }
+        .vikuHaptic(.selection, trigger: linkInsertionCount)
+        .sheet(isPresented: $showsLinkSheet, onDismiss: resumeAfterLink) {
+            if let linkContext {
+                TiptapLinkSheet(context: linkContext, result: $linkResult, isSubmitting: linkRequestPending) {
+                    showsLinkSheet = false
+                } onSubmit: { url, label in
+                    linkRequestPending = true
+                    send(.finishLink(url: url, label: label))
+                }
+            }
+        }
+    }
+
+    private func send(_ formatting: TiptapFormattingCommand) {
+        commandFailed = false
+        command = TiptapCommandRequest(documentID: document.id, command: formatting)
+    }
+
+    private func resumeAfterLink() {
+        if linkDocumentID == document.id {
+            send(.resumeAfterLink)
+        }
+        linkDocumentID = nil
+        linkContext = nil
+        linkResult = nil
     }
 
     private func toolbar(for state: TiptapEditorState) -> some View {
@@ -154,10 +187,12 @@ public struct RichTextEditor: View {
                     .foregroundStyle(palette.semanticDangerText)
             }
             TiptapFormattingBar(state: state, imageMenu: imageMenu) { formatting in
-                commandFailed = false
-                command = TiptapCommandRequest(documentID: document.id, command: formatting)
+                if formatting == .beginLink {
+                    linkRequestPending = true
+                }
+                send(formatting)
             }
-            .disabled(finalizationRequest != nil)
+            .disabled(finalizationRequest != nil || linkRequestPending || showsLinkSheet)
         }
         .padding(.horizontal, VikuSpacing.md)
         .padding(.vertical, VikuSpacing.sm)
@@ -180,10 +215,30 @@ public struct RichTextEditor: View {
         case let .event(event):
             if case .failed = event {
                 presentation = nil
+                linkRequestPending = false
+                showsLinkSheet = false
             }
             onEvent(event)
         case .commandFailed:
             commandFailed = true
+        case let .linkBegan(context):
+            linkRequestPending = false
+            if let context, finalizationRequest == nil, isEnabled {
+                linkContext = context
+                linkDocumentID = document.id
+                showsLinkSheet = true
+            } else {
+                commandFailed = context == nil
+            }
+        case let .linkFinished(result):
+            linkRequestPending = false
+            linkResult = result
+            if result == .applied {
+                if let linkContext, linkContext.href == nil {
+                    linkInsertionCount += 1
+                }
+                showsLinkSheet = false
+            }
         }
     }
 }

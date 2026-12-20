@@ -11,6 +11,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { AttachmentImage } from './attachment-image.js'
 import { CopyableCodeBlock } from './code-block.js'
+import { applyLink, linkContext } from './link.js'
 import { EditorTable, installTableControls } from './table.js'
 import {
   IdentifiedTaskItem, ReplyBlockquote, ColoredTableCell, ColoredTableHeader,
@@ -462,6 +463,7 @@ export function mountEditor(configuration) {
   let importing = false
   let insertingImage = false
   let toolbarActive = false
+  let linkSession = null
   let bottomOcclusion = 0
   const editor = createEditor(root, '', () => {
     // Selection, focus and import events carry no serialized document.
@@ -559,8 +561,11 @@ export function mountEditor(configuration) {
     const inTable = editor.isActive('table')
     const contextualCommands = formatPanelOpen ? ['indent', 'outdent'] : inTable ? tableCommands : []
     const availableCommands = contextualCommands.filter(name => commands[name](editor.can().chain(), editor).run())
+    const link = linkContext(editor.state)
     const state = {
       documentID,
+      canLink: link !== null,
+      editingLink: link?.mark != null,
       focused: editor.isFocused,
       toolbarActive,
       isEmpty: editor.isEmpty,
@@ -599,6 +604,7 @@ export function mountEditor(configuration) {
   function importDocument(html, id) {
     cancelSnapshotTimers()
     lastSnapshot = undefined
+    linkSession = null
     importing = true
     toolbarActive = false
     documentID = null
@@ -675,6 +681,7 @@ export function mountEditor(configuration) {
     editor.view.domObserver.forceFlush()
     editor.view.domObserver.flush()
     editor.setEditable(false, false)
+    linkSession = null
     toolbarActive = false
     setFormatPanelOpen(false)
     publish()
@@ -699,6 +706,29 @@ export function mountEditor(configuration) {
     publish()
     // The native caller receives the edit before it enables Save again.
     return captureSnapshot()
+  }
+  window.editorBridge.beginLink = id => {
+    if (id !== documentID || transitioningDocumentID !== null || !editor.isEditable ||
+        composing || editor.view.composing) return null
+    editor.view.domObserver.flush()
+    const link = linkContext(editor.state)
+    if (!link) return null
+    const { doc, selection } = editor.state
+    linkSession = { ...link, doc, selection }
+    return { href: link.mark?.attrs.href ?? null, atCaret: link.from === link.to }
+  }
+  window.editorBridge.finishLink = (id, href, label) => {
+    if (id !== documentID || transitioningDocumentID !== null ||
+        !editor.isEditable || !linkSession) return 'unavailable'
+    const result = applyLink(editor, linkSession, href, label)
+    if (result === 'applied') linkSession = null
+    return result
+  }
+  window.editorBridge.resumeAfterLink = id => {
+    if (id !== documentID || transitioningDocumentID !== null || !editor.isEditable) return false
+    if (linkSession?.doc === editor.state.doc) editor.view.dispatch(editor.state.tr.setSelection(linkSession.selection))
+    linkSession = null
+    return window.editorBridge.resumeEditing(id)
   }
   window.editorBridge.resumeEditing = id => {
     if (id !== documentID || !editor.isEditable || !toolbarActive) return false

@@ -179,6 +179,22 @@
         }
       }
     },
+    "Insert Link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insertar enlace"
+          }
+        }
+      }
+    },
     "Insert Right": {
       "localizations": {
         "es": {
@@ -281,6 +297,22 @@
         }
       }
     },
+    "Cancel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar"
+          }
+        }
+      }
+    },
     "Checklist": {
       "localizations": {
         "en": {
@@ -341,22 +373,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Columna"
-          }
-        }
-      }
-    },
-    "Coming Soon": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Coming Soon"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Próximamente"
           }
         }
       }
@@ -435,6 +451,22 @@
         }
       }
     },
+    "Display Text (Optional)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display Text (Optional)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto para mostrar (opcional)"
+          }
+        }
+      }
+    },
     "Divider Line": {
       "localizations": {
         "en": {
@@ -447,6 +479,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Línea divisoria"
+          }
+        }
+      }
+    },
+    "Edit Link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar enlace"
+          }
+        }
+      }
+    },
+    "Enter a valid web address.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid web address."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce una dirección web válida."
           }
         }
       }
@@ -605,22 +669,6 @@
         }
       }
     },
-    "Link": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Link"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enlace"
-          }
-        }
-      }
-    },
     "Lists": {
       "localizations": {
         "en": {
@@ -685,6 +733,22 @@
         }
       }
     },
+    "Remove Link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar enlace"
+          }
+        }
+      }
+    },
     "Retry": {
       "localizations": {
         "es": {
@@ -717,6 +781,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fila"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar"
           }
         }
       }
@@ -801,6 +881,22 @@
         }
       }
     },
+    "The text changed. Close this sheet and select the text again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The text changed. Close this sheet and select the text again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El texto cambió. Cierra esta ventana y vuelve a seleccionar el texto."
+          }
+        }
+      }
+    },
     "Title": {
       "localizations": {
         "en": {
@@ -813,6 +909,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Título"
+          }
+        }
+      }
+    },
+    "URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL"
           }
         }
       }

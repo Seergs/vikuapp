@@ -869,3 +869,99 @@ test('format panel indents checklist items and reports when indentation is avail
   assert.equal(messages.at(-1).focused, false)
   editor.destroy()
 })
+
+test('the link form targets the captured selection and keeps formatting and undo history', async () => {
+  window.editorBridge.editor = null
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const { editor } = bridge
+  try {
+    bridge.loadDocument('<p>See <strong>the docs</strong> here</p>', 'selection')
+    const original = editor.getHTML()
+    editor.commands.setTextSelection({ from: 5, to: 13 })
+    assert.deepEqual(bridge.beginLink('selection'), { href: null, atCaret: false })
+    editor.commands.setTextSelection(2)
+    assert.equal(bridge.finishLink('selection', 'example.com/guide', ''), 'applied')
+    const linkedText = parse(editor.getHTML()).querySelector('a')
+    assert.equal(linkedText.getAttribute('href'), 'https://example.com/guide')
+    assert.equal(linkedText.textContent, 'the docs')
+    assert.equal(parse(editor.getHTML()).querySelector('strong').textContent, 'the docs')
+    assert.equal(editor.commands.undo(), true)
+    assert.equal(editor.getHTML(), original)
+    assert.equal(editor.commands.redo(), true)
+    const snapshot = await bridge.finalizeDocument('selection')
+    bridge.loadDocument(snapshot.html, 'reopened-draft')
+    const reopenedLink = parse(editor.getHTML()).querySelector('a')
+    assert.equal(reopenedLink.href, linkedText.href)
+    assert.equal(reopenedLink.textContent, 'the docs')
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+  }
+})
+
+test('links at a caret use literal display text and support editing and removal', () => {
+  window.editorBridge.editor = null
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const { editor } = bridge
+  try {
+    bridge.loadDocument('<p></p>', 'caret')
+    assert.deepEqual(bridge.beginLink('caret'), { href: null, atCaret: true })
+    for (const input of ['javascript:alert(1)', 'https:///example.test', 'invalid address', 'file:///tmp/a']) {
+      assert.equal(bridge.finishLink('caret', input, 'docs'), 'invalidURL')
+      assert.equal(editor.isEmpty, true)
+    }
+    assert.equal(bridge.finishLink('caret', 'https://example.test', '<Docs>'), 'applied')
+    assert.equal(parse(editor.getHTML()).querySelector('a').textContent, '<Docs>')
+    assert.equal(editor.state.selection.head, 7)
+
+    editor.commands.setTextSelection(3)
+    assert.deepEqual(bridge.beginLink('caret'), { href: 'https://example.test/', atCaret: false })
+    assert.equal(bridge.finishLink('caret', 'http://localhost:8080', ''), 'applied')
+    assert.equal(parse(editor.getHTML()).querySelector('a').getAttribute('href'), 'http://localhost:8080/')
+    assert.deepEqual(bridge.beginLink('caret'), { href: 'http://localhost:8080/', atCaret: false })
+    assert.equal(bridge.finishLink('caret', null, ''), 'applied')
+    assert.equal(editor.getHTML(), '<p>&lt;Docs&gt;</p>')
+
+    editor.commands.setTextSelection(7)
+    assert.deepEqual(bridge.beginLink('caret'), { href: null, atCaret: true })
+    assert.equal(bridge.finishLink('caret', 'https://example.test/guide', ''), 'applied')
+    assert.equal(parse(editor.getHTML()).querySelector('a').textContent, 'https://example.test/guide')
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+  }
+})
+
+test('cancelling a link restores the selection and a stale request cannot change a document', () => {
+  window.editorBridge.editor = null
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const { editor } = bridge
+  try {
+    bridge.loadDocument('<p><a href="obsidian://notes/a">Notes</a> here</p><pre><code>Example</code></pre>', 'original')
+    editor.commands.setTextSelection(3)
+    assert.deepEqual(bridge.beginLink('original'), { href: 'obsidian://notes/a', atCaret: false })
+    editor.commands.setTextSelection(8)
+    bridge.resumeAfterLink('original')
+    assert.equal(editor.state.selection.head, 3)
+    assert.equal(editor.can().undo(), false)
+    assert.equal(parse(editor.getHTML()).querySelector('a').getAttribute('href'), 'obsidian://notes/a')
+
+    assert.notEqual(bridge.beginLink('original'), null)
+    editor.commands.insertContentAt(9, '!')
+    assert.equal(bridge.finishLink('original', null, ''), 'unavailable')
+    assert.notEqual(bridge.beginLink('original'), null)
+    bridge.loadDocument('<p>Different task</p>', 'replacement')
+    assert.equal(bridge.finishLink('original', 'example.com', ''), 'unavailable')
+    assert.equal(bridge.finishLink('replacement', 'example.com', ''), 'unavailable')
+    assert.equal(editor.getHTML(), '<p>Different task</p>')
+
+    bridge.loadDocument('<pre><code>Example</code></pre>', 'code')
+    assert.equal(bridge.beginLink('code'), null)
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+  }
+})
