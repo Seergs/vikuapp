@@ -24,6 +24,7 @@ struct RealServerAPI {
     struct RemoteTask: Decodable {
         let id: Int
         let title: String
+        let done: Bool
     }
 
     struct RequestError: Error, CustomStringConvertible {
@@ -79,10 +80,34 @@ struct RealServerAPI {
         )
     }
 
+    func task(id: Int, as account: Account) async throws -> RemoteTask {
+        try await send("GET", "tasks/\(id)", token: account.token)
+    }
+
+    /// Every task the account can see, done or not.
+    func tasks(as account: Account) async throws -> [RemoteTask] {
+        try await send("GET", "tasks", token: account.token)
+    }
+
+    private func send<Response: Decodable>(
+        _ method: String, _ path: String, token: String,
+    ) async throws -> Response {
+        try await decode(perform(method, path, body: Data?.none, token: token))
+    }
+
     private func send<Response: Decodable>(
         _ method: String, _ path: String, body: some Encodable, token: String? = nil,
     ) async throws -> Response {
-        let data = try await perform(method, path, body: body, token: token)
+        try await decode(perform(method, path, body: encode(body), token: token))
+    }
+
+    private func encode(_ body: some Encodable) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return try encoder.encode(body)
+    }
+
+    private func decode<Response: Decodable>(_ data: Data) throws -> Response {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(Response.self, from: data)
@@ -91,20 +116,23 @@ struct RealServerAPI {
     private func sendWithoutResponse(
         _ method: String, _ path: String, body: some Encodable, token: String? = nil,
     ) async throws {
-        _ = try await perform(method, path, body: body, token: token)
+        _ = try await perform(method, path, body: encode(body), token: token)
     }
 
     private func perform(
-        _ method: String, _ path: String, body: some Encodable, token: String?,
+        _ method: String, _ path: String, body: Data?, token: String?,
     ) async throws -> Data {
-        var request = URLRequest(url: baseURL.appending(path: "api/v1/\(path)"))
+        guard let url = URL(string: "api/v1/\(path)", relativeTo: baseURL) else {
+            throw RequestError(method: method, path: path, status: 0, body: "Invalid request path")
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let encoder = JSONEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        request.httpBody = try encoder.encode(body)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
