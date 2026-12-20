@@ -262,6 +262,20 @@ struct RichTextParserTests {
     }
 
     @Test
+    func `maps u and ins tags onto the underline style`() {
+        let blocks = RichText.parse("<p><u>under</u> <ins>inserted</ins> <u><s>both</s></u></p>")
+        #expect(blocks == [
+            .paragraph([
+                RichTextRun(text: "under", styles: .underline),
+                RichTextRun(text: " "),
+                RichTextRun(text: "inserted", styles: .underline),
+                RichTextRun(text: " "),
+                RichTextRun(text: "both", styles: [.underline, .strikethrough]),
+            ]),
+        ])
+    }
+
+    @Test
     func `maps a mark tag onto the highlight style`() {
         let html = ##"<p>a <mark data-color="#faf594">hot</mark> <strong><mark>take</mark></strong></p>"##
         let blocks = RichText.parse(html)

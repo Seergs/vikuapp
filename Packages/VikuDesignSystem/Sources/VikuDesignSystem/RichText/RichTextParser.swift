@@ -442,6 +442,7 @@ private struct TreeBuilder {
         case "s", "strike", "del": .strikethrough
         case "code": .code
         case "mark": .highlight
+        case "u", "ins": .underline
         default: []
         }
     }

@@ -8,7 +8,7 @@ import Foundation
 // testable.
 //
 // The covered subset matches what the editor actually emits: paragraphs,
-// headings, bold/italic/strikethrough/highlight/inline-code, links,
+// headings, bold/italic/underline/strikethrough/highlight/inline-code, links,
 // bullet/ordered lists, task lists (optionally interactive checkboxes),
 // blockquotes, code blocks, horizontal rules, images and tables. Anything
 // outside that (embeds) is reduced to its text content rather than dropped.
@@ -43,6 +43,7 @@ public struct RichTextInlineStyle: OptionSet, Sendable {
     /// `<mark>`, the editor's highlight. Any color the editor stored is
     /// ignored; the renderer uses one highlight color.
     public static let highlight = RichTextInlineStyle(rawValue: 1 << 4)
+    public static let underline = RichTextInlineStyle(rawValue: 1 << 5)
 }
 
 /// A block-level element. `indirect` because blockquotes and list items nest

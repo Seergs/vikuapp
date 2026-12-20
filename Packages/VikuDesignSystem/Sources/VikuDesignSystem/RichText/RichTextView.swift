@@ -9,7 +9,7 @@ import SwiftUI
 /// paragraph/list size and headings scale up from there.
 ///
 /// The covered subset (paragraphs, headings, bold/italic/strikethrough/
-/// highlight/code, links, lists, task lists, blockquotes, code blocks, rules,
+/// underline/highlight/code, links, lists, task lists, blockquotes, code blocks, rules,
 /// images, tables) matches what the editor emits. Images load through the
 /// loader set with `.richTextImageLoader(_:)`.
 public struct RichTextView: View {
@@ -464,6 +464,10 @@ enum RichTextInline {
         }
         if !intent.isEmpty {
             piece.inlinePresentationIntent = intent
+        }
+
+        if run.styles.contains(.underline) {
+            piece.underlineStyle = .single
         }
 
         if run.styles.contains(.highlight) {
