@@ -12,6 +12,9 @@ struct ServerInfoDTO: Codable {
     /// Which login methods are enabled. Absent entirely on servers old
     /// enough to predate this field — see `AuthInfoDTO`.
     let auth: AuthInfoDTO?
+    /// The instance's public web frontend URL, where the OAuth authorization
+    /// page lives. Empty when the operator never configured one.
+    let frontendURL: String?
 
     enum CodingKeys: String, CodingKey {
         case version
@@ -20,6 +23,7 @@ struct ServerInfoDTO: Codable {
         case registrationEnabled = "registration_enabled"
         case maxFileSize = "max_file_size"
         case auth
+        case frontendURL = "frontend_url"
     }
 }
 

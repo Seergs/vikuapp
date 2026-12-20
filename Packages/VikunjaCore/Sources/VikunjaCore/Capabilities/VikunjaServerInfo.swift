@@ -1,3 +1,5 @@
+import Foundation
+
 public struct VikunjaServerInfo: Equatable, Sendable {
     public let version: String
     public let caldavEnabled: Bool
@@ -12,6 +14,10 @@ public struct VikunjaServerInfo: Equatable, Sendable {
     /// OIDC providers configured on this instance. Empty when OIDC is
     /// disabled, none are configured, or the server predates this field.
     public let oidcProviders: [OIDCProvider]
+    /// The instance's public web frontend, which may live on a different
+    /// host or path than the API. `nil` when the server doesn't report one
+    /// (or reports it empty); callers fall back to the account's base URL.
+    public let frontendURL: URL?
 
     public init(
         version: String,
@@ -21,6 +27,7 @@ public struct VikunjaServerInfo: Equatable, Sendable {
         maxFileSizeBytes: Int? = nil,
         localAuthEnabled: Bool = true,
         oidcProviders: [OIDCProvider] = [],
+        frontendURL: URL? = nil,
     ) {
         self.version = version
         self.caldavEnabled = caldavEnabled
@@ -29,5 +36,6 @@ public struct VikunjaServerInfo: Equatable, Sendable {
         self.maxFileSizeBytes = maxFileSizeBytes
         self.localAuthEnabled = localAuthEnabled
         self.oidcProviders = oidcProviders
+        self.frontendURL = frontendURL
     }
 }
