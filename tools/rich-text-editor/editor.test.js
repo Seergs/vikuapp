@@ -13,7 +13,7 @@ globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.windo
 // JSDOM has no ClipboardEvent constructor. pasteHTML supplies the HTML directly;
 // ProseMirror only needs an event object for its normal paste pipeline here.
 globalThis.ClipboardEvent = dom.window.ClipboardEvent ?? dom.window.Event
-const { createEditor, mountEditor } = await import('./src/editor.js')
+const { createEditor, imageInsertion, mountEditor } = await import('./src/editor.js')
 
 function editorFor(content) {
   const element = document.createElement('div')
@@ -522,6 +522,9 @@ test('confirmed attachments insert into the current document and survive reopeni
   const bridge = window.editorBridge
   const editor = bridge.editor
   const source = 'https://example.test/subpath/api/v1/tasks/1/attachments/2'
+  // JSDOM has no layout to scroll. Outside an editing session the insertion scrolls into view.
+  const scrolls = []
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => scrolls.push(true) } })
 
   bridge.loadDocument('<p>Keep this text</p><p>Last paragraph</p>', 'draft')
   editor.commands.setTextSelection({ from: 1, to: 15 })
@@ -545,6 +548,135 @@ test('confirmed attachments insert into the current document and survive reopeni
   assert.deepEqual(await bridge.finalizeDocument('empty'), insertion)
   assert.equal(parse(insertion.html).querySelector('img').dataset.src, source)
   editor.destroy()
+})
+
+function textPosition(editor, needle, offset = needle.length) {
+  let position = null
+  editor.state.doc.descendants((node, nodePosition) => {
+    if (position === null && node.isText && node.text.includes(needle)) {
+      position = nodePosition + node.text.indexOf(needle) + offset
+    }
+  })
+  return position
+}
+
+function insertImageAt(content, select) {
+  const editor = editorFor(content)
+  select(editor)
+  editor.view.dispatch(imageInsertion(editor.state, 'SRC'))
+  const { $head } = editor.state.selection
+  const result = {
+    html: editor.getHTML().replace(/<img[^>]*>/g, '<img>'),
+    caretBlock: $head.parent.type.name,
+    caretText: $head.parent.textContent,
+    caretOffset: $head.parentOffset,
+    afterImage: editor.state.doc.resolve($head.before()).nodeBefore?.type.name,
+  }
+  editor.destroy()
+  return result
+}
+
+test('an image follows the caret and leaves the caret on the line right after it', () => {
+  const middle = insertImageAt('<p>hello world</p>', editor => {
+    editor.commands.setTextSelection(textPosition(editor, 'hello'))
+  })
+  assert.equal(middle.html, '<p>hello</p><img><p> world</p>')
+  assert.deepEqual([middle.caretText, middle.caretOffset, middle.afterImage], [' world', 0, 'image'])
+
+  const start = insertImageAt('<p>hello</p>', editor => {
+    editor.commands.setTextSelection(textPosition(editor, 'hello', 0))
+  })
+  assert.equal(start.html, '<img><p>hello</p>')
+  assert.deepEqual([start.caretText, start.caretOffset], ['hello', 0])
+
+  const end = insertImageAt('<p>first</p><ul><li><p>item</p></li></ul>', editor => {
+    editor.commands.setTextSelection(textPosition(editor, 'first'))
+  })
+  assert.equal(end.html, '<p>first</p><img><p></p><ul><li><p>item</p></li></ul><p></p>',
+    'a new empty line follows the image when the next block is not text')
+  assert.deepEqual([end.caretBlock, end.caretText, end.afterImage], ['paragraph', '', 'image'])
+
+  const cell = insertImageAt('<table><tr><td><p>cell text</p></td></tr></table>', editor => {
+    editor.commands.setTextSelection(textPosition(editor, 'cell'))
+  })
+  assert.match(cell.html, /<td[^>]*><p>cell<\/p><img><p> text<\/p><\/td>/, 'the image stays in the cell')
+  assert.equal(cell.caretText, ' text')
+
+  const selected = insertImageAt('<p>keep this text</p>', editor => {
+    editor.commands.setTextSelection({ from: textPosition(editor, 'keep', 0), to: textPosition(editor, 'this') })
+  })
+  assert.equal(selected.html, '<p>keep this</p><img><p> text</p>', 'selected text is kept')
+
+  const afterImage = insertImageAt('<p>a</p><img src="#" data-src="old"><p>b</p>', editor => {
+    editor.state.doc.descendants((node, position) => {
+      if (node.type.name === 'image') editor.commands.setNodeSelection(position)
+    })
+  })
+  assert.equal(afterImage.html, '<p>a</p><img><img><p>b</p>')
+  assert.equal(afterImage.caretText, 'b')
+})
+
+test('an image never splits a code block and the caret moves past the whole block', () => {
+  for (const offset of [0, 4, 'line one\nline two'.length]) {
+    const result = insertImageAt('<pre><code>line one\nline two</code></pre>', editor => {
+      editor.commands.setTextSelection(textPosition(editor, 'line one', offset))
+    })
+    assert.equal(result.html, '<pre><code>line one\nline two</code></pre><img><p></p>')
+    assert.deepEqual([result.caretBlock, result.afterImage], ['paragraph', 'image'])
+  }
+  const inCell = insertImageAt('<table><tr><td><pre><code>code</code></pre></td></tr></table>', editor => {
+    editor.commands.setTextSelection(textPosition(editor, 'code', 2))
+  })
+  assert.match(inCell.html, /<td[^>]*><pre><code>code<\/code><\/pre><img><p><\/p><\/td>/,
+    'a code block in a cell keeps the image in that cell')
+})
+
+test('resuming after a native picker restores the caret and keyboard only for an active editing session', () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  const configuration = { language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} }
+  mountEditor(configuration)
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  const input = editor.view.dom
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  editor.view.coordsAtPos = () => ({ top: 20, bottom: 40 })
+  try {
+    bridge.loadDocument('<p>hello world</p>', 'resume')
+    assert.equal(bridge.resumeEditing('resume'), false, 'nothing resumes before the person starts editing')
+    editor.view.focus()
+    const caret = textPosition(editor, 'hello')
+    editor.commands.setTextSelection(caret)
+
+    // The sheet disables the editor while a picker or upload runs.
+    mountEditor({ ...configuration, isEditable: false })
+    assert.notEqual(document.activeElement, input)
+    assert.equal(bridge.resumeEditing('resume'), false, 'a disabled editor stays unfocused')
+    mountEditor(configuration)
+    assert.equal(bridge.resumeEditing('stale'), false)
+    assert.equal(bridge.resumeEditing('resume'), true)
+    assert.equal(document.activeElement, input)
+    assert.equal(editor.state.selection.head, caret, 'the caret returns where the person left it')
+    assert.equal(messages.at(-1).focused, true)
+
+    const { html } = bridge.insertImage('resume', 'SRC')
+    assert.match(html, /<p>hello<\/p><img[^>]*><p> world<\/p>/)
+    assert.equal(editor.state.selection.$head.parent.textContent, ' world')
+
+    assert.equal(bridge.execute('openFormatPanel', 'resume'), true)
+    assert.equal(bridge.resumeEditing('resume'), true)
+    assert.notEqual(document.activeElement, input, 'the format panel keeps the keyboard hidden')
+    assert.equal(messages.at(-1).formatPanelOpen, true)
+    assert.equal(bridge.execute('closeFormatPanel', 'resume'), true)
+
+    assert.equal(bridge.execute('dismissKeyboard', 'resume'), true)
+    assert.equal(bridge.resumeEditing('resume'), false, 'a dismissed keyboard stays dismissed')
+    assert.notEqual(document.activeElement, input)
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+  }
 })
 
 test('finalizing waits for composition and captures the corrected DOM even before native receives the edit', async () => {

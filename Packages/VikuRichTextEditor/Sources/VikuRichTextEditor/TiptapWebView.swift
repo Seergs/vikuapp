@@ -97,6 +97,7 @@ struct TiptapWebView {
             document = view.document
             animatesDocumentReplacement = view.animatesDocumentReplacement
             let themeChanged = configuration != view.configuration
+            let becameEditable = !configuration.isEditable && view.configuration.isEditable
             configuration = view.configuration
             let endedFinalization = finalizationRequest != nil && view.finalizationRequest == nil
             finalizationRequest = view.finalizationRequest
@@ -107,6 +108,9 @@ struct TiptapWebView {
                     tableControls.remove()
                 }
                 configure(webView)
+                if becameEditable {
+                    resumeEditing(in: webView)
+                }
             }
             loadDocument(webView)
             if finalizationRequest == nil, view.focusesEmptyDocument, configuration.isEditable,
@@ -216,6 +220,40 @@ struct TiptapWebView {
                 }
                 onUpdate(.event(.imageInsertionFinished(requestID: request.id, inserted: snapshot != nil)))
             }
+        }
+
+        /// A caller disables the editor while a picker, dialog or upload covers it. Return
+        /// the keyboard and caret afterward when the person was writing.
+        private func resumeEditing(in webView: WKWebView) {
+            #if os(iOS)
+            if let editorView = webView as? EditorWebView {
+                // UIKit can't make the editor first responder while a picker is still dismissing.
+                editorView.whenUncovered { [weak self, weak webView] in
+                    guard let self, let webView else { return }
+                    performResume(in: webView)
+                }
+                return
+            }
+            #endif
+            performResume(in: webView)
+        }
+
+        private func performResume(in webView: WKWebView) {
+            guard !stopped, configuration.isEditable, finalizationRequest == nil,
+                  let editorState, editorState.documentID == document.id,
+                  editorState.documentID == readyDocumentID, editorState.toolbarActive
+            else { return }
+
+            #if os(iOS)
+            if !editorState.formatPanelOpen {
+                webView.becomeFirstResponder()
+            }
+            #endif
+            webView.callAsyncJavaScript(
+                "window.editorBridge.resumeEditing?.(documentID)",
+                arguments: ["documentID": document.id.uuidString],
+                in: nil, in: .page, completionHandler: nil,
+            )
         }
 
         private func focusEmptyDocument(in webView: WKWebView) {
@@ -455,6 +493,30 @@ private final class EditorWebView: WKWebView {
     /// Viku's formatting toolbar already provides a keyboard dismissal action.
     override var inputAccessoryView: UIView? {
         emptyAccessoryView
+    }
+
+    /// Runs `action` once no presented controller covers the editor, or gives up after
+    /// a short wait so a stale request never steals focus later.
+    func whenUncovered(attempts: Int = 40, _ action: @escaping @MainActor () -> Void) {
+        guard let window else { return }
+        var top = window.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        guard let top else { return }
+        let settled = isDescendant(of: top.view) && !top.isBeingPresented && !top.isBeingDismissed
+            && top.transitionCoordinator == nil
+        if settled {
+            action()
+        } else if let coordinator = top.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                self?.whenUncovered(attempts: attempts - 1, action)
+            }
+        } else if attempts > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.whenUncovered(attempts: attempts - 1, action)
+            }
+        }
     }
 
     override func layoutSubviews() {
