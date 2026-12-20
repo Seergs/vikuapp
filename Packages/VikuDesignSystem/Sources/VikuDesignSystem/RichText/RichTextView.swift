@@ -296,7 +296,7 @@ private struct RichTextTaskListView: View {
                     }
                     RichTextBlocksView(blocks: item.content, baseFont: baseFont)
                         .strikethrough(item.isChecked)
-                        .opacity(item.isChecked ? 0.6 : 1)
+                        .modifier(RichTextDoneStyle(isDone: item.isChecked))
                 }
             }
         }
@@ -306,6 +306,22 @@ private struct RichTextTaskListView: View {
         Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
             .font(baseFont)
             .foregroundStyle(item.isChecked ? palette.brand : palette.textTertiary)
+    }
+}
+
+/// A completed checklist item takes the same dimmed color as struck-through
+/// text in a paragraph. An open item keeps the color it inherits.
+private struct RichTextDoneStyle: ViewModifier {
+    let isDone: Bool
+
+    @Environment(\.vikuPalette) private var palette
+
+    func body(content: Content) -> some View {
+        if isDone {
+            content.foregroundStyle(palette.textTertiary)
+        } else {
+            content
+        }
     }
 }
 
