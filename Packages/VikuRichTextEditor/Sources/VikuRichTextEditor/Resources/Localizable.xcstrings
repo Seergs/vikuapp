@@ -65,26 +65,6 @@
         }
       }
     },
-    "Append Column": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añadir columna al final"
-          }
-        }
-      }
-    },
-    "Append Row": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añadir fila al final"
-          }
-        }
-      }
-    },
     "Body": {
       "localizations": {
         "en": {
@@ -221,6 +201,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mover a la derecha"
+          }
+        }
+      }
+    },
+    "Move Column Left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Column Left"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover columna a la izquierda"
+          }
+        }
+      }
+    },
+    "Move Column Right": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Column Right"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover columna a la derecha"
+          }
+        }
+      }
+    },
+    "Move Row Down": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Row Down"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bajar fila"
+          }
+        }
+      }
+    },
+    "Move Row Up": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Row Up"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subir fila"
           }
         }
       }

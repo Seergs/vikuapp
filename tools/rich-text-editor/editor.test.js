@@ -48,10 +48,10 @@ test('a touch places the caret before requesting iOS focus without scrolling', (
       pointerType: 'touch', isPrimary: true, clientX: 40, clientY: 200,
     }))
 
-    const addRow = input.querySelector('.table-add-row')
+    const rowHandle = input.querySelector('.table-row-marker')
     // JSDOM does not reflect the contentEditable property to its attribute.
-    addRow.setAttribute('contenteditable', 'false')
-    tap(addRow)
+    rowHandle.setAttribute('contenteditable', 'false')
+    tap(rowHandle)
     assert.deepEqual(focusRequests, [])
     tap(cell)
     assert.deepEqual(focusRequests, [{ options: { preventScroll: true }, position }])
@@ -543,8 +543,8 @@ test('editor feedback follows applied checklist, Markdown, and table actions', (
 
     bridge.loadDocument('<table><tr><td><p>Cell</p></td></tr></table>', 'table-feedback')
     editor.commands.setTextSelection(textPosition(editor, 'Cell'))
-    editor.view.dom.querySelector('.table-add-row').click()
-    editor.view.dom.querySelector('.table-add-column').click()
+    assert.equal(bridge.execute('addRowAfter', 'table-feedback', null), true)
+    assert.equal(bridge.execute('addColumnAfter', 'table-feedback', null), true)
     assert.equal(bridge.execute('addColumnBefore', 'stale', null), false)
     assert.equal(bridge.execute('addColumnBefore', 'table-feedback', null), true)
     assert.equal(bridge.execute('deleteColumn', 'table-feedback', null), true)
@@ -897,6 +897,44 @@ test('table context distinguishes a caret from selected text and supports row an
   assert.equal(messages.at(-1).inTable, false)
   assert.match(editor.getHTML(), /^<p>Before<\/p>/)
   editor.destroy()
+})
+
+test('the formatting bar moves the current row and column and the caret follows its cell', () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  const grid = () => [...parse(editor.getHTML()).querySelectorAll('tr')]
+    .map(row => [...row.cells].map(cell => cell.textContent))
+  const available = () => ['moveRowUp', 'moveRowDown', 'moveColumnLeft', 'moveColumnRight']
+    .filter(name => messages.at(-1).availableCommands.includes(name))
+  try {
+    bridge.loadDocument('<table><tr><td><p>A</p></td><td><p>B</p></td></tr>'
+      + '<tr><td><p>C</p></td><td><p>D</p></td></tr></table>', 'move')
+    editor.commands.setTextSelection(textPosition(editor, 'A'))
+    assert.deepEqual(available(), ['moveRowDown', 'moveColumnRight'])
+    assert.equal(bridge.execute('moveRowUp', 'move'), false)
+
+    assert.equal(bridge.execute('moveRowDown', 'move'), true)
+    assert.deepEqual(grid(), [['C', 'D'], ['A', 'B']])
+    assert.equal(editor.state.selection.$head.parent.textContent, 'A')
+    assert.deepEqual(available(), ['moveRowUp', 'moveColumnRight'])
+
+    assert.equal(bridge.execute('moveColumnRight', 'move'), true)
+    assert.deepEqual(grid(), [['D', 'C'], ['B', 'A']])
+    assert.equal(editor.state.selection.$head.parent.textContent, 'A')
+    assert.deepEqual(available(), ['moveRowUp', 'moveColumnLeft'])
+
+    assert.equal(bridge.execute('undo', 'move'), true)
+    assert.deepEqual(grid(), [['C', 'D'], ['A', 'B']])
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+    delete window.webkit
+  }
 })
 
 test('first-row header toggle follows the current table and leaves other rows intact', () => {

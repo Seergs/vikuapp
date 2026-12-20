@@ -533,16 +533,19 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Table"].exists)
         XCTAssertFalse(insert.exists)
         let webView = app.webViews.firstMatch
-        let appendRow = webView.buttons["Append Row"]
-        let appendColumn = webView.buttons["Append Column"]
-        XCTAssertTrue(appendRow.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertTrue(appendColumn.isHittable)
-        appendRow.tap()
-        appendColumn.tap()
+        XCTAssertFalse(webView.buttons["Append Row"].exists)
+        XCTAssertFalse(webView.buttons["Append Column"].exists)
+        addRow.tap()
+        addColumn.tap()
         XCTAssertTrue(app.keyboards.firstMatch.exists)
 
-        chooseTableAction("Move Left", from: "Column Actions", in: app)
+        for handle in [app.buttons["Row Actions"], app.buttons["Column Actions"]] {
+            XCTAssertTrue(handle.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertGreaterThanOrEqual(handle.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(handle.frame.height, 44)
+        }
         chooseTableAction("Move Right", from: "Column Actions", in: app)
+        chooseTableAction("Move Left", from: "Column Actions", in: app)
         chooseTableAction("Insert Below", from: "Row Actions", in: app)
 
         let tableOptions = app.buttons["Table Options"]
@@ -552,6 +555,9 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertLessThan(firstRowAsHeader.frame.minY, app.buttons["Add Row Above"].firstMatch.frame.minY)
         XCTAssertLessThan(firstRowAsHeader.frame.minY, app.buttons["Add Column to the Left"].firstMatch.frame.minY)
         XCTAssertFalse(app.buttons["Toggle Header Column"].exists)
+        for move in ["Move Row Up", "Move Row Down", "Move Column Left", "Move Column Right"] {
+            XCTAssertTrue(app.buttons[move].firstMatch.exists, move)
+        }
         firstRowAsHeader.tap()
         if !firstRowAsHeader.exists {
             tableOptions.tap()
@@ -565,33 +571,6 @@ final class TaskDescriptionEditorTests: XCTestCase {
         deleteTable.tap()
         XCTAssertTrue(insert.waitForExistence(timeout: 5))
         XCTAssertFalse(addRow.exists)
-    }
-
-    func testAppendingRowsKeepsTheBottomButtonAboveTheToolbar() {
-        continueAfterFailure = false
-        let application = UITestApp()
-        defer { application.terminate() }
-        let app = application.launch(scenario: .descriptionEditor).openTask("UI Test: Plan today").app
-        app.buttons["Add description..."].tap()
-
-        let insert = app.buttons["descriptionEditor.insert"]
-        XCTAssertTrue(insert.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        insert.tap()
-        let insertTable = app.buttons["Table"].firstMatch
-        XCTAssertTrue(insertTable.waitForExistence(timeout: 5))
-        insertTable.tap()
-
-        let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-        let toolbarButton = app.buttons["Hide Keyboard"]
-        let appendRow = app.webViews.firstMatch.buttons["Append Row"]
-        for index in 0 ..< 16 {
-            XCTAssertTrue(appendRow.wait(for: \.isHittable, toEqual: true, timeout: 5))
-            XCTAssertLessThan(appendRow.frame.midY, toolbarButton.frame.minY, "Before adding row \(index + 1)")
-            appendRow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-        XCTAssertLessThan(appendRow.frame.midY, toolbarButton.frame.minY)
-        XCTAssertTrue(keyboard.exists)
     }
 
     private func chooseTableAction(_ action: String, from menu: String, in app: XCUIApplication) {

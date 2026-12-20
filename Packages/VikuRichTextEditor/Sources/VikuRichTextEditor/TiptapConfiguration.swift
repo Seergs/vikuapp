@@ -54,10 +54,6 @@ struct TiptapConfiguration: Equatable {
                 "placeholder": placeholder,
                 "bottomOcclusion": bottomOcclusion,
                 "refreshNativeKeyboard": refreshNativeKeyboard,
-                "tableLabels": [
-                    "column": String(localized: "Append Column", bundle: .module),
-                    "row": String(localized: "Append Row", bundle: .module),
-                ],
                 "imageLabels": [
                     "unavailable": String(localized: "Image unavailable", bundle: .module),
                     "retry": String(localized: "Retry", bundle: .module),

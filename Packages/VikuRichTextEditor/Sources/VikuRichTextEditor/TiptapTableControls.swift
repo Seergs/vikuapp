@@ -95,6 +95,9 @@ final class TiptapTableControls {
     private typealias Button = NSButton
     #endif
 
+    /// The handles stay small on screen, so their menu buttons reach the recommended minimum touch size.
+    static let minimumTouchTarget: CGFloat = 44
+
     private var buttons: [TiptapTableAxis: Button] = [:]
     private var controls: TiptapTableControlState?
 
@@ -105,7 +108,7 @@ final class TiptapTableControls {
                 buttons.removeValue(forKey: axis)?.removeFromSuperview()
                 continue
             }
-            var rect = control.frame.rect
+            var rect = Self.touchTarget(around: control.frame.rect)
             #if os(macOS)
             if !webView.isFlipped {
                 rect.origin.y = webView.bounds.height - rect.maxY
@@ -127,6 +130,13 @@ final class TiptapTableControls {
                 }
             }
         }
+    }
+
+    static func touchTarget(around rect: CGRect) -> CGRect {
+        rect.insetBy(
+            dx: min(0, (rect.width - minimumTouchTarget) / 2),
+            dy: min(0, (rect.height - minimumTouchTarget) / 2),
+        )
     }
 
     func remove() {
