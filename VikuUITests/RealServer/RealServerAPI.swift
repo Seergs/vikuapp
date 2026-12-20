@@ -40,6 +40,9 @@ struct RealServerAPI {
     }
 
     let baseURL: URL
+    /// Whether the profile's server should make the app use API v2, from
+    /// `VIKU_REAL_SERVER_EXPECTS_API_V2`; `nil` when it was not provided.
+    let expectsAPIV2: Bool?
 
     static func fromEnvironment() throws -> RealServerAPI {
         let environment = ProcessInfo.processInfo.environment
@@ -49,7 +52,9 @@ struct RealServerAPI {
         guard let url = URL(string: value), url.scheme == "http" || url.scheme == "https" else {
             throw RequestError(method: "CONFIG", path: value, status: 0, body: "Invalid VIKU_REAL_SERVER_URL")
         }
-        return RealServerAPI(baseURL: url)
+        return RealServerAPI(
+            baseURL: url, expectsAPIV2: environment["VIKU_REAL_SERVER_EXPECTS_API_V2"].flatMap(Bool.init),
+        )
     }
 
     /// Registers a fresh user with a random password, so every test gets its

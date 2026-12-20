@@ -1,0 +1,121 @@
+name: Real-server UI Tests
+
+# Manual only: runs the end-to-end UI tests against disposable Vikunja servers
+# pinned in .github/real-server-profiles.json.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Server profile to test
+        type: choice
+        default: all
+        options:
+          - all
+          - v1
+          - v2
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-server-ui-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  real-server-ui-tests:
+    name: Real server (${{ matrix.profile }})
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(inputs.profile == 'all' && '["v1","v2"]' || format('["{0}"]', inputs.profile)) }}
+    env:
+      PROFILE: ${{ matrix.profile }}
+      RESULT_BUNDLE: TestResults/RealServer-${{ matrix.profile }}.xcresult
+      SERVER_LOG: DerivedData/RealServer/${{ matrix.profile }}/server.log
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode
+        id: xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app
+          xcodebuild -version
+
+      - name: Cache Vikunja binaries
+        uses: actions/cache@v4
+        with:
+          path: DerivedData/RealServer/cache
+          key: real-server-${{ runner.arch }}-${{ hashFiles('.github/real-server-profiles.json') }}
+
+      # Exits with status 2 on any download, checksum or startup failure, so a
+      # provisioning problem never shows up as a test failure.
+      - name: Start Vikunja server
+        id: server
+        run: |
+          scripts/real_server.sh start "$PROFILE" 3456 > "$RUNNER_TEMP/real-server.env"
+          cat "$RUNNER_TEMP/real-server.env"
+          cat "$RUNNER_TEMP/real-server.env" >> "$GITHUB_ENV"
+
+      - name: Run real-server UI tests
+        id: tests
+        env:
+          TEST_RUNNER_VIKU_REAL_SERVER_URL: ${{ env.VIKU_REAL_SERVER_URL }}
+          TEST_RUNNER_VIKU_REAL_SERVER_EXPECTS_API_V2: ${{ env.VIKU_REAL_SERVER_EXPECTS_API_V2 }}
+        run: |
+          xcodebuild test \
+            -project Viku.xcodeproj \
+            -scheme VikuUITests \
+            -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
+            -testLanguage en \
+            -testRegion US \
+            -parallel-testing-enabled NO \
+            -only-testing:VikuUITests/RealServerConnectionTests \
+            -only-testing:VikuUITests/RealServerTaskTests \
+            -only-testing:VikuUITests/RealServerOfflineTests \
+            -only-testing:VikuUITests/RealServerCapabilityTests \
+            -resultBundlePath "$RESULT_BUNDLE" \
+            -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Stop Vikunja server
+        if: always()
+        run: scripts/real_server.sh stop "$PROFILE"
+
+      - name: Summarize real-server UI tests
+        if: always()
+        env:
+          SERVER_OUTCOME: ${{ steps.server.outcome }}
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+        run: |
+          {
+            echo "## Viku real-server UI tests ($PROFILE)"
+            echo
+            echo "- Vikunja: ${VIKU_REAL_SERVER_VERSION:-unknown} (API v2 expected: ${VIKU_REAL_SERVER_EXPECTS_API_V2:-unknown})"
+            echo '- Environment: macOS 26, Xcode 26.2, iPhone 17 (iOS 26.2), en-US, Debug'
+            echo "- Start server: $SERVER_OUTCOME"
+            echo "- Run UI tests: $TEST_OUTCOME"
+            if [[ "$SERVER_OUTCOME" == failure ]]; then
+              echo '- The server could not be provisioned; no app behavior was tested. See the server log artifact.'
+            fi
+            if [[ -d "$RESULT_BUNDLE" ]] &&
+               report=$(xcrun xcresulttool get test-results summary --path "$RESULT_BUNDLE"); then
+              jq -r '"- Executed: \(.totalTestCount - .skippedTests), passed: \(.passedTests), failed: \(.failedTests), skipped: \(.skippedTests)"' <<< "$report"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Test accounts and passwords are generated per run for a server that no
+      # longer exists, so the result bundle holds no reusable credentials.
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-server-ui-tests-${{ matrix.profile }}
+          path: |
+            ${{ env.RESULT_BUNDLE }}
+            ${{ env.SERVER_LOG }}
+          if-no-files-found: warn
+          retention-days: 14
