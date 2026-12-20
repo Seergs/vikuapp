@@ -9,16 +9,25 @@ import XCTest
 final class RealServerSession {
     let server: RealServerAPI
     let account: RealServerAPI.Account
-    let application = UITestApp()
+    let application: UITestApp
 
-    private init(server: RealServerAPI, account: RealServerAPI.Account) {
+    private init(server: RealServerAPI, account: RealServerAPI.Account, controlled: Bool) {
         self.server = server
         self.account = account
+        self.application = UITestApp(controlled: controlled)
     }
 
-    static func start() async throws -> RealServerSession {
+    /// `controlled` opens the app's loopback control channel, so the test can
+    /// switch the device's reachability while the server stays up.
+    static func start(controlled: Bool = false) async throws -> RealServerSession {
         let server = try RealServerAPI.fromEnvironment()
-        return try await RealServerSession(server: server, account: server.registerAccount())
+        return try await RealServerSession(
+            server: server, account: server.registerAccount(), controlled: controlled,
+        )
+    }
+
+    func control(file: StaticString = #filePath, line: UInt = #line) throws -> UITestControl {
+        try XCTUnwrap(application.control, "Start the session with controlled: true", file: file, line: line)
     }
 
     var app: XCUIApplication {
@@ -40,6 +49,12 @@ final class RealServerSession {
 
     func tasks() async throws -> [RealServerAPI.RemoteTask] {
         try await server.tasks(as: account)
+    }
+
+    /// Edits a task directly on the server, as another device would.
+    @discardableResult
+    func editOnServer(taskID: Int, _ fields: [String: any Sendable]) async throws -> RealServerAPI.RemoteTask {
+        try await server.updateTask(id: taskID, fields, as: account)
     }
 
     @discardableResult

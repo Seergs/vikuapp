@@ -216,10 +216,6 @@ final class ConnectivityScenarioTests: XCTestCase {
     }
 
     private func showPendingSync(in app: XCUIApplication) {
-        _ = AppPage(app: app).showSettings()
-        let pending = app.buttons.containing(.staticText, identifier: "Pending Sync").firstMatch
-        XCTAssertTrue(pending.waitForExistence(timeout: 5))
-        pending.tap()
-        XCTAssertTrue(app.navigationBars["Pending Sync"].waitForExistence(timeout: 5))
+        AppPage(app: app).showSettings().openPendingSync()
     }
 }

@@ -5,6 +5,8 @@ import VikunjaCore
 
 /// HTTP control channel for XCUITest. The listener is bound to loopback and
 /// accepts commands only with the current test run's randomly generated ID.
+/// Without a fake server factory (real-server runs) only reachability is
+/// controllable; fake-server commands are rejected.
 final nonisolated class UITestControlListener: Sendable {
     private enum RequestError: Error {
         case invalidRequest
@@ -18,7 +20,7 @@ final nonisolated class UITestControlListener: Sendable {
     private let runID: UUID
     private let executeCommand: @Sendable (URLComponents) async throws -> Data
 
-    init(port: String, runID: UUID, conditions: UITestServerConditions, factory: UITestClientFactory) throws {
+    init(port: String, runID: UUID, conditions: UITestServerConditions, factory: UITestClientFactory?) throws {
         guard let number = UInt16(port), number > 0, let port = NWEndpoint.Port(rawValue: number) else {
             throw RequestError.invalidRequest
         }
@@ -86,7 +88,7 @@ final nonisolated class UITestControlListener: Sendable {
     }
 
     private static func execute(
-        _ url: URLComponents, conditions: UITestServerConditions, factory: UITestClientFactory,
+        _ url: URLComponents, conditions: UITestServerConditions, factory: UITestClientFactory?,
     ) async throws -> Data {
         let query = url.queryItems ?? []
         func parameter(_ name: String) -> String? {
@@ -102,7 +104,7 @@ final nonisolated class UITestControlListener: Sendable {
         }
 
         guard let index = Int(parameter("instance") ?? "0"),
-              let instance = factory.instance(at: index)
+              let instance = factory?.instance(at: index)
         else { throw RequestError.unknownInstance }
 
         switch url.path {
