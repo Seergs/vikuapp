@@ -297,14 +297,6 @@ struct TiptapFormattingBar: View {
     private var tableMenu: some View {
         Menu {
             Section {
-                Button {
-                    onCommand(.beginLink)
-                } label: {
-                    Label { linkTitle } icon: { Image(systemName: "link") }
-                }
-                .disabled(!state.canLink)
-            }
-            Section {
                 Toggle(isOn: Binding(
                     get: { state.hasHeaderRow },
                     set: { isOn in
