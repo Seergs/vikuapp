@@ -1,0 +1,353 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { color-scheme: light dark; background: var(--page); color: var(--text); }
+body {
+  --editor-block-padding: calc(var(--space-md) + var(--space-xs));
+  --editor-inline-padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin: 0;
+  padding-inline: var(--editor-inline-padding);
+  padding-block-start: var(--editor-block-padding);
+  padding-block-end: calc(var(--editor-block-padding) + var(--bottom-scroll-clearance, 0px));
+  font: var(--font-size)/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+#editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.tiptap { flex: 1; min-inline-size: 0; outline: none; }
+.tiptap .format-selection {
+  background-color: color-mix(in srgb, var(--brand) 30%, transparent);
+}
+.tiptap .format-caret {
+  display: inline-block;
+  block-size: 1em;
+  margin-inline-end: -2px;
+  border-inline-start: 2px solid transparent;
+  vertical-align: -0.15em;
+  pointer-events: none;
+}
+.tiptap:not(.ProseMirror-focused) .format-caret {
+  border-inline-start-color: var(--brand);
+}
+.tiptap > :first-child { margin-top: 0; }
+.tiptap.is-empty[data-placeholder] { position: relative; }
+.tiptap.is-empty[data-placeholder]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  color: var(--secondary);
+  pointer-events: none;
+}
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin-block: var(--space-md) var(--space-xs); }
+h1 { font-size: calc(var(--heading-size) * 1.27); }
+h2 { font-size: var(--heading-size); }
+h3 { font-size: max(var(--font-size), calc(var(--heading-size) * 0.9)); }
+h4 { font-size: 1em; }
+h5 { font-size: 0.94em; }
+h6 { font-size: 0.88em; }
+.tiptap a {
+  color: color-mix(in srgb, var(--brand) 65%, var(--text));
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 0.1em;
+  text-underline-offset: 0.15em;
+}
+.tiptap :is(h1, h2, h3, h4, h5, h6, b, strong) a { font-weight: inherit; }
+.tiptap mark:not([data-color]) { background-color: #ffdab8; color: #302015; }
+.tiptap :not(pre) > code { font-size: 0.9em; }
+.tiptap :is(s, strike, del),
+.tiptap li[data-type="taskItem"][data-checked="true"] > div > :is(p, h1, h2, h3, h4, h5, h6, blockquote) {
+  color: color-mix(in srgb, currentColor 58%, var(--page));
+  text-decoration-line: line-through;
+}
+.code-block {
+  margin-block: 1em;
+  min-inline-size: 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #24262b;
+  color: #f2f3f5;
+}
+.code-block-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  padding-inline: var(--space-sm);
+  border-block-end: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  font-size: 0.8em;
+  user-select: none;
+}
+.code-block-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-inline-start: auto;
+  min-block-size: max(34px, 2em);
+  padding-inline: var(--space-sm);
+  border: 0;
+  border-radius: calc(var(--radius) / 2);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+}
+.code-block-toolbar button:active {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.code-block-toolbar button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.code-copy-icon {
+  position: relative;
+  flex: none;
+  inline-size: 1em;
+  block-size: 1em;
+}
+.code-copy-icon::before, .code-copy-icon::after {
+  content: "";
+  position: absolute;
+  inline-size: 0.7em;
+  block-size: 0.7em;
+  border: 1px solid currentColor;
+}
+.code-copy-icon::before {
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  border-block-end: 0;
+  border-inline-end: 0;
+  border-start-start-radius: 0.15em;
+}
+.code-copy-icon::after {
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  border-radius: 0.15em;
+}
+.tiptap.ProseMirror pre {
+  white-space: pre;
+  overflow-x: auto;
+  margin: 0;
+  padding: calc(var(--space-sm) + var(--space-xs));
+  font-size: 0.9em;
+}
+.tiptap hr {
+  block-size: 1px;
+  border: 0;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+blockquote {
+  margin-inline: 0;
+  padding-inline-start: var(--space-md);
+  border-inline-start: var(--space-xs) solid var(--brand);
+  color: color-mix(in srgb, currentColor 89%, var(--page));
+}
+/* Tiptap wraps list item text in paragraphs. Use list spacing for those blocks. */
+.tiptap :is(ul, ol) { padding-inline-start: 0; list-style-position: inside; }
+.tiptap li :is(ul, ol) { padding-inline-start: var(--space-md); }
+.tiptap ol > li::marker {
+  color: color-mix(in srgb, currentColor 65%, var(--page));
+  font-weight: 500;
+}
+.tiptap li:not([data-type="taskItem"]) > p:first-child { display: inline; }
+/* Give WebKit an editable box after the marker while the paragraph is empty. */
+.tiptap :is(ul:not([data-type="taskList"]), ol) > li > p:first-child:has(> br.ProseMirror-trailingBreak:only-child) {
+  display: inline-block;
+  min-inline-size: 1ch;
+}
+.tiptap li:not([data-type="taskItem"]) > p { margin-block: 0; }
+.tiptap li:not([data-type="taskItem"]) > p + p,
+.tiptap li:not([data-type="taskItem"]) + li { margin-block-start: var(--space-xs); }
+.tiptap ul[data-type="taskList"] { padding-inline-start: 0; list-style: none; }
+li[data-type="taskItem"] {
+  --checkbox-size: 1.25em;
+  display: flex;
+  gap: var(--space-sm);
+  align-items: flex-start;
+}
+li[data-type="taskItem"] > label {
+  display: flex;
+  flex-shrink: 0;
+  padding-block-start: calc(var(--space-xs) + (1lh - var(--checkbox-size)) / 2);
+}
+li[data-type="taskItem"] > div { flex: 1; min-width: 0; }
+li[data-type="taskItem"] p { margin-block: var(--space-xs); }
+li[data-type="taskItem"] > label > input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  inline-size: var(--checkbox-size);
+  block-size: var(--checkbox-size);
+  margin: 0;
+  border: 1.5px solid var(--brand);
+  border-radius: 50%;
+  background: transparent;
+  font: inherit;
+}
+li[data-type="taskItem"] > label > input[type="checkbox"]:checked {
+  background: var(--brand);
+}
+li[data-type="taskItem"] > label > input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  inline-size: 0.23em;
+  block-size: 0.43em;
+  border: solid var(--brand-foreground);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-0.05em) rotate(45deg);
+}
+li[data-type="taskItem"] > label > input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.table-shell {
+  --table-bleed: 0px;
+  --table-handle: calc(var(--space-md) + var(--space-xs));
+  --table-gap: calc(var(--space-xxs) + 1px);
+  --table-leading-track: calc(var(--table-handle) / 2);
+  --table-trailing-track: 0px;
+  position: relative;
+}
+/* Top-level tables scroll through the page margins while staying aligned with the text. */
+.tiptap > .table-shell {
+  --table-bleed: var(--editor-inline-padding);
+  --table-leading-track: calc(var(--table-bleed) - var(--table-gap));
+  --table-trailing-track: var(--table-leading-track);
+}
+.tableWrapper {
+  margin-inline: calc(-1 * var(--table-bleed));
+  overflow-x: auto;
+}
+.table-scroll-left::before, .table-scroll-right::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-block: calc(var(--table-handle) + var(--table-gap));
+  width: min(44px, 50%);
+  pointer-events: none;
+}
+.table-scroll-left::before {
+  left: calc(-1 * var(--table-bleed));
+  background: linear-gradient(to right, var(--page), transparent);
+}
+.table-scroll-right::after {
+  right: calc(-1 * var(--table-bleed));
+  background: linear-gradient(to left, var(--page), transparent);
+}
+.table-layout {
+  --table-marker-length: calc(var(--table-handle) + var(--space-sm));
+  --table-marker-background: color-mix(in srgb, var(--text) 14%, var(--card));
+  display: grid;
+  position: relative;
+  grid-template-columns: var(--table-leading-track) minmax(min-content, 1fr) var(--table-trailing-track);
+  grid-template-rows: var(--table-handle) auto var(--table-handle);
+  gap: var(--table-gap);
+}
+.table-layout > table { grid-area: 2 / 2; }
+/* Handles only mark the active row and column. The native menu button owns the larger touch area. */
+.table-column-marker, .table-row-marker {
+  visibility: hidden;
+  appearance: none;
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: calc(var(--table-handle) / 2);
+  padding: 0;
+  background-color: var(--table-marker-background);
+  box-shadow: 0 0 0 1.5px var(--page);
+  color: color-mix(in srgb, var(--secondary) 68%, var(--table-marker-background));
+  pointer-events: none;
+}
+.table-column-marker::before, .table-row-marker::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: -6px 0 currentColor, 6px 0 currentColor;
+}
+.table-row-marker::before { transform: rotate(90deg); }
+.table-column-marker {
+  width: var(--table-marker-length);
+  height: var(--table-handle);
+  top: calc(var(--table-handle) / 2);
+  left: var(--table-column-center);
+  transform: translate(-50%, -50%);
+}
+/* Sit on the table's leading border so the handle stays clear of the screen edge. */
+.table-row-marker {
+  width: var(--table-handle);
+  height: var(--table-marker-length);
+  top: var(--table-row-center);
+  left: calc(var(--table-leading-track) + var(--table-gap));
+  transform: translate(-50%, -50%);
+}
+.tiptap[contenteditable="true"].ProseMirror-focused .table-active > span,
+.tiptap[contenteditable="true"] .table-active:focus-within > span { visibility: visible; }
+table {
+  --table-grid: color-mix(in srgb, var(--text) 13%, var(--card));
+  --table-radius: calc(var(--radius) / 2);
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 1px;
+  border: 0.5px solid var(--table-grid);
+  border-radius: var(--table-radius);
+  clip-path: inset(0 round var(--table-radius));
+  background-color: var(--table-grid);
+}
+th, td {
+  /* Keep words in the column's intrinsic width, with a fallback for oversized tokens. */
+  overflow-wrap: break-word;
+  padding: calc(var(--space-xxs) + 1px) var(--space-sm);
+  vertical-align: middle;
+}
+td { background-color: var(--card); }
+th {
+  background-color: color-mix(in srgb, var(--card) 92%, color-mix(in srgb, var(--text), var(--table-tint)));
+  text-align: left;
+  font-weight: 500;
+}
+.tiptap.ProseMirror-focused .focused-table-cell { box-shadow: inset 0 0 0 2px var(--brand); }
+/* Bound the intrinsic width of cell content while allowing the table itself to scroll. */
+:is(th, td) > * { max-inline-size: 14em; }
+:is(th, td) > p:first-child { margin-block-start: 0; }
+:is(th, td) > p:last-child { margin-block-end: 0; }
+img { max-width: 100%; height: auto; }
+.editor-image { width: fit-content; max-width: 100%; }
+.editor-image img { display: block; }
+.editor-image.ProseMirror-selectednode { outline: 2px solid var(--brand); }
+.editor-image-placeholder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  width: max-content;
+  min-width: min(12em, 100%);
+  max-width: 100%;
+  min-height: 3em;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--secondary);
+  font-size: 0.85em;
+}
+.editor-image-placeholder button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  text-decoration: underline;
+  padding: var(--space-xs);
+}

@@ -2,6 +2,35 @@ import Testing
 @testable import VikuUI
 
 struct LoadingPresentationTests {
+    @Test func `a short draft write never shows progress with a longer reveal delay`() {
+        let start = ContinuousClock.now
+        var presentation = LoadingPresentation(
+            revealDelay: .milliseconds(1500), minimumVisibleDuration: .milliseconds(1500),
+        )
+        presentation.setLoading(true, now: start)
+        presentation.setLoading(false, now: start.advanced(by: .milliseconds(1499)))
+        presentation.advance(now: start.advanced(by: .seconds(3)))
+        #expect(!presentation.isVisible)
+        #expect(presentation.nextUpdate == nil)
+    }
+
+    @Test func `draft write progress waits and stays visible for one and a half seconds`() {
+        let start = ContinuousClock.now
+        var presentation = LoadingPresentation(
+            revealDelay: .milliseconds(1500), minimumVisibleDuration: .milliseconds(1500),
+        )
+        presentation.setLoading(true, now: start)
+        presentation.advance(now: start.advanced(by: .milliseconds(1499)))
+        #expect(!presentation.isVisible)
+        presentation.advance(now: start.advanced(by: .milliseconds(1500)))
+        #expect(presentation.isVisible)
+        presentation.setLoading(false, now: start.advanced(by: .milliseconds(2100)))
+        presentation.advance(now: start.advanced(by: .milliseconds(2999)))
+        #expect(presentation.isVisible)
+        presentation.advance(now: start.advanced(by: .seconds(3)))
+        #expect(!presentation.isVisible)
+    }
+
     @Test func `fast completion never shows spinner`() {
         let start = ContinuousClock.now
         var presentation = LoadingPresentation()

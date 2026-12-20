@@ -10,6 +10,9 @@ final class UITestApp {
         case empty
         case multiAccount
         case capabilityLimited
+        case descriptionEditor
+        case longDescriptionEditor
+        case delayedDescriptionImage
     }
 
     struct Presentation {

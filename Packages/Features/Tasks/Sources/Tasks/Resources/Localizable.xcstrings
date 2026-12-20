@@ -1,6 +1,386 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Uploading image…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subiendo imagen…"
+          }
+        }
+      }
+    },
+    "Image uploaded, but it couldn't be inserted.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La imagen se subió como adjunto, pero no se pudo insertar."
+          }
+        }
+      }
+    },
+    "Image Still Uploading": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La imagen se sigue subiendo"
+          }
+        }
+      }
+    },
+    "Stop Upload and Close": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener subida y cerrar"
+          }
+        }
+      }
+    },
+    "Keep Uploading": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir subiendo"
+          }
+        }
+      }
+    },
+    "If you close now, the image won't be added to the description.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si cierras ahora, la imagen no se añadirá a la descripción."
+          }
+        }
+      }
+    },
+    "Stop Upload": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener subida"
+          }
+        }
+      }
+    },
+    "Sync this task before inserting images.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincroniza esta tarea antes de insertar imágenes."
+          }
+        }
+      }
+    },
+    "Couldn't read the selected image.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer la imagen seleccionada."
+          }
+        }
+      }
+    },
+    "Connect to insert images.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conéctate para insertar imágenes."
+          }
+        }
+      }
+    },
+    "Couldn't upload the image.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo subir la imagen."
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
+    "Unsaved draft %@": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador sin guardar %@"
+          }
+        }
+      }
+    },
+    "Draft from %@, unsaved": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador de %@, sin guardar"
+          }
+        }
+      }
+    },
+    "Saving draft…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando borrador…"
+          }
+        }
+      }
+    },
+    "Removing draft…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminando borrador…"
+          }
+        }
+      }
+    },
+    "Couldn't remove the previous draft from this device.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo eliminar el borrador anterior de este dispositivo."
+          }
+        }
+      }
+    },
+    "Your latest changes are still here but haven't been saved.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus cambios recientes siguen aquí, pero aún no se han guardado."
+          }
+        }
+      }
+    },
+    "Draft saved on this iPhone": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador guardado en este iPhone"
+          }
+        }
+      }
+    },
+    "Draft saved on this device": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrador guardado en este dispositivo"
+          }
+        }
+      }
+    },
+    "You Have Unsaved Changes": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tienes cambios pendientes"
+          }
+        }
+      }
+    },
+    "Keep Draft": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conservar borrador"
+          }
+        }
+      }
+    },
+    "Discard Changes": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar cambios"
+          }
+        }
+      }
+    },
+    "Discard Draft": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar borrador"
+          }
+        }
+      }
+    },
+    "Discard This Draft?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Descartar este borrador?"
+          }
+        }
+      }
+    },
+    "This removes your local draft and restores the saved description.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminará el borrador de este dispositivo y se restaurará la descripción guardada."
+          }
+        }
+      }
+    },
+    "Couldn't load the description draft.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar el borrador de la descripción."
+          }
+        }
+      }
+    },
+    "Couldn't save the description draft.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar el borrador de la descripción."
+          }
+        }
+      }
+    },
+    "Couldn't finish editing the description. Try again.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo terminar de editar la descripción. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Couldn't discard the description draft.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo descartar el borrador de la descripción."
+          }
+        }
+      }
+    },
+    "The draft changed in another editor. Reopen it to continue.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El borrador cambió en otro editor. Vuelve a abrirlo para continuar."
+          }
+        }
+      }
+    },
+    "Description Changed": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La descripción cambió"
+          }
+        }
+      }
+    },
+    "The task has a newer description. Replace it with your draft?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarea tiene una descripción más reciente. ¿Quieres reemplazarla con tu borrador?"
+          }
+        }
+      }
+    },
+    "Replace Description": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar descripción"
+          }
+        }
+      }
+    },
+    "Keep Editing": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir editando"
+          }
+        }
+      }
+    },
+    "Loading description editor…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cargando el editor de descripción…"
+          }
+        }
+      }
+    },
+    "Saving description…": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando la descripción…"
+          }
+        }
+      }
+    },
+    "Couldn't load the description editor.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar el editor de descripción."
+          }
+        }
+      }
+    },
     "The task is no longer available. Review your saved changes in Pending Sync.": {
       "localizations": {
         "en": {

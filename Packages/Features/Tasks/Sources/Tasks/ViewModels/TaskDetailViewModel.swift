@@ -153,7 +153,7 @@ public final class TaskDetailViewModel {
     private let attachmentRepository: TaskAttachmentRepositoryProtocol
     private let projectRepository: ProjectRepositoryProtocol
     private let toastPresenter: ToastPresenting
-    private let hapticPresenter: HapticFeedbackPresenting
+    let hapticPresenter: HapticFeedbackPresenting
     /// Backs `reminderDeliveryWarning`. Optional, alongside `accountID`, so
     /// tests and any caller that doesn't care about the warning can skip
     /// both — in which case it always reads `nil`.
@@ -174,6 +174,8 @@ public final class TaskDetailViewModel {
     let conflictResolver: TaskConflictResolving?
     /// A conflicted edit of this task that the resolution sheet can settle.
     public internal(set) var conflict: TaskConflictReference?
+    private let instanceURL: URL?
+    private let descriptionDraftRepository: TaskDescriptionDraftRepositoryProtocol?
 
     /// Bumped at the start of every operation that will eventually write
     /// `task` back — `load()`, `persist(previous:)`, `toggleLabel(_:)`,
@@ -238,6 +240,8 @@ public final class TaskDetailViewModel {
         syntaxStore: QuickAddSyntaxStore? = nil,
         taskChangeBroadcaster: TaskChangeBroadcasting? = nil,
         conflictResolver: TaskConflictResolving? = nil,
+        descriptionDraftRepository: TaskDescriptionDraftRepositoryProtocol? = nil,
+        instanceURL: URL? = nil,
     ) {
         self.synchronization = LocalScreenSync(
             trigger: syncTrigger, localData: localData, toastPresenter: toastPresenter,
@@ -258,6 +262,8 @@ public final class TaskDetailViewModel {
         self.syntaxStore = syntaxStore
         self.taskChangeBroadcaster = taskChangeBroadcaster
         self.conflictResolver = conflictResolver
+        self.descriptionDraftRepository = descriptionDraftRepository
+        self.instanceURL = instanceURL
         updateRelatedTaskIDsCache()
     }
 
@@ -343,6 +349,52 @@ public final class TaskDetailViewModel {
         task.description = description
         await persist(previous: previous)
     }
+
+    #if DEBUG
+    private(set) var descriptionDraftUpdatedAt: Date?
+    @ObservationIgnored private var descriptionDraftReadID: UUID?
+
+    func refreshDescriptionDraft() async {
+        guard let descriptionDraftRepository else { return }
+        let id = task.id
+        let readID = UUID()
+        descriptionDraftReadID = readID
+        do {
+            let draft = try await descriptionDraftRepository.descriptionDraft(for: id)
+            guard !Task.isCancelled, descriptionDraftReadID == readID else { return }
+            descriptionDraftUpdatedAt = draft?.updatedAt
+        } catch VikunjaError.notFound {
+            guard !Task.isCancelled, descriptionDraftReadID == readID else { return }
+            descriptionDraftUpdatedAt = nil
+        } catch {
+            // Retain the last known date if the local store is temporarily unavailable.
+        }
+    }
+
+    func makeDescriptionEditSession() -> DescriptionEditSession? {
+        guard !isDeletingOrDeleted, !isUpdatingDescriptionCheckbox,
+              let descriptionDraftRepository
+        else { return nil }
+        return DescriptionEditSession(task: task, repository: descriptionDraftRepository)
+    }
+
+    func saveDescriptionEdit(
+        _ draft: TaskDescriptionDraft, replacing originalHTML: String?, for taskID: EntityID,
+    ) async throws {
+        try Task.checkCancellation()
+        guard !isDeletingOrDeleted, let descriptionDraftRepository else { throw VikunjaError.notFound }
+
+        taskWriteToken += 1
+        let token = taskWriteToken
+        let updated = try await descriptionDraftRepository.saveDescriptionDraft(
+            draft, replacing: originalHTML, for: taskID,
+        )
+        if token == taskWriteToken {
+            task = updated
+            updateRelatedTaskIDsCache()
+        }
+    }
+    #endif
 
     /// The source check rejects a tap from a document replaced since rendering.
     /// Keep only one checkbox write in flight; local persistence normally
@@ -846,7 +898,7 @@ public final class TaskDetailViewModel {
         }
     }
 
-    func prepareAttachment(_ load: () async throws -> PickedFile?) async {
+    func prepareAttachment(_ load: @MainActor () async throws -> PickedFile?) async {
         guard !isAddingAttachment else { return }
         isPreparingAttachment = true
         defer { isPreparingAttachment = false }
@@ -868,33 +920,13 @@ public final class TaskDetailViewModel {
         }
     }
 
-    /// Uploads one file and appends the server's created attachment(s) to
-    /// `attachments` (their real id/size/uploader only exist once stored, so
-    /// there's no optimistic placeholder — same reasoning as `addComment(_:)`).
-    /// Surfaces a toast either way.
     public func uploadAttachment(data: Data, fileName: String, mimeType: String) async {
         guard !isAddingAttachment, !Task.isCancelled, let taskID = requireSyncedTaskID() else { return }
         isUploadingAttachment = true
         let needsCatalog = attachmentsLoadState != .loaded
         defer { isUploadingAttachment = false }
-        attachmentsWriteToken += 1
-        isRefreshingAttachments = false
         do {
-            let created = try await attachmentRepository.uploadAttachment(
-                data: data,
-                fileName: fileName,
-                mimeType: mimeType,
-                toTask: taskID,
-            )
-            guard !created.isEmpty else { throw TaskAttachmentUploadError.unconfirmed }
-            // Guards against a slower, in-flight `loadAttachments()` having
-            // already landed this same attachment by the time the upload
-            // response comes back.
-            let newAttachments = created.filter { new in !attachments.contains { $0.id == new.id } }
-            attachmentsWriteToken += 1
-            isRefreshingAttachments = false
-            attachments.append(contentsOf: newAttachments)
-            attachmentsLoadState = .loaded
+            _ = try await uploadTaskAttachments(data: data, fileName: fileName, mimeType: mimeType, taskID: taskID)
             toastPresenter.show(String(localized: "Attachment added", bundle: .module), style: .success)
         } catch {
             reportAttachmentUploadFailure(error)
@@ -902,6 +934,59 @@ public final class TaskDetailViewModel {
         if needsCatalog {
             await loadAttachments()
         }
+    }
+
+    #if DEBUG
+    enum DescriptionImageUploadError: Error {
+        case taskNotSynced
+        case unreadable
+    }
+
+    func checkDescriptionImageUpload() async throws {
+        guard !isDeletingOrDeleted, instanceURL != nil else { throw VikunjaError.notFound }
+        guard taskID != nil else { throw DescriptionImageUploadError.taskNotSynced }
+        try await attachmentRepository.checkAttachmentConnection()
+    }
+
+    func uploadDescriptionImage(_ file: PickedFile) async throws -> String {
+        try await checkDescriptionImageUpload()
+        guard !isDeletingOrDeleted, !isAddingAttachment, let taskID, let instanceURL else {
+            throw TaskAttachmentUploadError.unconfirmed
+        }
+        isUploadingAttachment = true
+        defer { isUploadingAttachment = false }
+        let needsCatalog = attachmentsLoadState != .loaded
+        let created = try await uploadTaskAttachments(
+            data: file.data, fileName: file.fileName, mimeType: file.mimeType, taskID: taskID,
+        )
+        guard let attachment = created.first else { throw TaskAttachmentUploadError.unconfirmed }
+        let url = InlineImageSource.attachmentURL(
+            instanceURL: instanceURL, taskID: taskID, attachmentID: attachment.id,
+        )
+        if needsCatalog {
+            Task { await loadAttachments() }
+        }
+        return url.absoluteString
+    }
+    #endif
+
+    /// Only confirmed uploads enter the attachment catalog.
+    private func uploadTaskAttachments(
+        data: Data, fileName: String, mimeType: String, taskID: Int,
+    ) async throws -> [TaskAttachment] {
+        attachmentsWriteToken += 1
+        isRefreshingAttachments = false
+        let created = try await attachmentRepository.uploadAttachment(
+            data: data, fileName: fileName, mimeType: mimeType, toTask: taskID,
+        )
+        guard !created.isEmpty else { throw TaskAttachmentUploadError.unconfirmed }
+        // A catalog refresh may already have included the new attachments.
+        let newAttachments = created.filter { new in !attachments.contains { $0.id == new.id } }
+        attachmentsWriteToken += 1
+        isRefreshingAttachments = false
+        attachments.append(contentsOf: newAttachments)
+        attachmentsLoadState = .loaded
+        return created
     }
 
     private func reportAttachmentUploadFailure(_ error: any Error) {
@@ -1163,11 +1248,7 @@ public final class TaskDetailViewModel {
         taskWriteToken += 1
         let token = taskWriteToken
         do {
-            var updated = try await repository.update(task)
-            updated.subtasks = previous.subtasks
-            updated.dependsOn = previous.dependsOn
-            updated.blocks = previous.blocks
-            updated.otherRelations = previous.otherRelations
+            let updated = try await updatePreservingRelations(task)
             guard token == taskWriteToken else { return nil }
             task = updated
         } catch {
@@ -1179,6 +1260,15 @@ public final class TaskDetailViewModel {
             return (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
         }
         return nil
+    }
+
+    private func updatePreservingRelations(_ edited: VikunjaTask) async throws -> VikunjaTask {
+        var updated = try await repository.update(edited)
+        updated.subtasks = edited.subtasks
+        updated.dependsOn = edited.dependsOn
+        updated.blocks = edited.blocks
+        updated.otherRelations = edited.otherRelations
+        return updated
     }
 
     public func start() async {

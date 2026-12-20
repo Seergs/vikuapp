@@ -12,6 +12,21 @@ public enum InlineImageSource: Hashable, Sendable {
     case attachment(taskID: Int, attachmentID: Int)
     case remote(URL)
 
+    /// Produces the reference stored in rich-text HTML. Downloads still use
+    /// the active attachment repository and its server-specific API version.
+    public static func attachmentURL(instanceURL: URL, taskID: Int, attachmentID: Int) -> URL {
+        guard var components = URLComponents(url: instanceURL, resolvingAgainstBaseURL: false) else {
+            return instanceURL.appendingPathComponent("api/v1/tasks/\(taskID)/attachments/\(attachmentID)")
+        }
+        components.percentEncodedPath = normalizedRoot(components.percentEncodedPath)
+            + "/api/v1/tasks/\(taskID)/attachments/\(attachmentID)"
+        components.user = nil
+        components.password = nil
+        components.query = nil
+        components.fragment = nil
+        return components.url ?? instanceURL
+    }
+
     /// Classifies the raw `src` of an embedded image against the instance it
     /// came from. Returns `nil` when the image can't be loaded safely:
     /// non-`https` remote images, and attachment URLs that point at a

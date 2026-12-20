@@ -91,7 +91,10 @@ private struct RichTextEditGesture: ViewModifier {
 
     func body(content: Content) -> some View {
         if let onTextTap {
-            content.contentShape(Rectangle()).onTapGesture(perform: onTextTap)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onTextTap)
         } else {
             content
         }
@@ -527,6 +530,7 @@ enum RichTextInline {
 
         if let link = run.link, let url = URL(string: link.trimmingCharacters(in: .whitespaces)) {
             piece.link = url
+            piece.underlineStyle = .single
         }
 
         return piece

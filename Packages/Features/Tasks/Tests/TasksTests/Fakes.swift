@@ -317,6 +317,7 @@ final class FakeTaskAttachmentRepository: TaskAttachmentRepositoryProtocol, @unc
     var downloadData: [Int: Data] = [:]
     var fetchError: (any Error)?
     var uploadError: (any Error)?
+    var isOffline = false
     var confirmsUpload = true
     var downloadError: VikunjaError?
     var deleteError: VikunjaError?
@@ -345,6 +346,13 @@ final class FakeTaskAttachmentRepository: TaskAttachmentRepositoryProtocol, @unc
             throw fetchError
         }
         return response
+    }
+
+    func checkAttachmentConnection() async throws {
+        try Task.checkCancellation()
+        if isOffline {
+            throw VikunjaError.offline
+        }
     }
 
     func uploadAttachment(

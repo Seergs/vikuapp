@@ -59,6 +59,7 @@ struct AccountSnapshot: Equatable, Sendable {
     }
 
     func replace(accountID: UUID, db: Database) throws {
+        let descriptionDrafts = try TaskDescriptionDraftRecord.filter(Column("accountID") == accountID).fetchAll(db)
         // Children cascade from projects; explicit deletes also clear orphaned queue/state rows.
         try QuickAddSettingsRecord.filter(Column("accountID") == accountID).deleteAll(db)
         try ProjectRecord.filter(Column("accountID") == accountID).deleteAll(db)
@@ -73,6 +74,8 @@ struct AccountSnapshot: Equatable, Sendable {
             try project.update(db)
         }
         try insert(tasks, db: db)
+        let taskIDs = Set(tasks.map(\.localID))
+        try insert(descriptionDrafts.filter { taskIDs.contains($0.taskLocalID) }, db: db)
         try insert(labels, db: db)
         try insert(filters, db: db)
         try insert(comments, db: db)
