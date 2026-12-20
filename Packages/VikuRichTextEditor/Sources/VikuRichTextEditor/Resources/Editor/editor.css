@@ -153,7 +153,7 @@ blockquote {
 }
 .tiptap li:not([data-type="taskItem"]) > p:first-child { display: inline; }
 /* Give WebKit an editable box after the marker while the paragraph is empty. */
-.tiptap ol > li > p:first-child:has(> br.ProseMirror-trailingBreak:only-child) {
+.tiptap :is(ul:not([data-type="taskList"]), ol) > li > p:first-child:has(> br.ProseMirror-trailingBreak:only-child) {
   display: inline-block;
   min-inline-size: 1ch;
 }

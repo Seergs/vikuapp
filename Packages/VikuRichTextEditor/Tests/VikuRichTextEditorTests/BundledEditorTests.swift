@@ -157,29 +157,39 @@ struct BundledEditorTests {
         #expect(result == "compact")
     }
 
-    @Test
-    func `typing a numbered list marker places the empty caret where the text will start`() async throws {
-        let host = WebViewTestHost()
+    @Test(arguments: ["numberedShortcut", "bulletShortcut", "bulletToolbar"])
+    func `an empty list item places the caret where the text will start`(insertion: String) async throws {
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        let host = WebViewTestHost(webView: webView)
         try await host.load(#require(TiptapAssets.indexURL))
+        var arguments = Self.configuration.arguments
+        arguments["insertion"] = insertion
         let result = try await host.run("""
         const bridge = window.editorBridge;
         bridge.configure(configuration);
-        bridge.loadDocument('<p>1.</p>', 'numbered-list');
+        const shortcut = { numberedShortcut: '1.', bulletShortcut: '-' }[insertion] ?? '';
+        const documentID = 'empty-list';
+        bridge.loadDocument('<p>' + shortcut + '</p>', documentID);
         const editor = bridge.editor;
         const view = editor.view;
-        view.dom.style.width = '320px';
         view.focus();
-        editor.commands.setTextSelection(3);
-        const handled = view.someProp('handleTextInput', handler => handler(view, 3, 3, ' '));
-        const item = view.dom.querySelector('ol > li');
-        if (!handled || !item) return 'no numbered item';
+        const inputPosition = shortcut.length + 1;
+        editor.commands.setTextSelection(inputPosition);
+        const handled = shortcut
+            ? view.someProp('handleTextInput', handler => handler(view, inputPosition, inputPosition, ' '))
+            : bridge.execute('bulletList', documentID);
+        const listTag = insertion === 'numberedShortcut' ? 'ol' : 'ul';
+        const item = view.dom.querySelector(listTag + ' > li');
+        if (!handled || !item) return 'no list item';
         const paragraph = item.firstElementChild;
         const position = view.state.selection.head;
         const emptyCaret = view.coordsAtPos(position);
         const emptyBox = paragraph.getBoundingClientRect();
+        const hasEditableBox = getComputedStyle(paragraph).display === 'inline-block';
         editor.commands.insertContent('First step');
         const textStart = view.coordsAtPos(position);
         const checks = {
+            hasEditableBox,
             afterMarker: emptyBox.left > item.getBoundingClientRect().left + 4 &&
                 Math.abs(emptyCaret.left - emptyBox.left) < 1,
             typingStartsAtCaret: Math.abs(emptyCaret.left - textStart.left) < 1,
@@ -187,7 +197,7 @@ struct BundledEditorTests {
             typedInsideItem: paragraph.textContent === 'First step',
         };
         return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, emptyCaret, textStart});
-        """, arguments: Self.configuration.arguments)
+        """, arguments: arguments)
         #expect(result == "verified")
     }
 
