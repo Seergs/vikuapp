@@ -7,10 +7,17 @@ import AVFoundation
 import UIKit
 #endif
 
+@MainActor
 struct AttachmentSourceModifier: ViewModifier {
-    let viewModel: TaskDetailViewModel
-    @Binding var isChoosingAttachmentSource: Bool
+    var isChoosingAttachmentSource: Binding<Bool>?
+    var source: Binding<AttachmentSource?>?
+    var imagesOnly = false
+    let onPick: @MainActor (@escaping @MainActor () async throws -> PickedFile?) async -> Void
+    let onReadFailure: @MainActor () -> Void
+    /// Called when a picker closes, or the camera can't open, without a file to read.
+    var onCancel: (@MainActor () -> Void)?
     @State private var isShowingFileImporter = false
+    @State private var receivedFileResult = false
     @State private var isShowingPhotos = false
     @State private var selectedPhoto: PhotosPickerItem?
     #if os(iOS)
@@ -21,19 +28,24 @@ struct AttachmentSourceModifier: ViewModifier {
     #endif
 
     func body(content: Content) -> some View {
-        content
+        reportingCancellation(content)
             .confirmationDialog(
                 Text("Add Attachment", bundle: .module),
-                isPresented: $isChoosingAttachmentSource,
+                isPresented: isChoosingAttachmentSource ?? .constant(false),
             ) {
-                sourceActions
+                AttachmentSourceActions(onSelect: present)
                 Button(role: .cancel) {} label: {
                     Text("Cancel", bundle: .module)
                 }
             }
+            .onChange(of: source?.wrappedValue) { _, selected in
+                guard let selected else { return }
+                source?.wrappedValue = nil
+                present(selected)
+            }
             .fileImporter(
                 isPresented: $isShowingFileImporter,
-                allowedContentTypes: [.item],
+                allowedContentTypes: imagesOnly ? [.image] : [.item],
                 allowsMultipleSelection: false,
                 onCompletion: importFile,
             )
@@ -57,8 +69,9 @@ struct AttachmentSourceModifier: ViewModifier {
                 isPresented: Binding(
                     get: { cameraIssue != nil },
                     set: {
-                        if !$0 {
+                        if !$0, cameraIssue != nil {
                             cameraIssue = nil
+                            onCancel?()
                         }
                     },
                 ),
@@ -71,45 +84,77 @@ struct AttachmentSourceModifier: ViewModifier {
             #endif
     }
 
-    @ViewBuilder
-    private var sourceActions: some View {
-        Button {
+    private func present(_ selected: AttachmentSource) {
+        switch selected {
+        case .files:
             isShowingFileImporter = true
-        } label: {
-            Label(String(localized: "Files", bundle: .module), systemImage: "folder")
-        }
-        Button {
+        case .photos:
             isShowingPhotos = true
-        } label: {
-            Label(String(localized: "Photo Library", bundle: .module), systemImage: "photo.on.rectangle")
-        }
         #if os(iOS)
-        if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            Button {
-                Task { await openCamera() }
-            } label: {
-                Label(String(localized: "Take Photo", bundle: .module), systemImage: "camera")
-            }
-        }
+        case .camera:
+            Task { await openCamera() }
         #endif
+        }
     }
 
     private func importFile(_ result: Result<[URL], any Error>) {
+        receivedFileResult = true
         switch result {
         case let .success(urls):
-            if let url = urls.first {
-                Task { await viewModel.attachFile(at: url) }
+            guard let url = urls.first else {
+                onCancel?()
+                return
+            }
+            Task {
+                await onPick {
+                    await Task.detached { PickedFile(contentsOf: url) }.value
+                }
             }
         case let .failure(error):
-            if (error as? CocoaError)?.code != .userCancelled {
-                viewModel.reportAttachmentReadFailure()
+            if (error as? CocoaError)?.code == .userCancelled {
+                onCancel?()
+            } else {
+                onReadFailure()
             }
+        }
+    }
+
+    /// Neither system picker reports a cancellation, so infer one from a dismissal without a result.
+    private func reportingCancellation(_ content: Content) -> some View {
+        content
+            .onChange(of: isShowingFileImporter) { _, isShowing in
+                if isShowing {
+                    receivedFileResult = false
+                } else {
+                    Task { await reportFileImporterDismissal() }
+                }
+            }
+            .onChange(of: isShowingPhotos) { _, isShowing in
+                if !isShowing {
+                    Task { await reportPhotosDismissal() }
+                }
+            }
+    }
+
+    private func reportFileImporterDismissal() async {
+        // iOS closes the file importer without calling its completion when the person cancels.
+        await Task.yield()
+        if !receivedFileResult {
+            onCancel?()
+        }
+    }
+
+    private func reportPhotosDismissal() async {
+        // The picker publishes a selection before it reports dismissal.
+        await Task.yield()
+        if selectedPhoto == nil {
+            onCancel?()
         }
     }
 
     private func importPhoto() async {
         guard let photo = selectedPhoto else { return }
-        await viewModel.prepareAttachment {
+        await onPick {
             try await photo.loadTransferable(type: PickedFile.self)
         }
         if selectedPhoto == photo {
@@ -178,7 +223,7 @@ struct AttachmentSourceModifier: ViewModifier {
         switch capture {
         case let .photo(image):
             Task {
-                await viewModel.prepareAttachment {
+                await onPick {
                     // UIKit supplies an image for a camera capture. Encode it at
                     // full resolution and maximum JPEG quality.
                     await Task.detached {
@@ -189,10 +234,44 @@ struct AttachmentSourceModifier: ViewModifier {
                 }
             }
         case .unreadable:
-            viewModel.reportAttachmentReadFailure()
+            onReadFailure()
         case .cancelled, nil:
-            break
+            onCancel?()
         }
     }
     #endif
+}
+
+enum AttachmentSource {
+    case files
+    case photos
+    #if os(iOS)
+    case camera
+    #endif
+}
+
+struct AttachmentSourceActions: View {
+    let onSelect: (AttachmentSource) -> Void
+
+    var body: some View {
+        Button {
+            onSelect(.files)
+        } label: {
+            Label(String(localized: "Files", bundle: .module), systemImage: "folder")
+        }
+        Button {
+            onSelect(.photos)
+        } label: {
+            Label(String(localized: "Photo Library", bundle: .module), systemImage: "photo.on.rectangle")
+        }
+        #if os(iOS)
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            Button {
+                onSelect(.camera)
+            } label: {
+                Label(String(localized: "Take Photo", bundle: .module), systemImage: "camera")
+            }
+        }
+        #endif
+    }
 }
