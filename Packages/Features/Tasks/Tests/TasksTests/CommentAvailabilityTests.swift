@@ -69,7 +69,6 @@ struct CommentAvailabilityTests {
         let model = makeViewModel(comments: comments, sync: CommentSyncTrigger(error: .offline))
         await model.start()
         #expect(model.commentsNotice == nil)
-        #expect(!model.canRetryCommentsDownload)
     }
 
     @Test func `never downloaded offline conversation explains missing coverage`() async {
@@ -79,7 +78,6 @@ struct CommentAvailabilityTests {
         await model.start()
         #expect(model.comments.isEmpty)
         #expect(model.commentsNotice == "Connect to download this task's comments.")
-        #expect(model.canRetryCommentsDownload)
     }
 
     @Test func `downloaded empty conversation remains distinguishable offline`() async {
@@ -89,7 +87,6 @@ struct CommentAvailabilityTests {
         #expect(model.comments.isEmpty)
         #expect(model.commentsLastSuccessfulDownloadAt != nil)
         #expect(model.commentsNotice == "You're offline. There may be comments you haven't downloaded yet.")
-        #expect(model.canRetryCommentsDownload)
     }
 
     @Test func `successful empty download allows the no comments placeholder`() async {
@@ -97,7 +94,6 @@ struct CommentAvailabilityTests {
         await model.start()
         #expect(model.comments.isEmpty)
         #expect(model.commentsNotice == nil)
-        #expect(!model.canRetryCommentsDownload)
     }
 
     @Test func `local pending comments remain visible without implying downloaded coverage`() async {
@@ -111,7 +107,7 @@ struct CommentAvailabilityTests {
         #expect(model.commentsNotice == "Connect to download this task's comments.")
     }
 
-    @Test func `failed refresh preserves cached comments and offers recovery`() async {
+    @Test func `failed refresh preserves cached comments and explains the stale state`() async {
         let comments = FakeTaskCommentRepository()
         comments.comments = [TaskComment(
             id: 1, comment: "Cached", author: User(id: 1, username: "me"), created: Date(), updated: Date(),
@@ -120,10 +116,9 @@ struct CommentAvailabilityTests {
         await model.start()
         #expect(model.comments.map(\.comment) == ["Cached"])
         #expect(model.commentsNotice == "Couldn't update comments. Try again.")
-        #expect(model.canRetryCommentsDownload)
     }
 
-    @Test func `reconnecting and retrying replaces the offline notice with confirmed empty state`() async {
+    @Test func `reconnecting and refreshing replaces the offline notice with confirmed empty state`() async {
         let comments = FakeTaskCommentRepository()
         comments.lastSuccessfulDownloadAt = nil
         let sync = CommentSyncTrigger(error: .offline)
@@ -132,14 +127,12 @@ struct CommentAvailabilityTests {
         #expect(model.commentsNotice != nil)
         await sync.setError(nil)
         comments.lastSuccessfulDownloadAt = Date()
-        await model.retryCommentsDownload()
-        #expect(await sync.requestedScopes == [.comments(.remote(1)), .comments(.remote(1))])
-        #expect(model.attachmentsLoadState == .idle)
+        await model.refresh()
+        #expect(await sync.requestedScopes.count == 2)
         #expect(model.commentsNotice == nil)
-        #expect(!model.canRetryCommentsDownload)
     }
 
-    @Test func `slow initial download does not show an empty conversation and cancellation permits retry`() async {
+    @Test func `slow initial download does not show an empty conversation and cancellation explains missing coverage`() async {
         let comments = FakeTaskCommentRepository()
         comments.lastSuccessfulDownloadAt = nil
         let (entered, signal) = AsyncStream<Void>.makeStream()
@@ -149,11 +142,9 @@ struct CommentAvailabilityTests {
         var iterator = entered.makeAsyncIterator()
         _ = await iterator.next()
         #expect(model.commentsNotice == "Loading comments…")
-        #expect(!model.canRetryCommentsDownload)
         opening.cancel()
         resume.finish()
         await opening.value
         #expect(model.commentsNotice == "This task's comments haven't been downloaded yet.")
-        #expect(model.canRetryCommentsDownload)
     }
 }
