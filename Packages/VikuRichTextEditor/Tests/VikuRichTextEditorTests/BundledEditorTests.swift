@@ -960,6 +960,31 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `formatting actions give selection feedback for each activation`() {
+        let state = TiptapEditorState(
+            focused: false, toolbarActive: true, isEmpty: false, formatPanelOpen: true,
+            hasTextSelection: false, canLink: false, editingLink: false, inTable: false, hasHeaderRow: false,
+            active: [], availableCommands: [.bold, .indent], availableBlockStyles: [.paragraph, .heading1],
+            blockStyle: .paragraph, documentID: UUID(),
+        )
+        let actions: [TiptapFormattingCommand] = [
+            .button(.bold), .blockStyle(.heading1), .button(.indent), .button(.indent),
+        ]
+        let haptics = EditorHaptics()
+        var dispatched: [TiptapFormattingCommand] = []
+        let bar = TiptapFormattingBar(state: state, imageMenu: nil, hapticPresenter: haptics) {
+            dispatched.append($0)
+        }
+
+        for action in actions {
+            bar.performPanelAction(action)
+        }
+
+        #expect(dispatched == actions)
+        #expect(haptics.played == Array(repeating: .selection, count: actions.count))
+    }
+
+    @Test
     func `the native bridge plays haptics for applied edits in the current document`() async throws {
         let document = RichTextEditor.Document(html: """
         <p>#</p>

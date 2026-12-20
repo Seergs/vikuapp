@@ -184,7 +184,7 @@ public struct RichTextEditor: View {
     }
 
     private func toolbar(for state: TiptapEditorState) -> some View {
-        TiptapFormattingBar(state: state, imageMenu: imageMenu) { formatting in
+        TiptapFormattingBar(state: state, imageMenu: imageMenu, hapticPresenter: hapticPresenter) { formatting in
             if formatting == .beginLink {
                 linkRequestPending = true
             }

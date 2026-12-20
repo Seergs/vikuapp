@@ -1,9 +1,11 @@
 import SwiftUI
 import VikuDesignSystem
+import VikunjaCore
 
 struct TiptapFormattingBar: View {
     let state: TiptapEditorState
     let imageMenu: AnyView?
+    let hapticPresenter: HapticFeedbackPresenting
     let onCommand: @MainActor (TiptapFormattingCommand) -> Void
     @Environment(\.vikuPalette) private var palette
 
@@ -149,7 +151,7 @@ struct TiptapFormattingBar: View {
                 style: style, selected: state.blockStyle == style,
                 enabled: state.availableBlockStyles.contains(style),
             ) {
-                onCommand(.blockStyle(style))
+                performPanelAction(.blockStyle(style))
             }
         }
         return VStack(alignment: .leading, spacing: VikuSpacing.sm) {
@@ -187,7 +189,7 @@ struct TiptapFormattingBar: View {
                 active: state.active.contains(command),
                 enabled: state.availableCommands.contains(command),
             ) {
-                onCommand(.button(command))
+                performPanelAction(.button(command))
             }
         }
         return HStack(spacing: 0) {
@@ -202,6 +204,11 @@ struct TiptapFormattingBar: View {
         }
         .background(panelControlBackground)
         .clipShape(.rect(cornerRadius: VikuRadius.sm))
+    }
+
+    func performPanelAction(_ command: TiptapFormattingCommand) {
+        hapticPresenter.play(.selection)
+        onCommand(command)
     }
 
     private var panelControlBackground: Color {
