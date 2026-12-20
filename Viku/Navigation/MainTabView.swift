@@ -294,7 +294,7 @@ struct MainTabView: View {
             QuickAddOverlay(
                 container: container,
                 account: account,
-                showsButton: selection != .settings && !isTaskSelectionActive,
+                showsButton: selection != .settings && selection != .search && !isTaskSelectionActive,
                 isTaskDetailVisible: taskDetailPresentation.flow != nil,
                 handlesDeepLinks: taskDetailPresentation.flow == nil,
             )
