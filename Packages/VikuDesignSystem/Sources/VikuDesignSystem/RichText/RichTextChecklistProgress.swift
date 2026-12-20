@@ -29,6 +29,10 @@ struct RichTextChecklistProgress: Equatable {
                 }
             case let .blockquote(children):
                 countItems(in: children)
+            case let .table(table):
+                for cell in table.rows.joined() {
+                    countItems(in: cell.content)
+                }
             case .paragraph, .heading, .codeBlock, .thematicBreak, .image:
                 break
             }

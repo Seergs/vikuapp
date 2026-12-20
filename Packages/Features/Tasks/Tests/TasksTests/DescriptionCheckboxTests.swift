@@ -27,6 +27,28 @@ struct DescriptionCheckboxTests {
     }
 
     @Test
+    func `checking an item plays the success haptic and unchecking it stays silent`() async throws {
+        let haptics = FakeHapticPresenter()
+        let viewModel = makeViewModel(repository: FakeTaskRepository(), haptics: haptics)
+        let index = try checkboxIndex()
+        await viewModel.toggleDescriptionCheckbox(at: index, in: html)
+        #expect(haptics.played == [.success])
+
+        try await viewModel.toggleDescriptionCheckbox(at: index, in: #require(viewModel.task.description))
+        #expect(haptics.played == [.success])
+    }
+
+    @Test
+    func `a failed checkbox save plays no haptic`() async throws {
+        let repository = FakeTaskRepository()
+        repository.updateError = .network("Failed save")
+        let haptics = FakeHapticPresenter()
+        let viewModel = makeViewModel(repository: repository, haptics: haptics)
+        try await viewModel.toggleDescriptionCheckbox(at: checkboxIndex(), in: html)
+        #expect(haptics.played.isEmpty)
+    }
+
+    @Test
     func `failed local save restores the description and reports the error`() async throws {
         let repository = FakeTaskRepository()
         repository.updateError = .network("Failed save")
@@ -126,6 +148,7 @@ struct DescriptionCheckboxTests {
 
     private func makeViewModel(
         repository: FakeTaskRepository, toast: FakeToastPresenter = FakeToastPresenter(),
+        haptics: FakeHapticPresenter = FakeHapticPresenter(),
     ) -> TaskDetailViewModel {
         TaskDetailViewModel(
             syncTrigger: TestScreenSync(), localData: TestScreenSync(),
@@ -134,6 +157,7 @@ struct DescriptionCheckboxTests {
             labelRepository: FakeLabelRepository(), relationRepository: FakeTaskRelationRepository(),
             commentRepository: FakeTaskCommentRepository(), attachmentRepository: FakeTaskAttachmentRepository(),
             projectRepository: FakeProjectRepository(), toastPresenter: toast,
+            hapticPresenter: haptics,
         )
     }
 }
