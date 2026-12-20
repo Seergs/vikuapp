@@ -286,7 +286,10 @@ private struct RichTextTaskListView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(!taskTogglingEnabled)
+                        // Not `.disabled`: that dims every checkbox for the
+                        // instant a toggle is saving, so the whole list flickers.
+                        // The view model also ignores a tap while one is in flight.
+                        .allowsHitTesting(taskTogglingEnabled)
                         .accessibilityLabel(Text(verbatim: RichText.plainText(from: item.content)))
                         .accessibilityValue(
                             item.isChecked
