@@ -2,6 +2,47 @@ import XCTest
 
 @MainActor
 final class TaskDescriptionEditorTests: XCTestCase {
+    func testLinkToolbarAppliesLinkToSelectedTextAndRestoresEditing() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .descriptionEditor).openTask("UI Test: Plan today").app
+        let addDescription = app.buttons["Add description..."]
+        XCTAssertTrue(addDescription.waitForExistence(timeout: 5))
+        addDescription.tap()
+
+        let webView = app.webViews.firstMatch
+        let editor = webView.textViews.firstMatch
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        editor.typeText("Agenda")
+        let word = webView.staticTexts["Agenda"]
+        XCTAssertTrue(word.waitForExistence(timeout: 5))
+        word.doubleTap()
+
+        let linkButton = app.buttons["descriptionEditor.link"]
+        XCTAssertTrue(linkButton.waitForExistence(timeout: 5))
+        linkButton.tap()
+        let url = app.textFields["descriptionEditor.linkURL"]
+        XCTAssertTrue(url.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textFields["descriptionEditor.linkText"].exists)
+        url.typeText("example.test/agenda")
+        app.navigationBars["Insert Link"].buttons["Insert"].tap()
+        XCTAssertTrue(url.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(webView.links["Agenda"].waitForExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+
+        XCTAssertEqual(linkButton.label, "Edit Link")
+        linkButton.tap()
+        XCTAssertTrue(url.waitForExistence(timeout: 5))
+        XCTAssertEqual(url.value as? String, "https://example.test/agenda")
+        XCTAssertTrue(app.navigationBars["Edit Link"].buttons["Save"].exists)
+        app.buttons["Remove Link"].tap()
+        XCTAssertTrue(url.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(webView.links["Agenda"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(word.exists)
+    }
+
     func testTogglingChecklistItemKeepsKeyboardClosed() {
         continueAfterFailure = false
         let application = UITestApp()

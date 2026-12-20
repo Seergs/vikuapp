@@ -8,6 +8,8 @@ struct TiptapWebView {
         case presentation(TiptapEditorState)
         case event(RichTextEditor.Event)
         case commandFailed
+        case linkBegan(TiptapLinkContext?)
+        case linkFinished(TiptapLinkResult)
     }
 
     let configuration: TiptapConfiguration
@@ -137,7 +139,7 @@ struct TiptapWebView {
                   command.documentID == document.id, command.id != lastCommandID
             else { return }
             lastCommandID = command.id
-            pendingCommands.insert(command.id)
+            var script = "return window.editorBridge.execute(command, documentID, blockStyle)"
             var arguments: [String: Any] = [
                 "documentID": command.documentID.uuidString,
                 "blockStyle": NSNull(),
@@ -155,17 +157,36 @@ struct TiptapWebView {
                 #if os(iOS)
                 webView.becomeFirstResponder()
                 #endif
+            case .beginLink:
+                script = "return window.editorBridge.beginLink(documentID)"
+            case let .finishLink(url, label):
+                script = "return window.editorBridge.finishLink(documentID, url, label)"
+                arguments["url"] = url as Any? ?? NSNull()
+                arguments["label"] = label
+            case .resumeAfterLink:
+                resumeEditing(in: webView, afterLink: true)
+                return
             }
+            pendingCommands.insert(command.id)
             webView.callAsyncJavaScript(
-                "return window.editorBridge.execute(command, documentID, blockStyle)",
-                arguments: arguments,
+                script, arguments: arguments,
                 in: nil, in: .page,
             ) { [weak self, weak webView] result in
                 guard let self, let webView, !stopped else { return }
                 pendingCommands.remove(command.id)
-                if command.documentID == document.id, command.id == lastCommandID,
-                   (try? result.get()) as? Bool != true {
-                    onUpdate(.commandFailed)
+                if command.documentID == document.id, command.id == lastCommandID {
+                    let value = try? result.get()
+                    switch command.command {
+                    case .beginLink:
+                        onUpdate(.linkBegan(TiptapLinkContext(value)))
+                    case .finishLink:
+                        let outcome = (value as? String).flatMap(TiptapLinkResult.init(rawValue:))
+                        onUpdate(.linkFinished(outcome ?? .unavailable))
+                    default:
+                        if value as? Bool != true {
+                            onUpdate(.commandFailed)
+                        }
+                    }
                 }
                 finalizeDocumentIfReady(in: webView)
             }
@@ -232,21 +253,22 @@ struct TiptapWebView {
 
         /// A caller disables the editor while a picker, dialog or upload covers it. Return
         /// the keyboard and caret afterward when the person was writing.
-        private func resumeEditing(in webView: WKWebView) {
+        private func resumeEditing(in webView: WKWebView, afterLink: Bool = false) {
             #if os(iOS)
+            let id = document.id
             if let editorView = webView as? EditorWebView {
                 // UIKit can't make the editor first responder while a picker is still dismissing.
                 editorView.whenUncovered { [weak self, weak webView] in
-                    guard let self, let webView else { return }
-                    performResume(in: webView)
+                    guard let self, let webView, document.id == id else { return }
+                    performResume(in: webView, afterLink: afterLink)
                 }
                 return
             }
             #endif
-            performResume(in: webView)
+            performResume(in: webView, afterLink: afterLink)
         }
 
-        private func performResume(in webView: WKWebView) {
+        private func performResume(in webView: WKWebView, afterLink: Bool) {
             guard !stopped, configuration.isEditable, finalizationRequest == nil,
                   let editorState, editorState.documentID == document.id,
                   editorState.documentID == readyDocumentID, editorState.toolbarActive
@@ -258,8 +280,11 @@ struct TiptapWebView {
             }
             #endif
             webView.callAsyncJavaScript(
-                "window.editorBridge.resumeEditing?.(documentID)",
-                arguments: ["documentID": document.id.uuidString],
+                "window.editorBridge[method]?.(documentID)",
+                arguments: [
+                    "documentID": document.id.uuidString,
+                    "method": afterLink ? "resumeAfterLink" : "resumeEditing",
+                ],
                 in: nil, in: .page, completionHandler: nil,
             )
         }

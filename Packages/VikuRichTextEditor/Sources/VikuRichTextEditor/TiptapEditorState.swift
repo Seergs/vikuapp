@@ -7,6 +7,8 @@ struct TiptapEditorState: Decodable, Equatable {
     let isEmpty: Bool?
     let formatPanelOpen: Bool
     let hasTextSelection: Bool
+    let canLink: Bool
+    let editingLink: Bool
     let inTable: Bool
     let hasHeaderRow: Bool
     let active: Set<TiptapFormattingButton>
@@ -60,6 +62,9 @@ enum TiptapFormattingCommand: Equatable {
     case blockStyle(TiptapBlockStyle)
     case openFormatPanel
     case closeFormatPanel
+    case beginLink
+    case finishLink(url: String?, label: String)
+    case resumeAfterLink
 }
 
 enum TiptapFormattingButton: String, Decodable {
