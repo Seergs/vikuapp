@@ -29,7 +29,7 @@ struct CommentsSection: View {
             VStack(alignment: .leading, spacing: VikuSpacing.md - VikuSpacing.xxs) {
                 if let notice {
                     Text(verbatim: notice)
-                        .font(VikuFont.caption)
+                        .font(VikuFont.caption2)
                         .foregroundStyle(palette.textTertiary)
                 }
 
