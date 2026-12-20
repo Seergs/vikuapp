@@ -346,18 +346,25 @@ public final class TaskDetailViewModel {
 
     /// The source check rejects a tap from a document replaced since rendering.
     /// Keep only one checkbox write in flight; local persistence normally
-    /// completes immediately, including while offline.
+    /// completes immediately, including while offline. Checking an item (not
+    /// unchecking it) plays the success haptic once the change is saved, like
+    /// completing a task.
     public func toggleDescriptionCheckbox(at index: Int, in sourceHTML: String) async {
         guard !isDeletingOrDeleted, !isUpdatingDescriptionCheckbox, !Task.isCancelled,
               task.description == sourceHTML,
               let updated = RichText.togglingTaskItem(at: index, in: sourceHTML)
         else { return }
+        let isChecking = RichText.isTaskItemChecked(at: index, in: sourceHTML) == false
         isUpdatingDescriptionCheckbox = true
         defer { isUpdatingDescriptionCheckbox = false }
         let previous = task
         task.description = updated
-        if let error = await persist(previous: previous), !Task.isCancelled {
-            toastPresenter.show(error, style: .error)
+        if let error = await persist(previous: previous) {
+            if !Task.isCancelled {
+                toastPresenter.show(error, style: .error)
+            }
+        } else if isChecking {
+            hapticPresenter.play(.success)
         }
     }
 

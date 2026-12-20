@@ -8,10 +8,10 @@ import SwiftUI
 /// inherited from the caller's `.foregroundStyle`; `baseFont` sets the
 /// paragraph/list size and headings scale up from there.
 ///
-/// The covered subset (paragraphs, headings, bold/italic/strikethrough/code,
-/// links, lists, task lists, blockquotes, code blocks, rules, images) matches
-/// what the editor emits. Tables collapse to their text. Images load through
-/// the loader set with `.richTextImageLoader(_:)`.
+/// The covered subset (paragraphs, headings, bold/italic/strikethrough/
+/// underline/highlight/code, links, lists, task lists, blockquotes, code blocks, rules,
+/// images, tables) matches what the editor emits. Images load through the
+/// loader set with `.richTextImageLoader(_:)`.
 public struct RichTextView: View {
     private let blocks: [RichTextBlock]
     private let baseFont: Font
@@ -69,6 +69,8 @@ private extension RichTextBlock {
             items.contains { $0.content.contains(where: \.hasTextTapTarget) }
         case let .blockquote(blocks):
             blocks.contains(where: \.hasTextTapTarget)
+        case let .table(table):
+            table.rows.joined().contains { $0.content.contains(where: \.hasTextTapTarget) }
         case .thematicBreak, .image:
             false
         }
@@ -79,6 +81,9 @@ private extension EnvironmentValues {
     @Entry var richTextTaskToggle: ((Int) -> Void)?
     @Entry var richTextTextTap: (() -> Void)?
     @Entry var richTextTaskTogglingEnabled = true
+    /// How many bullet lists enclose the current content, so nested bullets
+    /// can alternate between filled and outlined.
+    @Entry var richTextBulletDepth = 0
 }
 
 private struct RichTextEditGesture: ViewModifier {
@@ -123,6 +128,7 @@ private struct RichTextBlockView: View {
                     runs,
                     baseFont: baseFont,
                     inlineCodeBackground: palette.fieldBackground,
+                    strikethroughText: palette.textTertiary,
                 ),
             )
             .font(baseFont)
@@ -135,6 +141,7 @@ private struct RichTextBlockView: View {
                     runs,
                     baseFont: headingFont(level),
                     inlineCodeBackground: palette.fieldBackground,
+                    strikethroughText: palette.textTertiary,
                 ),
             )
             .font(headingFont(level))
@@ -144,7 +151,7 @@ private struct RichTextBlockView: View {
             .padding(.top, VikuSpacing.xs)
 
         case let .bulletList(items):
-            RichTextListView(markers: items.map { _ in "•" }, items: items.map(\.content), baseFont: baseFont)
+            RichTextBulletListView(items: items.map(\.content), baseFont: baseFont)
 
         case let .orderedList(start, items):
             RichTextListView(
@@ -168,6 +175,9 @@ private struct RichTextBlockView: View {
 
         case let .image(image):
             RichTextImageView(image: image)
+
+        case let .table(table):
+            RichTextTableView(table: table, baseFont: baseFont)
         }
     }
 
@@ -183,6 +193,48 @@ private struct RichTextBlockView: View {
 
 // MARK: - Lists
 
+/// Bullets sit flush with the surrounding paragraphs, and alternate between
+/// filled and outlined circles at each nesting level so nested lists stay
+/// easy to tell apart.
+private struct RichTextBulletListView: View {
+    let items: [[RichTextBlock]]
+    let baseFont: Font
+
+    @Environment(\.vikuPalette) private var palette
+    @Environment(\.richTextBulletDepth) private var depth
+
+    /// The filled dot carries more visual weight than the ring, so it's drawn
+    /// a little smaller to look the same size.
+    private static let filledBulletScale = 0.5
+    private static let outlinedBulletScale = 0.6
+
+    private var isFilled: Bool {
+        depth.isMultiple(of: 2)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: VikuSpacing.xs) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, content in
+                HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
+                    // A text-embedded symbol lines up with the item's first
+                    // line at any Dynamic Type size; the leading-anchored
+                    // scale shrinks it in place without moving it off the margin.
+                    Text(Image(systemName: isFilled ? "circle.fill" : "circle"))
+                        .font(baseFont)
+                        .imageScale(.small)
+                        .fontWeight(.bold) // keeps the outlined ring visible once scaled down
+                        .scaleEffect(isFilled ? Self.filledBulletScale : Self.outlinedBulletScale, anchor: .leading)
+                        .foregroundStyle(palette.textTertiary)
+                        .accessibilityHidden(true)
+                    RichTextBlocksView(blocks: content, baseFont: baseFont)
+                        .environment(\.richTextBulletDepth, depth + 1)
+                }
+            }
+        }
+    }
+}
+
+/// Numbered list, flush with the surrounding paragraphs.
 private struct RichTextListView: View {
     let markers: [String]
     let items: [[RichTextBlock]]
@@ -190,14 +242,24 @@ private struct RichTextListView: View {
 
     @Environment(\.vikuPalette) private var palette
 
+    private var widestMarker: String {
+        markers.max { $0.count < $1.count } ?? ""
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: VikuSpacing.xs) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, content in
                 HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.sm) {
-                    Text(markers[index])
-                        .font(baseFont)
-                        .foregroundStyle(palette.textTertiary)
-                        .frame(minWidth: VikuSpacing.md, alignment: .trailing)
+                    // Every marker takes the widest one's width, right-aligned,
+                    // so the widest starts at the paragraph margin and the
+                    // periods (and item text) line up from "9." to "10.".
+                    ZStack(alignment: .trailing) {
+                        Text(verbatim: widestMarker).hidden()
+                        Text(verbatim: markers[index])
+                    }
+                    .font(baseFont)
+                    .monospacedDigit()
+                    .foregroundStyle(palette.textTertiary)
                     RichTextBlocksView(blocks: content, baseFont: baseFont)
                 }
             }
@@ -224,7 +286,10 @@ private struct RichTextTaskListView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .disabled(!taskTogglingEnabled)
+                        // Not `.disabled`: that dims every checkbox for the
+                        // instant a toggle is saving, so the whole list flickers.
+                        // The view model also ignores a tap while one is in flight.
+                        .allowsHitTesting(taskTogglingEnabled)
                         .accessibilityLabel(Text(verbatim: RichText.plainText(from: item.content)))
                         .accessibilityValue(
                             item.isChecked
@@ -240,16 +305,33 @@ private struct RichTextTaskListView: View {
                         checkbox(item)
                     }
                     RichTextBlocksView(blocks: item.content, baseFont: baseFont)
-                        .opacity(item.isChecked ? 0.6 : 1)
+                        .strikethrough(item.isChecked)
+                        .modifier(RichTextDoneStyle(isDone: item.isChecked))
                 }
             }
         }
     }
 
     private func checkbox(_ item: RichTextTaskItem) -> some View {
-        Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
+        Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
             .font(baseFont)
             .foregroundStyle(item.isChecked ? palette.brand : palette.textTertiary)
+    }
+}
+
+/// A completed checklist item takes the same dimmed color as struck-through
+/// text in a paragraph. An open item keeps the color it inherits.
+private struct RichTextDoneStyle: ViewModifier {
+    let isDone: Bool
+
+    @Environment(\.vikuPalette) private var palette
+
+    func body(content: Content) -> some View {
+        if isDone {
+            content.foregroundStyle(palette.textTertiary)
+        } else {
+            content
+        }
     }
 }
 
@@ -294,21 +376,125 @@ private struct RichTextCodeBlockView: View {
     }
 }
 
+// MARK: - Table
+
+/// A bordered grid that scrolls sideways when it's wider than the screen,
+/// like a code block. Header cells (`<th>`) get a tinted background and
+/// semibold text; every column sizes to its widest cell, up to a cap so one
+/// long cell wraps instead of pushing the rest off screen.
+private struct RichTextTableView: View {
+    let table: RichTextTable
+    let baseFont: Font
+
+    @Environment(\.vikuPalette) private var palette
+    @ScaledMetric(relativeTo: .callout) private var maxColumnWidth: CGFloat = 240
+
+    private var columnCount: Int {
+        table.rows.map(\.count).max() ?? 0
+    }
+
+    private var ruleColor: Color {
+        palette.textTertiary.opacity(0.3)
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
+                    if rowIndex > 0 {
+                        ruleColor.frame(height: 1)
+                    }
+                    GridRow {
+                        ForEach(0 ..< columnCount, id: \.self) { column in
+                            cell(column < row.count ? row[column] : nil)
+                                .overlay(alignment: .leading) {
+                                    if column > 0 {
+                                        ruleColor.frame(width: 1)
+                                    }
+                                }
+                        }
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous)
+                    .strokeBorder(ruleColor, lineWidth: 1)
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    private func cell(_ cell: RichTextTableCell?) -> some View {
+        RichTextCellWidthCap(maxWidth: maxColumnWidth) {
+            RichTextBlocksView(blocks: cell?.content ?? [], baseFont: baseFont)
+                .fontWeight(cell?.isHeader == true ? .semibold : nil)
+        }
+        .padding(.horizontal, VikuSpacing.sm)
+        .padding(.vertical, VikuSpacing.xs)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(cell?.isHeader == true ? palette.fieldBackground : Color.clear)
+    }
+}
+
+/// Sizes a cell to its natural width, capped at `maxWidth`, and measures its
+/// height at that width. `.frame(maxWidth:)` alone isn't enough inside a
+/// horizontal scroll view: it measures wrapped text at its unwrapped width,
+/// so the row comes out too short and the second line is clipped.
+private struct RichTextCellWidthCap: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let width = cappedWidth(content, proposal: proposal)
+        return CGSize(width: width, height: content.sizeThatFits(.init(width: width, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(
+            at: bounds.origin,
+            proposal: .init(width: bounds.width, height: bounds.height),
+        )
+    }
+
+    private func cappedWidth(_ content: LayoutSubview, proposal: ProposedViewSize) -> CGFloat {
+        let natural = content.sizeThatFits(.unspecified).width
+        return min(natural, maxWidth, proposal.width ?? .infinity)
+    }
+}
+
 // MARK: - Inline runs
 
 enum RichTextInline {
     /// Builds one `AttributedString` from a paragraph's runs, applying each
     /// run's styling and link. `baseFont` is only needed for the inline-code
-    /// runs, which switch to a monospaced face of the same size.
-    static func attributedString(_ runs: [RichTextRun], baseFont: Font, inlineCodeBackground: Color) -> AttributedString {
+    /// runs, which switch to a monospaced face of the same size. Struck-through
+    /// runs switch to `strikethroughText`, a dimmer color, so crossed-out text
+    /// reads as done, like a completed checklist item.
+    static func attributedString(
+        _ runs: [RichTextRun],
+        baseFont: Font,
+        inlineCodeBackground: Color,
+        strikethroughText: Color,
+    ) -> AttributedString {
         var result = AttributedString()
         for run in runs {
-            result.append(attributed(run, baseFont: baseFont, inlineCodeBackground: inlineCodeBackground))
+            result.append(attributed(
+                run,
+                baseFont: baseFont,
+                inlineCodeBackground: inlineCodeBackground,
+                strikethroughText: strikethroughText,
+            ))
         }
         return result
     }
 
-    private static func attributed(_ run: RichTextRun, baseFont: Font, inlineCodeBackground: Color) -> AttributedString {
+    private static func attributed(
+        _ run: RichTextRun,
+        baseFont: Font,
+        inlineCodeBackground: Color,
+        strikethroughText: Color,
+    ) -> AttributedString {
         var piece = AttributedString(run.text)
 
         var intent: InlinePresentationIntent = []
@@ -320,9 +506,18 @@ enum RichTextInline {
         }
         if run.styles.contains(.strikethrough) {
             intent.insert(.strikethrough)
+            piece.foregroundColor = strikethroughText
         }
         if !intent.isEmpty {
             piece.inlinePresentationIntent = intent
+        }
+
+        if run.styles.contains(.underline) {
+            piece.underlineStyle = .single
+        }
+
+        if run.styles.contains(.highlight) {
+            piece.backgroundColor = VikuColor.textHighlight
         }
 
         if run.styles.contains(.code) {
@@ -358,7 +553,12 @@ enum RichTextInline {
         <blockquote><p>Remember to notify the community first.</p></blockquote>
         <pre><code class="language-swift">let version = "1.2.0"</code></pre>
         <hr>
-        <p>Ping <code>@release-team</code> when done.</p>
+        <p>Ping <code>@release-team</code> when done, it's <mark>blocking</mark>.</p>
+        <table><tbody>
+          <tr><th><p>Platform</p></th><th><p>Owner</p></th><th><p>Status</p></th></tr>
+          <tr><td><p>iOS</p></td><td><p>Ana</p></td><td><p><mark>Ready</mark></p></td></tr>
+          <tr><td><p>Web</p></td><td><p>Luis</p></td><td><p>Waiting on the API review</p></td></tr>
+        </tbody></table>
         """)
         .foregroundStyle(VikuColor.textSecondary)
         .padding()

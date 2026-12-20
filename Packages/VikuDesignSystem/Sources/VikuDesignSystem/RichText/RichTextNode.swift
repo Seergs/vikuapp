@@ -8,10 +8,10 @@ import Foundation
 // testable.
 //
 // The covered subset matches what the editor actually emits: paragraphs,
-// headings, bold/italic/strikethrough/inline-code, links, bullet/ordered
-// lists, task lists (optionally interactive checkboxes), blockquotes, code blocks,
-// horizontal rules and images. Anything outside that (tables, embeds) is
-// reduced to its text content rather than dropped.
+// headings, bold/italic/underline/strikethrough/highlight/inline-code, links,
+// bullet/ordered lists, task lists (optionally interactive checkboxes),
+// blockquotes, code blocks, horizontal rules, images and tables. Anything
+// outside that (embeds) is reduced to its text content rather than dropped.
 
 /// One contiguous span of inline text sharing the same styling and link.
 public struct RichTextRun: Equatable, Sendable {
@@ -40,6 +40,10 @@ public struct RichTextInlineStyle: OptionSet, Sendable {
     public static let italic = RichTextInlineStyle(rawValue: 1 << 1)
     public static let strikethrough = RichTextInlineStyle(rawValue: 1 << 2)
     public static let code = RichTextInlineStyle(rawValue: 1 << 3)
+    /// `<mark>`, the editor's highlight. Any color the editor stored is
+    /// ignored; the renderer uses one highlight color.
+    public static let highlight = RichTextInlineStyle(rawValue: 1 << 4)
+    public static let underline = RichTextInlineStyle(rawValue: 1 << 5)
 }
 
 /// A block-level element. `indirect` because blockquotes and list items nest
@@ -58,6 +62,28 @@ public indirect enum RichTextBlock: Equatable, Sendable {
     case codeBlock(text: String, language: String?)
     case thematicBreak
     case image(RichTextImage)
+    case table(RichTextTable)
+}
+
+/// A `<table>`, as rows of cells. Rows may have different cell counts;
+/// `colspan`/`rowspan` are ignored, so every cell takes one column.
+public struct RichTextTable: Equatable, Sendable {
+    public var rows: [[RichTextTableCell]]
+
+    public init(rows: [[RichTextTableCell]]) {
+        self.rows = rows
+    }
+}
+
+public struct RichTextTableCell: Equatable, Sendable {
+    /// `true` for a `<th>`.
+    public var isHeader: Bool
+    public var content: [RichTextBlock]
+
+    public init(isHeader: Bool = false, content: [RichTextBlock]) {
+        self.isHeader = isHeader
+        self.content = content
+    }
 }
 
 /// An embedded `<img>`. TipTap stores an uploaded image as

@@ -186,7 +186,7 @@ struct RichTextParserTests {
 
     @Test
     func `reduces an unknown element to its text content`() {
-        let blocks = RichText.parse("<p>before <mark>marked</mark> after</p>")
+        let blocks = RichText.parse("<p>before <abbr>marked</abbr> after</p>")
         #expect(blocks == [
             .paragraph([RichTextRun(text: "before marked after")]),
         ])
@@ -260,6 +260,82 @@ struct RichTextParserTests {
         let blocks = RichText.parse("<p>visible<!-- hidden --> text</p>")
         #expect(blocks == [.paragraph([RichTextRun(text: "visible text")])])
     }
+
+    @Test
+    func `maps u and ins tags onto the underline style`() {
+        let blocks = RichText.parse("<p><u>under</u> <ins>inserted</ins> <u><s>both</s></u></p>")
+        #expect(blocks == [
+            .paragraph([
+                RichTextRun(text: "under", styles: .underline),
+                RichTextRun(text: " "),
+                RichTextRun(text: "inserted", styles: .underline),
+                RichTextRun(text: " "),
+                RichTextRun(text: "both", styles: [.underline, .strikethrough]),
+            ]),
+        ])
+    }
+
+    @Test
+    func `maps a mark tag onto the highlight style`() {
+        let html = ##"<p>a <mark data-color="#faf594">hot</mark> <strong><mark>take</mark></strong></p>"##
+        let blocks = RichText.parse(html)
+        #expect(blocks == [
+            .paragraph([
+                RichTextRun(text: "a "),
+                RichTextRun(text: "hot", styles: .highlight),
+                RichTextRun(text: " "),
+                RichTextRun(text: "take", styles: [.bold, .highlight]),
+            ]),
+        ])
+    }
+
+    @Test
+    func `parses the editor's table markup into header and body cells`() {
+        let html = """
+        <table style="min-width: 50px"><colgroup><col><col></colgroup><tbody>\
+        <tr><th colspan="1" rowspan="1"><p>Name</p></th><th colspan="1" rowspan="1"><p>State</p></th></tr>\
+        <tr><td colspan="1" rowspan="1"><p>iOS</p></td><td colspan="1" rowspan="1"><p></p></td></tr>\
+        </tbody></table><p>after</p>
+        """
+        #expect(RichText.parse(html) == [
+            .table(RichTextTable(rows: [
+                [
+                    RichTextTableCell(isHeader: true, content: [.paragraph([RichTextRun(text: "Name")])]),
+                    RichTextTableCell(isHeader: true, content: [.paragraph([RichTextRun(text: "State")])]),
+                ],
+                [
+                    RichTextTableCell(content: [.paragraph([RichTextRun(text: "iOS")])]),
+                    RichTextTableCell(content: []),
+                ],
+            ])),
+            .paragraph([RichTextRun(text: "after")]),
+        ])
+    }
+
+    @Test
+    func `keeps bare cell text and survives unclosed cells`() {
+        let blocks = RichText.parse("<table><thead><tr><th>A<th>B</tr></thead><tr><td>1<td><ul><li>x</li></ul></table>")
+        #expect(blocks == [
+            .table(RichTextTable(rows: [
+                [
+                    RichTextTableCell(isHeader: true, content: [.paragraph([RichTextRun(text: "A")])]),
+                    RichTextTableCell(isHeader: true, content: [.paragraph([RichTextRun(text: "B")])]),
+                ],
+                [
+                    RichTextTableCell(content: [.paragraph([RichTextRun(text: "1")])]),
+                    RichTextTableCell(content: [
+                        .bulletList([RichTextListItem(content: [.paragraph([RichTextRun(text: "x")])])]),
+                    ]),
+                ],
+            ])),
+        ])
+    }
+
+    @Test
+    func `drops a table with no visible content`() {
+        #expect(RichText.parse("<table><tbody><tr><td><p></p></td></tr></tbody></table>").isEmpty)
+        #expect(RichText.parse("<table></table>").isEmpty)
+    }
 }
 
 @Suite("RichText.plainText")
@@ -293,5 +369,11 @@ struct RichTextPlainTextTests {
     func `strips inline markup`() {
         let text = RichText.plainText(from: "<p>a <strong>bold</strong> <a href=\"x\">link</a></p>")
         #expect(text == "a bold link")
+    }
+
+    @Test
+    func `flattens a table row by row`() {
+        let text = RichText.plainText(from: "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>")
+        #expect(text == "A | B\n1 | 2")
     }
 }
