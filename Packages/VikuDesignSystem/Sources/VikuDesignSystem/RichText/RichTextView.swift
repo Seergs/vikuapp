@@ -128,6 +128,7 @@ private struct RichTextBlockView: View {
                     runs,
                     baseFont: baseFont,
                     inlineCodeBackground: palette.fieldBackground,
+                    strikethroughText: palette.textTertiary,
                 ),
             )
             .font(baseFont)
@@ -140,6 +141,7 @@ private struct RichTextBlockView: View {
                     runs,
                     baseFont: headingFont(level),
                     inlineCodeBackground: palette.fieldBackground,
+                    strikethroughText: palette.textTertiary,
                 ),
             )
             .font(headingFont(level))
@@ -440,16 +442,33 @@ private struct RichTextCellWidthCap: Layout {
 enum RichTextInline {
     /// Builds one `AttributedString` from a paragraph's runs, applying each
     /// run's styling and link. `baseFont` is only needed for the inline-code
-    /// runs, which switch to a monospaced face of the same size.
-    static func attributedString(_ runs: [RichTextRun], baseFont: Font, inlineCodeBackground: Color) -> AttributedString {
+    /// runs, which switch to a monospaced face of the same size. Struck-through
+    /// runs switch to `strikethroughText`, a dimmer color, so crossed-out text
+    /// reads as done, like a completed checklist item.
+    static func attributedString(
+        _ runs: [RichTextRun],
+        baseFont: Font,
+        inlineCodeBackground: Color,
+        strikethroughText: Color,
+    ) -> AttributedString {
         var result = AttributedString()
         for run in runs {
-            result.append(attributed(run, baseFont: baseFont, inlineCodeBackground: inlineCodeBackground))
+            result.append(attributed(
+                run,
+                baseFont: baseFont,
+                inlineCodeBackground: inlineCodeBackground,
+                strikethroughText: strikethroughText,
+            ))
         }
         return result
     }
 
-    private static func attributed(_ run: RichTextRun, baseFont: Font, inlineCodeBackground: Color) -> AttributedString {
+    private static func attributed(
+        _ run: RichTextRun,
+        baseFont: Font,
+        inlineCodeBackground: Color,
+        strikethroughText: Color,
+    ) -> AttributedString {
         var piece = AttributedString(run.text)
 
         var intent: InlinePresentationIntent = []
@@ -461,6 +480,7 @@ enum RichTextInline {
         }
         if run.styles.contains(.strikethrough) {
             intent.insert(.strikethrough)
+            piece.foregroundColor = strikethroughText
         }
         if !intent.isEmpty {
             piece.inlinePresentationIntent = intent
