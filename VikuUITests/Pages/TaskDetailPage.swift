@@ -28,6 +28,21 @@ struct TaskDetailPage {
         XCTAssertEqual(label.label, "UI Test Navigation", file: file, line: line)
     }
 
+    /// Edits the title in place and commits it with the toolbar checkmark.
+    func rename(to newTitle: String, file: StaticString = #filePath, line: UInt = #line) {
+        let title = app.staticTexts["taskDetail.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), file: file, line: line)
+        let current = title.label
+        title.tap()
+        let field = app.descendants(matching: .any)["taskDetail.titleField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), file: file, line: line)
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + newTitle)
+        let finish = app.buttons["taskDetail.finishEditing"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 5), file: file, line: line)
+        finish.tap()
+        assertTaskTitle(newTitle, file: file, line: line)
+    }
+
     func selectLowPriority(file: StaticString = #filePath, line: UInt = #line) {
         let priority = app.buttons["taskDetail.priority"]
         XCTAssertTrue(priority.waitForExistence(timeout: 5), file: file, line: line)

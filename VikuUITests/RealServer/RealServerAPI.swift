@@ -24,6 +24,8 @@ struct RealServerAPI {
     struct RemoteTask: Decodable {
         let id: Int
         let title: String
+        let done: Bool
+        let priority: Int
     }
 
     struct RequestError: Error, CustomStringConvertible {
@@ -38,6 +40,9 @@ struct RealServerAPI {
     }
 
     let baseURL: URL
+    /// Whether the profile's server should make the app use API v2, from
+    /// `VIKU_REAL_SERVER_EXPECTS_API_V2`; `nil` when it was not provided.
+    let expectsAPIV2: Bool?
 
     static func fromEnvironment() throws -> RealServerAPI {
         let environment = ProcessInfo.processInfo.environment
@@ -47,7 +52,9 @@ struct RealServerAPI {
         guard let url = URL(string: value), url.scheme == "http" || url.scheme == "https" else {
             throw RequestError(method: "CONFIG", path: value, status: 0, body: "Invalid VIKU_REAL_SERVER_URL")
         }
-        return RealServerAPI(baseURL: url)
+        return RealServerAPI(
+            baseURL: url, expectsAPIV2: environment["VIKU_REAL_SERVER_EXPECTS_API_V2"].flatMap(Bool.init),
+        )
     }
 
     /// Registers a fresh user with a random password, so every test gets its
@@ -79,10 +86,46 @@ struct RealServerAPI {
         )
     }
 
+    func task(id: Int, as account: Account) async throws -> RemoteTask {
+        try await send("GET", "tasks/\(id)", token: account.token)
+    }
+
+    /// Changes only `fields`. API v1 replaces the whole task on update, so the
+    /// stored task is read first and the change merged into it.
+    func updateTask(id: Int, _ fields: [String: any Sendable], as account: Account) async throws -> RemoteTask {
+        let stored = try await perform("GET", "tasks/\(id)", body: nil, token: account.token)
+        guard var task = try JSONSerialization.jsonObject(with: stored) as? [String: Any] else {
+            throw RequestError(method: "GET", path: "tasks/\(id)", status: 200, body: "Not a task object")
+        }
+        task.merge(fields.mapValues { $0 as Any }) { _, new in new }
+        let body = try JSONSerialization.data(withJSONObject: task)
+        return try await decode(perform("POST", "tasks/\(id)", body: body, token: account.token))
+    }
+
+    /// Every task the account can see, done or not.
+    func tasks(as account: Account) async throws -> [RemoteTask] {
+        try await send("GET", "tasks", token: account.token)
+    }
+
+    private func send<Response: Decodable>(
+        _ method: String, _ path: String, token: String,
+    ) async throws -> Response {
+        try await decode(perform(method, path, body: Data?.none, token: token))
+    }
+
     private func send<Response: Decodable>(
         _ method: String, _ path: String, body: some Encodable, token: String? = nil,
     ) async throws -> Response {
-        let data = try await perform(method, path, body: body, token: token)
+        try await decode(perform(method, path, body: encode(body), token: token))
+    }
+
+    private func encode(_ body: some Encodable) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return try encoder.encode(body)
+    }
+
+    private func decode<Response: Decodable>(_ data: Data) throws -> Response {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(Response.self, from: data)
@@ -91,20 +134,23 @@ struct RealServerAPI {
     private func sendWithoutResponse(
         _ method: String, _ path: String, body: some Encodable, token: String? = nil,
     ) async throws {
-        _ = try await perform(method, path, body: body, token: token)
+        _ = try await perform(method, path, body: encode(body), token: token)
     }
 
     private func perform(
-        _ method: String, _ path: String, body: some Encodable, token: String?,
+        _ method: String, _ path: String, body: Data?, token: String?,
     ) async throws -> Data {
-        var request = URLRequest(url: baseURL.appending(path: "api/v1/\(path)"))
+        guard let url = URL(string: "api/v1/\(path)", relativeTo: baseURL) else {
+            throw RequestError(method: method, path: path, status: 0, body: "Invalid request path")
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let encoder = JSONEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        request.httpBody = try encoder.encode(body)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
