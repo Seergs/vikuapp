@@ -37,6 +37,7 @@ extension AppContainer {
             isReachable: !process.arguments.contains("-UITestOffline"),
             delaysInitialUpdate: false,
         )
+        try startControlListener(process: process, launch: launch, conditions: conditions, factory: nil)
         return try AppContainer(
             accountStore: UITestAccountStore(
                 directory: launch.directory, seed: launch.seed, allowsAddingAccounts: true,
@@ -62,13 +63,7 @@ extension AppContainer {
             directory: launch.directory, scenario: launch.scenario, resetsState: launch.mode != .resume,
             conditions: conditions,
         )
-        if let port = process.environment["VIKU_UI_TEST_CONTROL_PORT"] {
-            let listener = try UITestControlListener(
-                port: port, runID: launch.id, conditions: conditions, factory: factory,
-            )
-            uiTestControlListener = listener
-            listener.start()
-        }
+        try startControlListener(process: process, launch: launch, conditions: conditions, factory: factory)
         return try AppContainer(
             accountStore: UITestAccountStore(directory: launch.directory, seed: launch.seed),
             clientFactory: factory,
@@ -78,6 +73,20 @@ extension AppContainer {
             isUITesting: true,
             appIconBadgePreference: AppIconBadgePreference(suiteName: launch.suite),
         )
+    }
+
+    private static func startControlListener(
+        process: ProcessInfo,
+        launch: UITestLaunchConfiguration,
+        conditions: UITestServerConditions,
+        factory: UITestClientFactory?,
+    ) throws {
+        guard let port = process.environment["VIKU_UI_TEST_CONTROL_PORT"] else { return }
+        let listener = try UITestControlListener(
+            port: port, runID: launch.id, conditions: conditions, factory: factory,
+        )
+        uiTestControlListener = listener
+        listener.start()
     }
     #endif
 }
