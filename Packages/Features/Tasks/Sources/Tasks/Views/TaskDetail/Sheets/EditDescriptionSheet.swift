@@ -1,4 +1,3 @@
-#if DEBUG
 import SwiftUI
 import VikuDesignSystem
 import VikunjaCore
@@ -781,5 +780,4 @@ private struct DescriptionSheetAppearance: UIViewControllerRepresentable {
         }
     }
 }
-#endif
 #endif

@@ -42,12 +42,7 @@ public struct TaskDetailView: View {
     @State private var attachmentPreviewURL: URL?
     @State private var isEditingTitle = false
     @State private var titleDraft = ""
-    #if DEBUG
     @State private var descriptionPendingEdit: DescriptionEditSession?
-    #else
-    @State private var isEditingDescription = false
-    @State private var descriptionDraft = ""
-    #endif
     @FocusState private var focusedField: EditableField?
     // The comment composer sits at the very bottom of the scroll content.
     // SwiftUI's automatic keyboard avoidance only
@@ -66,9 +61,6 @@ public struct TaskDetailView: View {
 
     private enum EditableField: Hashable {
         case title
-        #if !DEBUG
-        case description
-        #endif
     }
 
     private enum ReminderSheet: Identifiable {
@@ -167,7 +159,6 @@ public struct TaskDetailView: View {
                         ) {
                             Task { await viewModel.toggleDone() }
                         }
-                        #if DEBUG
                         Button {
                             beginEditingDescription()
                         } label: {
@@ -177,7 +168,6 @@ public struct TaskDetailView: View {
                                 Image(systemName: "pencil")
                             }
                         }
-                        #endif
                         Divider()
                         DueDateMenu(
                             currentDueDate: viewModel.task.dueDate,
@@ -361,7 +351,6 @@ public struct TaskDetailView: View {
                     Text("Cancel", bundle: .module)
                 }
             }
-            #if DEBUG
             .sheet(
                 item: $descriptionPendingEdit,
                 onDismiss: { Task { await viewModel.refreshDescriptionDraft() } },
@@ -380,7 +369,6 @@ public struct TaskDetailView: View {
                 },
             )
             .task(id: viewModel.task.id) { await viewModel.refreshDescriptionDraft() }
-            #endif
             .sheet(item: $commentPendingEdit) { session in
                 EditCommentSheet(session: session) { newText in
                     Task { await viewModel.editComment(session.comment, newText: newText) }
@@ -449,11 +437,6 @@ public struct TaskDetailView: View {
                 if previous == .title, current != .title {
                     commitTitleEdit()
                 }
-                #if !DEBUG
-                if previous == .description, current != .description {
-                    commitDescriptionEdit()
-                }
-                #endif
             }
         }
     }
@@ -471,38 +454,12 @@ public struct TaskDetailView: View {
         Task { await viewModel.setTitle(trimmed) }
     }
 
-    #if DEBUG
     private func beginEditingDescription() {
         guard let session = viewModel.makeDescriptionEditSession() else { return }
         focusedField = nil
         isCommentComposerFocused = false
         descriptionPendingEdit = session
     }
-    #else
-    private func beginEditingDescription() {
-        // The stored value is the web editor's HTML. Editing it as rich text
-        // isn't supported yet, so an empty description (often `<p></p>`) opens
-        // a blank field rather than showing that markup; a non-empty one still
-        // opens its raw HTML (see `commitDescriptionEdit`).
-        let stored = viewModel.task.description ?? ""
-        descriptionDraft = RichText.isEmpty(stored) ? "" : stored
-        isEditingDescription = true
-        focusedField = .description
-    }
-
-    private func commitDescriptionEdit() {
-        isEditingDescription = false
-        let trimmed = descriptionDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let newDescription = trimmed.isEmpty ? nil : trimmed
-        guard newDescription != viewModel.task.description else { return }
-        // Don't fire a write when both the draft and the stored value are
-        // effectively empty (stored is often the editor's `<p></p>`).
-        if newDescription == nil, RichText.isEmpty(viewModel.task.description ?? "") {
-            return
-        }
-        Task { await viewModel.setDescription(newDescription) }
-    }
-    #endif
 
     private func openReminders() {
         guard !viewModel.isUpdatingReminders else { return }
@@ -692,22 +649,12 @@ public struct TaskDetailView: View {
 
     @ViewBuilder
     private func descriptionRow(task: VikunjaTask) -> some View {
-        #if DEBUG
         descriptionPreview(task: task)
         if let updatedAt = viewModel.descriptionDraftUpdatedAt {
             descriptionDraftRow(updatedAt: updatedAt)
         }
-        #else
-        if isEditingDescription {
-            descriptionEditor
-                .padding(.top, VikuSpacing.md)
-        } else {
-            descriptionPreview(task: task)
-        }
-        #endif
     }
 
-    #if DEBUG
     private func descriptionDraftRow(updatedAt: Date) -> some View {
         VStack(spacing: VikuSpacing.sm) {
             Divider()
@@ -737,7 +684,6 @@ public struct TaskDetailView: View {
         }
         .padding(.top, VikuSpacing.sm)
     }
-    #endif
 
     @ViewBuilder
     private func descriptionPreview(task: VikunjaTask) -> some View {
@@ -781,22 +727,6 @@ public struct TaskDetailView: View {
         }
         .padding(.top, blocks.isEmpty ? 0 : VikuSpacing.md)
     }
-
-    #if !DEBUG
-    private var descriptionEditor: some View {
-        // Return inserts a line break. The toolbar checkmark or a change
-        // in focus commits the edit.
-        TextField(
-            String(localized: "Add description...", bundle: .module),
-            text: $descriptionDraft,
-            axis: .vertical,
-        )
-        .font(VikuFont.callout)
-        .foregroundStyle(palette.textSecondary)
-        .focused($focusedField, equals: .description)
-        .accessibilityIdentifier("taskDetail.descriptionEditor")
-    }
-    #endif
 
     private func swatchColor(_ project: Project) -> Color {
         Color(vikuHex: project.hexColor) ?? palette.brand

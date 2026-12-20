@@ -1477,7 +1477,6 @@ struct TaskDetailViewModelTests {
         #expect(toastPresenter.shownMessages.first?.message == message)
     }
 
-    #if DEBUG
     @Test
     func `inserting a description image confirms an attachment without editing the task`() async throws {
         let repository = FakeTaskRepository()
@@ -1515,7 +1514,6 @@ struct TaskDetailViewModelTests {
         #expect(viewModel.attachments.map(\.fileName) == ["image.png"])
         #expect(viewModel.task.description == "<p>Saved</p>")
     }
-    #endif
 
     @Test
     func `attachment data returns the repository bytes`() async {
