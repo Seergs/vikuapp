@@ -335,6 +335,7 @@ enum RichTextInline {
 
         if let link = run.link, let url = URL(string: link.trimmingCharacters(in: .whitespaces)) {
             piece.link = url
+            piece.underlineStyle = .single
         }
 
         return piece
