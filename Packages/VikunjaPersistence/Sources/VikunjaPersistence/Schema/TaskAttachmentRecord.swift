@@ -42,6 +42,21 @@ struct TaskAttachmentRecord: Codable, Equatable, Sendable, FetchableRecord, Pers
         self.authorEmail = attachment.createdBy.email
     }
 
+    /// Replaces one task's cached catalog with a complete server list, keeping
+    /// the server's order.
+    static func replaceAll(
+        _ attachments: [TaskAttachment], accountID: UUID, taskLocalID: UUID, db: Database,
+    ) throws {
+        try TaskAttachmentRecord
+            .filter(Column("accountID") == accountID && Column("taskLocalID") == taskLocalID)
+            .deleteAll(db)
+        for (position, attachment) in attachments.enumerated() {
+            try TaskAttachmentRecord(
+                attachment: attachment, accountID: accountID, taskLocalID: taskLocalID, position: position,
+            ).insert(db)
+        }
+    }
+
     func attachment(taskID: Int) -> TaskAttachment {
         TaskAttachment(
             id: remoteID, taskID: taskID, fileName: fileName, mimeType: mimeType,

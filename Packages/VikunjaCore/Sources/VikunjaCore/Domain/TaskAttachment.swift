@@ -3,9 +3,9 @@ import Foundation
 /// A file attached to a task. Vikunja wraps the stored file's metadata
 /// (`name`/`mime`/`size`) in a `TaskAttachment` that also records who uploaded
 /// it and when; the bytes themselves are fetched separately through the
-/// download endpoint. Kept out of `VikunjaTask` (like `TaskComment`) since
-/// attachments are loaded and mutated through their own endpoint.
-public struct TaskAttachment: Identifiable, Equatable, Sendable {
+/// download endpoint. Mutated through their own endpoint; `VikunjaTask` only
+/// carries the list a task listing reported, so a sync can cache it.
+public struct TaskAttachment: Identifiable, Equatable, Hashable, Sendable {
     public let id: Int
     public let taskID: Int
     public var fileName: String
