@@ -428,8 +428,8 @@ struct BundledEditorTests {
             headerTypography: headerStyle.textAlign === 'left' && headerStyle.fontWeight === '500',
             verticallyCentered: cellStyle.verticalAlign === 'middle' && headerStyle.verticalAlign === 'middle',
             softerMarkers: Math.abs(markerIcon - markerBackground) < Math.abs(secondary - markerBackground),
-            paddedMarkers: columnMarker.width === '24px' && rowMarker.height === '24px',
-            roundedMarkers: columnMarker.borderRadius === '8px' && rowMarker.borderRadius === '8px',
+            paddedMarkers: columnMarker.width === '28px' && rowMarker.height === '28px',
+            roundedMarkers: columnMarker.borderRadius === '10px' && rowMarker.borderRadius === '10px',
             roundedGrid: parseFloat(tableStyle.borderRadius) > 0 && tableStyle.clipPath.includes('round') &&
                 tableStyle.borderSpacing === '1px' &&
                 gridBorder > 0 && gridBorder <= 1 && tableStyle.borderTopColor === tableStyle.backgroundColor,
@@ -485,72 +485,10 @@ struct BundledEditorTests {
     }
 
     @Test
-    func `inline controls append at the edges and wide tables scroll independently`() async throws {
+    func `table handles sit on the table border and wide tables scroll independently`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
         let result = try await host.run(Self.tableControlsLayoutScript, arguments: Self.configuration.arguments)
-        #expect(result == "verified")
-    }
-
-    @Test
-    func `edge insertion uses the merged cell origin and keeps the row button above the toolbar`() async throws {
-        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 402, height: 325))
-        let host = WebViewTestHost(webView: webView)
-        try await host.load(#require(TiptapAssets.indexURL))
-        let result = try await host.run("""
-        const bridge = window.editorBridge;
-        bridge.configure(configuration);
-        const editor = bridge.editor;
-        const view = editor.view;
-        const html = '<table><tr><td>A</td><td>B</td><td>C</td></tr>' +
-            '<tr><td>D</td><td rowspan="2" colspan="2"><p>Merged</p></td></tr><tr><td>E</td></tr></table>';
-        bridge.loadDocument(html, 'merged-column');
-        const selectMergedCell = () => {
-            const paragraph = view.dom.querySelector('[rowspan="2"] p');
-            editor.commands.setTextSelection(view.posAtDOM(paragraph, 0) + 1);
-            view.focus();
-        };
-        selectMergedCell();
-        view.dom.querySelector('.table-add-column').click();
-        const columnCell = view.dom.querySelector('.focused-table-cell');
-        const appendedToOriginRow = columnCell === view.dom.querySelector('table').rows[1].lastElementChild &&
-            columnCell.textContent === '';
-
-        const bottomOcclusion = 60;
-        bridge.setBottomOcclusion(bottomOcclusion);
-        bridge.loadDocument('<p>Above</p>'.repeat(12) + html, 'merged-row');
-        selectMergedCell();
-        const button = view.dom.querySelector('.table-add-row');
-        const visibleBottom = () => visualViewport.offsetTop + visualViewport.height - bottomOcclusion;
-        const buttonIsVisible = () => {
-            const rect = button.getBoundingClientRect();
-            const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-            return rect.top >= visualViewport.offsetTop && rect.bottom <= visibleBottom() && button.contains(target);
-        };
-        window.scrollBy(0, Math.ceil(button.getBoundingClientRect().bottom - visibleBottom() + 1));
-        const before = window.scrollY;
-        const table = view.dom.querySelector('table');
-        const initialButtonVisible = buttonIsVisible();
-        const additions = [];
-        for (let row = 3; row < 9; row++) {
-            button.click();
-            const caret = view.coordsAtPos(editor.state.selection.head);
-            additions.push({
-                sameColumn: view.dom.querySelector('.focused-table-cell') === table.rows[row].cells[1],
-                caretVisible: caret.top >= visualViewport.offsetTop && caret.bottom <= visibleBottom(),
-                buttonVisible: buttonIsVisible(),
-            });
-        }
-        const checks = {
-            appendedToOriginRow, initialButtonVisible,
-            appendedToOriginColumn: additions.every(addition => addition.sameColumn),
-            caretAboveToolbar: window.scrollY > before && additions.every(addition => addition.caretVisible),
-            buttonAboveToolbar: additions.every(addition => addition.buttonVisible),
-            staysFocused: view.hasFocus(),
-            preservesSpans: table.querySelector('[rowspan="2"][colspan="2"]').textContent === 'Merged',
-        };
-        return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, before, after: scrollY});
-        """, arguments: Self.configuration.arguments)
         #expect(result == "verified")
     }
 
@@ -719,6 +657,32 @@ struct BundledEditorTests {
         return checks.every(Boolean) ? 'verified' : JSON.stringify({checks, current, feedback});
         """, arguments: Self.configuration.arguments)
         #expect(result == "verified")
+    }
+
+    @Test
+    func `native table handle buttons reach the minimum touch size around small handles`() throws {
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 402, height: 600))
+        let json = """
+        {"documentID": "\(UUID().uuidString)", "requestID": 1,
+         "row": {"frame": {"x": 16, "y": 100, "width": 16, "height": 24}, "enabled": ["remove"]},
+         "column": {"frame": {"x": 80, "y": 60, "width": 24, "height": 16}, "enabled": ["remove"]}}
+        """
+        let state = try JSONDecoder().decode(TiptapTableControlState.self, from: Data(json.utf8))
+        let controls = TiptapTableControls()
+        controls.update(state, in: webView) { _, _, _ in }
+        defer { controls.remove() }
+
+        #if os(iOS)
+        let buttons = webView.subviews.compactMap { $0 as? UIButton }
+        #else
+        let buttons = webView.subviews.compactMap { $0 as? NSButton }
+        #endif
+        let frames = buttons.map(\.frame).sorted { $0.minX < $1.minX }
+        let minimum = TiptapTableControls.minimumTouchTarget
+        #expect(frames == [
+            CGRect(x: 24 - minimum / 2, y: 112 - minimum / 2, width: minimum, height: minimum),
+            CGRect(x: 92 - minimum / 2, y: 68 - minimum / 2, width: minimum, height: minimum),
+        ])
     }
 
     @Test
@@ -1395,78 +1359,52 @@ private extension BundledEditorTests {
     document.body.style.width = '320px';
     const wrapper = root.querySelector('.tableWrapper');
     const table = wrapper.querySelector('table');
-    const addColumn = wrapper.querySelector('.table-add-column');
-    const addRow = wrapper.querySelector('.table-add-row');
     const columnMarker = wrapper.querySelector('.table-column-marker');
     const rowMarker = wrapper.querySelector('.table-row-marker');
+    const outside = root.querySelector(':scope > p');
+    const near = (first, second) => Math.abs(first - second) < 1;
     const visible = element => getComputedStyle(element).visibility === 'visible';
-    const matrix = () => [...table.rows].map(row => [...row.cells].map(cell => cell.textContent));
     const initialGrid = table.getBoundingClientRect();
-    const hiddenBeforeFocus = !visible(addColumn) && !visible(addRow);
+    const hiddenBeforeFocus = !visible(columnMarker) && !visible(rowMarker);
     editor.view.focus();
     await Promise.resolve();
     const narrowFits = wrapper.scrollWidth === wrapper.clientWidth;
-    const visibleOnFocus = [addColumn, addRow, columnMarker, rowMarker].every(visible);
+    const visibleOnFocus = visible(columnMarker) && visible(rowMarker);
     const activeGrid = table.getBoundingClientRect();
-    const controlsInMargins = rowMarker.getBoundingClientRect().right <= activeGrid.left &&
-        addColumn.getBoundingClientRect().left >= activeGrid.right &&
-        initialGrid.left === activeGrid.left && initialGrid.right === activeGrid.right;
-    const plusCentered = [addColumn, addRow].every(button => {
-        const area = button.getBoundingClientRect();
-        const icon = button.firstElementChild.getBoundingClientRect();
-        return Math.abs(area.left + area.width / 2 - icon.left - icon.width / 2) < 1 &&
-            Math.abs(area.top + area.height / 2 - icon.top - icon.height / 2) < 1;
-    });
-
-    const caretIsVisible = () => {
-        const caret = editor.view.coordsAtPos(editor.state.selection.head);
-        const clip = wrapper.getBoundingClientRect();
-        return caret.left >= clip.left && caret.right <= clip.right;
-    };
-    const selectionIs = (row, column) =>
-        wrapper.querySelector('.focused-table-cell') === table.rows[row].cells[column];
-
-    const additions = [];
-    for (let column = 2; column < 6; column++) {
-        addColumn.click();
-        const button = addColumn.getBoundingClientRect();
-        const clip = wrapper.getBoundingClientRect();
-        additions.push(selectionIs(0, column) && caretIsVisible() && editor.view.hasFocus() &&
-            button.left >= clip.left && button.right <= clip.right + 1);
-    }
-    const wideScrolls = wrapper.scrollLeft > 0 && document.body.scrollWidth === document.body.clientWidth;
-    editor.commands.insertContent('New column');
-    const typedInNewColumn = table.rows[0].cells[5].textContent === 'New column' &&
-        table.rows[0].cells[0].textContent === 'A';
-
-    addRow.click();
-    const caretInNewRow = selectionIs(2, 5) && caretIsVisible();
-    const matrixAfterAppend = JSON.stringify(matrix());
-    editor.commands.undo();
-    const undoRevealsPreviousCell = table.rows.length === 2 && selectionIs(0, 5) && caretIsVisible();
+    const text = outside.getBoundingClientRect();
+    const alignedWithText = near(activeGrid.left, text.left) && near(activeGrid.right, text.right) &&
+        near(initialGrid.left, activeGrid.left) && near(initialGrid.right, activeGrid.right);
+    const row = rowMarker.getBoundingClientRect();
+    const column = columnMarker.getBoundingClientRect();
+    const page = document.body.getBoundingClientRect();
+    const rowHandleOnBorder = near(row.left + row.width / 2, activeGrid.left) && row.left - page.left >= 12;
+    const columnHandleAbove = column.bottom <= activeGrid.top;
+    const noAppendControls = wrapper.querySelector('button') === null;
 
     editor.state.doc.descendants((node, position) => {
         if (node.isText && node.text === 'D') editor.commands.setTextSelection(position);
     });
     await Promise.resolve();
     const cell = table.rows[1].cells[1].getBoundingClientRect();
-    const column = columnMarker.getBoundingClientRect();
-    const row = rowMarker.getBoundingClientRect();
-    const markersFollow = Math.abs(column.left + column.width / 2 - cell.left - cell.width / 2) < 1 &&
-        Math.abs(row.top + row.height / 2 - cell.top - cell.height / 2) < 1;
-    const outside = root.querySelector(':scope > p');
+    const followedColumn = columnMarker.getBoundingClientRect();
+    const followedRow = rowMarker.getBoundingClientRect();
+    const markersFollow = near(followedColumn.left + followedColumn.width / 2, cell.left + cell.width / 2) &&
+        near(followedRow.top + followedRow.height / 2, cell.top + cell.height / 2);
+
+    for (let added = 0; added < 4; added++) bridge.execute('addColumnAfter', 'table-controls');
+    await Promise.resolve();
+    const wideScrolls = wrapper.scrollWidth > wrapper.clientWidth &&
+        document.body.scrollWidth === document.body.clientWidth;
+
     editor.commands.setTextSelection(editor.view.posAtDOM(outside, 0));
-    const hiddenOutside = !visible(addColumn) && !visible(addRow);
+    const hiddenOutside = !visible(columnMarker) && !visible(rowMarker);
     const serialized = editor.getHTML();
     const checks = {
-        hiddenBeforeFocus, visibleOnFocus, plusCentered, narrowFits, wideScrolls,
-        controlsInMargins, markersFollow, hiddenOutside, typedInNewColumn,
-        columnsKeepCaretAndButtonVisible: additions.every(Boolean), caretInNewRow, undoRevealsPreviousCell,
-        appendedAtEdges: matrixAfterAppend ===
-            '[["A","B","","","","New column"],["C","D","","","",""],["","","","","",""]]',
-        controlsExcluded: !serialized.includes('<button') && !serialized.includes('table-row-marker'),
+        hiddenBeforeFocus, visibleOnFocus, narrowFits, alignedWithText, rowHandleOnBorder, columnHandleAbove,
+        noAppendControls, markersFollow, wideScrolls, hiddenOutside,
+        controlsExcluded: !serialized.includes('table-row-marker') && !serialized.includes('table-column-marker'),
     };
-    return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, matrixAfterAppend});
+    return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
     """
 
     static let checklistLayoutScript = """

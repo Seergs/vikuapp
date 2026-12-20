@@ -62,7 +62,7 @@ const FormatPanelSelection = Extension.create({
   },
 })
 
-export function createEditor(element, content, onUpdate = () => {}, imagePreview, tableOptions, codeControls) {
+export function createEditor(element, content, onUpdate = () => {}, imagePreview, codeControls) {
   return new Editor({
     element,
     content,
@@ -82,7 +82,7 @@ export function createEditor(element, content, onUpdate = () => {}, imagePreview
         // The live NodeView needs the same selector as serialized checklist items.
         HTMLAttributes: { 'data-type': 'taskItem' },
       }),
-      EditorTable.configure({ resizable: false, ...tableOptions }), TableRow, ColoredTableCell, ColoredTableHeader,
+      EditorTable.configure({ resizable: false }), TableRow, ColoredTableCell, ColoredTableHeader,
       ExistingUserMention,
       AttachmentImage.configure({ allowBase64: true, imagePreview }),
       compatibilityMark(Superscript),
@@ -489,9 +489,6 @@ export function mountEditor(configuration) {
     labels: configuration.imageLabels,
     load: source => window.webkit?.messageHandlers?.editorImage?.postMessage(source),
     preserveScroll: (image, update) => preserveImageScroll(image, update),
-  }, {
-    labels: configuration.tableLabels,
-    getBottomOcclusion: () => bottomOcclusion,
   }, configuration.codeLabels && {
     labels: configuration.codeLabels,
     copy: text => window.webkit?.messageHandlers?.editorCopyCode?.postMessage({ documentID, text }),

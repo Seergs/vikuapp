@@ -205,13 +205,13 @@ li[data-type="taskItem"] > label > input[type="checkbox"]:focus-visible {
 }
 .table-shell {
   --table-bleed: 0px;
-  --table-strip: calc(var(--space-md) + var(--space-xs));
+  --table-handle: calc(var(--space-md) + var(--space-xs));
   --table-gap: calc(var(--space-xxs) + 1px);
-  --table-leading-track: var(--space-md);
-  --table-trailing-track: var(--table-strip);
+  --table-leading-track: calc(var(--table-handle) / 2);
+  --table-trailing-track: 0px;
   position: relative;
 }
-/* Use the existing page margins for side controls on top-level tables. */
+/* Top-level tables scroll through the page margins while staying aligned with the text. */
 .tiptap > .table-shell {
   --table-bleed: var(--editor-inline-padding);
   --table-leading-track: calc(var(--table-bleed) - var(--table-gap));
@@ -225,7 +225,7 @@ li[data-type="taskItem"] > label > input[type="checkbox"]:focus-visible {
   content: "";
   position: absolute;
   z-index: 1;
-  inset-block: calc(var(--space-md) + var(--table-gap)) calc(var(--table-strip) + var(--table-gap));
+  inset-block: calc(var(--table-handle) + var(--table-gap));
   width: min(44px, 50%);
   pointer-events: none;
 }
@@ -238,82 +238,57 @@ li[data-type="taskItem"] > label > input[type="checkbox"]:focus-visible {
   background: linear-gradient(to left, var(--page), transparent);
 }
 .table-layout {
-  --table-marker-length: calc(var(--table-strip) + var(--space-xs));
+  --table-marker-length: calc(var(--table-handle) + var(--space-sm));
   --table-marker-background: color-mix(in srgb, var(--text) 14%, var(--card));
   display: grid;
   position: relative;
   grid-template-columns: var(--table-leading-track) minmax(min-content, 1fr) var(--table-trailing-track);
-  grid-template-rows: var(--space-md) auto var(--table-strip);
+  grid-template-rows: var(--table-handle) auto var(--table-handle);
   gap: var(--table-gap);
 }
 .table-layout > table { grid-area: 2 / 2; }
-.table-add-column { grid-area: 2 / 3; }
-.table-add-row { grid-area: 3 / 2; }
-.table-add-column, .table-add-row {
-  appearance: none;
-  visibility: hidden;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: calc(var(--radius) / 2);
-  background-color: color-mix(in srgb, var(--brand) 7%, transparent);
-  color: var(--brand);
-  font: inherit;
-}
-.table-plus-icon {
-  position: relative;
-  width: 12px;
-  height: 12px;
-}
-.table-plus-icon::before, .table-plus-icon::after {
-  content: "";
-  position: absolute;
-  inset: 50% 0 auto;
-  height: 1.5px;
-  border-radius: 1px;
-  background: currentColor;
-  transform: translateY(-50%);
-}
-.table-plus-icon::after { transform: translateY(-50%) rotate(90deg); }
+/* Handles only mark the active row and column. The native menu button owns the larger touch area. */
 .table-column-marker, .table-row-marker {
   visibility: hidden;
   appearance: none;
   position: absolute;
+  z-index: 2;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: calc(var(--space-md) / 2);
+  border-radius: calc(var(--table-handle) / 2);
   padding: 0;
   background-color: var(--table-marker-background);
+  box-shadow: 0 0 0 1.5px var(--page);
   color: color-mix(in srgb, var(--secondary) 68%, var(--table-marker-background));
   pointer-events: none;
 }
 .table-column-marker::before, .table-row-marker::before {
   content: "";
-  width: 3.5px;
-  height: 3.5px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: -5px 0 currentColor, 5px 0 currentColor;
+  box-shadow: -6px 0 currentColor, 6px 0 currentColor;
 }
 .table-row-marker::before { transform: rotate(90deg); }
 .table-column-marker {
   width: var(--table-marker-length);
-  height: var(--space-md);
-  top: calc(var(--space-md) / 2);
+  height: var(--table-handle);
+  top: calc(var(--table-handle) / 2);
   left: var(--table-column-center);
   transform: translate(-50%, -50%);
 }
+/* Sit on the table's leading border so the handle stays clear of the screen edge. */
 .table-row-marker {
-  width: var(--space-md);
+  width: var(--table-handle);
   height: var(--table-marker-length);
   top: var(--table-row-center);
-  left: calc(var(--table-leading-track) / 2);
+  left: calc(var(--table-leading-track) + var(--table-gap));
   transform: translate(-50%, -50%);
 }
-.tiptap[contenteditable="true"].ProseMirror-focused .table-active > :is(button, span),
-.tiptap[contenteditable="true"] .table-active:focus-within > :is(button, span) { visibility: visible; }
+.tiptap[contenteditable="true"].ProseMirror-focused .table-active > span,
+.tiptap[contenteditable="true"] .table-active:focus-within > span { visibility: visible; }
 table {
   --table-grid: color-mix(in srgb, var(--text) 13%, var(--card));
   --table-radius: calc(var(--radius) / 2);

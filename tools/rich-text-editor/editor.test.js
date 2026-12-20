@@ -48,10 +48,10 @@ test('a touch places the caret before requesting iOS focus without scrolling', (
       pointerType: 'touch', isPrimary: true, clientX: 40, clientY: 200,
     }))
 
-    const addRow = input.querySelector('.table-add-row')
+    const rowHandle = input.querySelector('.table-row-marker')
     // JSDOM does not reflect the contentEditable property to its attribute.
-    addRow.setAttribute('contenteditable', 'false')
-    tap(addRow)
+    rowHandle.setAttribute('contenteditable', 'false')
+    tap(rowHandle)
     assert.deepEqual(focusRequests, [])
     tap(cell)
     assert.deepEqual(focusRequests, [{ options: { preventScroll: true }, position }])
@@ -543,8 +543,8 @@ test('editor feedback follows applied checklist, Markdown, and table actions', (
 
     bridge.loadDocument('<table><tr><td><p>Cell</p></td></tr></table>', 'table-feedback')
     editor.commands.setTextSelection(textPosition(editor, 'Cell'))
-    editor.view.dom.querySelector('.table-add-row').click()
-    editor.view.dom.querySelector('.table-add-column').click()
+    assert.equal(bridge.execute('addRowAfter', 'table-feedback', null), true)
+    assert.equal(bridge.execute('addColumnAfter', 'table-feedback', null), true)
     assert.equal(bridge.execute('addColumnBefore', 'stale', null), false)
     assert.equal(bridge.execute('addColumnBefore', 'table-feedback', null), true)
     assert.equal(bridge.execute('deleteColumn', 'table-feedback', null), true)
