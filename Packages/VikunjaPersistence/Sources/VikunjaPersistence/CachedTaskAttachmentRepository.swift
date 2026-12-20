@@ -41,13 +41,9 @@ public struct CachedTaskAttachmentRepository: TaskAttachmentRepositoryProtocol {
         try await localStore.write { db in
             guard var current = try catalog(taskLocalID: request.taskLocalID, db: db),
                   current.revision == request.revision else { throw CancellationError() }
-            try records(taskLocalID: request.taskLocalID).deleteAll(db)
-            for (position, attachment) in attachments.enumerated() {
-                try TaskAttachmentRecord(
-                    attachment: attachment, accountID: accountID,
-                    taskLocalID: request.taskLocalID, position: position,
-                ).insert(db)
-            }
+            try TaskAttachmentRecord.replaceAll(
+                attachments, accountID: accountID, taskLocalID: request.taskLocalID, db: db,
+            )
             current.lastSuccessfulDownloadAt = Date()
             try current.update(db)
         }

@@ -30,9 +30,13 @@ extension SyncEngine {
         let projectRows = try await localStore.read { db in
             try ProjectRecord.fetchAll(db).filter { $0.accountID == self.accountID }
         }
+        let attachmentRevisions = try await attachmentCatalogRevisions()
         let result = try await fetchTaskPullResult(projectRows: projectRows)
         let unavailable = try await confirmUnavailableTasks(in: result)
-        try await applyTaskPullResult(result, projectRows: projectRows, pulledAt: now, unavailable: unavailable)
+        try await applyTaskPullResult(
+            result, projectRows: projectRows, pulledAt: now, unavailable: unavailable,
+            attachmentRevisions: attachmentRevisions,
+        )
         if let firstError = result.firstError {
             throw firstError
         }
@@ -152,6 +156,7 @@ extension SyncEngine {
         projectRows: [ProjectRecord],
         pulledAt: Date,
         unavailable: Set<Int>,
+        attachmentRevisions: [UUID: UUID],
     ) async throws {
         let projectLocalIDByRemoteID = Dictionary(
             uniqueKeysWithValues: projectRows.compactMap { row in row.remoteID.map { ($0, row.localID) } },
@@ -182,6 +187,12 @@ extension SyncEngine {
                 for: remoteTasks, accountID: self.accountID, localIDByRemoteID: localIDByRemoteID,
                 projectLocalIDByRemoteID: projectLocalIDByRemoteID,
                 protectedLocalIDs: queuedTargetLocalIDs, db: db,
+            )
+            // Attachment lists aren't part of a queued task edit, so they
+            // refresh for protected tasks too.
+            try self.replacePulledAttachments(
+                for: remoteTasks, localIDByRemoteID: localIDByRemoteID,
+                revisionsBeforePull: attachmentRevisions, pulledAt: pulledAt, db: db,
             )
             // Keep tasks returned from any successful endpoint so a task
             // moved projects isn't deleted by its old project's stale list.
