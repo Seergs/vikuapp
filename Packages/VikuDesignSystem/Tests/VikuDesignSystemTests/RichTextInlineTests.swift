@@ -12,7 +12,12 @@ struct RichTextInlineTests {
             return
         }
 
-        let text = RichTextInline.attributedString(runs, baseFont: .body, inlineCodeBackground: .clear)
+        let text = RichTextInline.attributedString(
+            runs,
+            baseFont: .body,
+            inlineCodeBackground: .clear,
+            strikethroughText: .clear,
+        )
         let linkedRun = try #require(text.runs.first { $0.link != nil })
         #expect(String(text.characters[linkedRun.range]) == "the guide")
         #expect(linkedRun.link?.absoluteString == "https://vikunja.io")
