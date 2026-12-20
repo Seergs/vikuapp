@@ -189,7 +189,7 @@ public struct RichTextEditor: View {
                     .font(VikuFont.footnote)
                     .foregroundStyle(palette.semanticDangerText)
             }
-            TiptapFormattingBar(state: state, imageMenu: imageMenu) { formatting in
+            TiptapFormattingBar(state: state, imageMenu: imageMenu, hapticPresenter: hapticPresenter) { formatting in
                 if formatting == .beginLink {
                     linkRequestPending = true
                 }
