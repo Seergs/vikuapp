@@ -12,7 +12,7 @@ import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { AttachmentImage } from './attachment-image.js'
 import { CopyableCodeBlock } from './code-block.js'
 import { applyLink, linkContext } from './link.js'
-import { EditorTable, installTableControls } from './table.js'
+import { EditorTable, installTableControls, moveTableAxis } from './table.js'
 import {
   IdentifiedTaskItem, ReplyBlockquote, ColoredTableCell, ColoredTableHeader,
   ExistingUserMention, additionalLinkProtocols,
@@ -115,6 +115,10 @@ const commands = {
   addRowBefore: chain => chain.addRowBefore(),
   addColumnBefore: chain => chain.addColumnBefore(),
   toggleHeaderRow: chain => chain.command(toggleFirstRowHeader),
+  moveRowUp: chain => chain.command(moveTableAxis('row', 'moveBefore')),
+  moveRowDown: chain => chain.command(moveTableAxis('row', 'moveAfter')),
+  moveColumnLeft: chain => chain.command(moveTableAxis('column', 'moveBefore')),
+  moveColumnRight: chain => chain.command(moveTableAxis('column', 'moveAfter')),
   deleteRow: chain => chain.deleteRow(),
   deleteColumn: chain => chain.deleteColumn(),
   deleteTable: chain => chain.deleteTable(),
@@ -134,6 +138,7 @@ const panelCommands = [...marksAndBlocks, 'indent', 'outdent']
 const tableCommands = [
   'addRowAfter', 'addColumnAfter', 'addRowBefore', 'addColumnBefore',
   'toggleHeaderRow',
+  'moveRowUp', 'moveRowDown', 'moveColumnLeft', 'moveColumnRight',
   'deleteRow', 'deleteColumn', 'deleteTable',
 ]
 

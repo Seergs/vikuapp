@@ -552,6 +552,9 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertLessThan(firstRowAsHeader.frame.minY, app.buttons["Add Row Above"].firstMatch.frame.minY)
         XCTAssertLessThan(firstRowAsHeader.frame.minY, app.buttons["Add Column to the Left"].firstMatch.frame.minY)
         XCTAssertFalse(app.buttons["Toggle Header Column"].exists)
+        for move in ["Move Row Up", "Move Row Down", "Move Column Left", "Move Column Right"] {
+            XCTAssertTrue(app.buttons[move].firstMatch.exists, move)
+        }
         firstRowAsHeader.tap()
         if !firstRowAsHeader.exists {
             tableOptions.tap()

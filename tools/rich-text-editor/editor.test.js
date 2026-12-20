@@ -899,6 +899,44 @@ test('table context distinguishes a caret from selected text and supports row an
   editor.destroy()
 })
 
+test('the formatting bar moves the current row and column and the caret follows its cell', () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  const grid = () => [...parse(editor.getHTML()).querySelectorAll('tr')]
+    .map(row => [...row.cells].map(cell => cell.textContent))
+  const available = () => ['moveRowUp', 'moveRowDown', 'moveColumnLeft', 'moveColumnRight']
+    .filter(name => messages.at(-1).availableCommands.includes(name))
+  try {
+    bridge.loadDocument('<table><tr><td><p>A</p></td><td><p>B</p></td></tr>'
+      + '<tr><td><p>C</p></td><td><p>D</p></td></tr></table>', 'move')
+    editor.commands.setTextSelection(textPosition(editor, 'A'))
+    assert.deepEqual(available(), ['moveRowDown', 'moveColumnRight'])
+    assert.equal(bridge.execute('moveRowUp', 'move'), false)
+
+    assert.equal(bridge.execute('moveRowDown', 'move'), true)
+    assert.deepEqual(grid(), [['C', 'D'], ['A', 'B']])
+    assert.equal(editor.state.selection.$head.parent.textContent, 'A')
+    assert.deepEqual(available(), ['moveRowUp', 'moveColumnRight'])
+
+    assert.equal(bridge.execute('moveColumnRight', 'move'), true)
+    assert.deepEqual(grid(), [['D', 'C'], ['B', 'A']])
+    assert.equal(editor.state.selection.$head.parent.textContent, 'A')
+    assert.deepEqual(available(), ['moveRowUp', 'moveColumnLeft'])
+
+    assert.equal(bridge.execute('undo', 'move'), true)
+    assert.deepEqual(grid(), [['C', 'D'], ['A', 'B']])
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+    delete window.webkit
+  }
+})
+
 test('first-row header toggle follows the current table and leaves other rows intact', () => {
   const messages = []
   window.editorBridge.editor = null

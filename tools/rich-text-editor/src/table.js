@@ -64,6 +64,27 @@ function cellActions(state, table, axis) {
   }
 }
 
+// Moves the current row or column one step from the formatting bar.
+export function moveTableAxis(axisName, action) {
+  return ({ editor, tr, dispatch }) => {
+    // prosemirror-tables builds moves on `state.tr`, which is the shared chain transaction in a
+    // Tiptap command. Plan the move on a real state so availability checks cannot change the chain.
+    const state = tr.docChanged || tr.selectionSet ? editor.state.apply(tr) : editor.state
+    const table = findTable(state.selection.$head)
+    if (!table || !cellAround(state.selection.$head)) return false
+    const move = cellActions(state, table, axes[axisName])[action]
+    if (!move) return false
+    if (dispatch) {
+      move(transaction => {
+        closeHistory(tr)
+        transaction.steps.forEach(step => tr.step(step))
+        tr.setSelection(Selection.fromJSON(tr.doc, transaction.selection.toJSON()))
+      })
+    }
+    return true
+  }
+}
+
 function markerFrame(marker, wrapper) {
   const { x, y, width, height } = marker.getBoundingClientRect()
   const clip = wrapper.getBoundingClientRect()

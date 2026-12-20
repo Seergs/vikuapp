@@ -322,6 +322,12 @@ struct TiptapFormattingBar: View {
                 menuCommand(.addColumnBefore)
             }
             Section {
+                menuCommand(.moveRowUp)
+                menuCommand(.moveRowDown)
+                menuCommand(.moveColumnLeft)
+                menuCommand(.moveColumnRight)
+            }
+            Section {
                 menuCommand(.deleteRow)
                 menuCommand(.deleteColumn)
                 menuCommand(.deleteTable, role: .destructive)
@@ -503,6 +509,10 @@ private extension TiptapFormattingButton {
         case .addRowBefore: Text("Add Row Above", bundle: .module)
         case .addColumnBefore: Text("Add Column to the Left", bundle: .module)
         case .toggleHeaderRow: Text("First Row as Header", bundle: .module)
+        case .moveRowUp: Text("Move Row Up", bundle: .module)
+        case .moveRowDown: Text("Move Row Down", bundle: .module)
+        case .moveColumnLeft: Text("Move Column Left", bundle: .module)
+        case .moveColumnRight: Text("Move Column Right", bundle: .module)
         case .deleteRow: Text("Delete Row", bundle: .module)
         case .deleteColumn: Text("Delete Column", bundle: .module)
         case .deleteTable: Text("Delete Table", bundle: .module)
@@ -531,6 +541,10 @@ private extension TiptapFormattingButton {
         case .addRowBefore: "rectangle.topthird.inset.filled"
         case .addColumnBefore: "rectangle.leadingthird.inset.filled"
         case .toggleHeaderRow: "tablecells"
+        case .moveRowUp: "arrow.up"
+        case .moveRowDown: "arrow.down"
+        case .moveColumnLeft: "arrow.left"
+        case .moveColumnRight: "arrow.right"
         case .deleteRow, .deleteColumn: "minus"
         case .deleteTable: "trash"
         case .dismissKeyboard: "keyboard.chevron.compact.down"
