@@ -377,6 +377,7 @@ struct EditDescriptionSheet: View {
     private var editorContent: some View {
         let isReplacing = session.phase == .replacingDescription
         let isReady = session.phase == .ready && !loading.isVisible
+        let showsConfirmation = showsCloseOptions || showsDiscardConfirmation
 
         return ZStack {
             if session.phase == .ready || session.phase == .loadingEditor || isReplacing {
@@ -394,8 +395,8 @@ struct EditDescriptionSheet: View {
                 )
                 .id(session.editorInstanceID)
                 .opacity(isReplacing || isReady ? 1 : 0)
-                .disabled((isBusy && finalization == nil) || showsCloseOptions)
-                .allowsHitTesting(isReady && !isBusy && !showsCloseOptions)
+                .disabled((isBusy && finalization == nil) || showsConfirmation)
+                .allowsHitTesting(isReady && !isBusy && !showsConfirmation)
                 .accessibilityHidden(!isReady)
             }
 

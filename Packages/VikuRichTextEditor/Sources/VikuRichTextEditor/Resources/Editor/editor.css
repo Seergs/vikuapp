@@ -51,7 +51,13 @@ h3 { font-size: max(var(--font-size), calc(var(--heading-size) * 0.9)); }
 h4 { font-size: 1em; }
 h5 { font-size: 0.94em; }
 h6 { font-size: 0.88em; }
-.tiptap a { color: var(--brand); font-weight: 500; text-decoration: none; }
+.tiptap a {
+  color: color-mix(in srgb, var(--brand) 65%, var(--text));
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 0.1em;
+  text-underline-offset: 0.15em;
+}
 .tiptap :is(h1, h2, h3, h4, h5, h6, b, strong) a { font-weight: inherit; }
 .tiptap mark:not([data-color]) { background-color: #ffdab8; color: #302015; }
 .tiptap :not(pre) > code { font-size: 0.9em; }

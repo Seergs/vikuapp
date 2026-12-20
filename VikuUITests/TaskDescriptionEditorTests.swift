@@ -315,6 +315,8 @@ final class TaskDescriptionEditorTests: XCTestCase {
         editor.typeText(" and discarded")
         assertFormattingBarAboveKeyboard(in: app)
         dismissKeyboard(in: app)
+        cancelDiscardConfirmation(in: app)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
         openDiscardConfirmation(in: app).buttons["Discard Draft"].tap()
         let restored = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", "Saved from the sheet"), object: editor,
@@ -594,6 +596,12 @@ final class TaskDescriptionEditorTests: XCTestCase {
         return confirmation
     }
 
+    private func cancelDiscardConfirmation(in app: XCUIApplication) {
+        let confirmation = openDiscardConfirmation(in: app)
+        confirmation.buttons["Keep Editing"].tap()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+    }
+
     private func dismissKeyboard(in app: XCUIApplication) {
         let button = app.buttons["Hide Keyboard"]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
@@ -722,13 +730,12 @@ final class TaskDescriptionEditorTests: XCTestCase {
         firstLine.coordinate(withNormalizedOffset: CGVector(dx: -0.05, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
 
-        let confirmation = openDiscardConfirmation(in: app)
-        confirmation.buttons["Keep Editing"].tap()
-        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        cancelDiscardConfirmation(in: app)
         XCTAssertEqual(editor.value as? String, draft)
         XCTAssertTrue(status.label.hasPrefix("Draft from"))
 
-        // Typing without tapping the document again checks that the caret stayed on the first line.
+        // Resume typing at the original caret without tapping the document again.
+        assertFormattingBarAboveKeyboard(in: app)
         editor.typeText("!")
         XCTAssertEqual(editor.value as? String, "!" + draft)
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Draft saved on this iPhone", timeout: 5))

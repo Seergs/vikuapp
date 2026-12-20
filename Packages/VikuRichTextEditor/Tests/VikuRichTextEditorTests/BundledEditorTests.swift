@@ -111,13 +111,54 @@ struct BundledEditorTests {
             customColor: getComputedStyle(customHighlight).backgroundColor === 'rgb(0, 255, 0)',
             smallerInlineCode: parseFloat(inlineCode.fontSize) < parseFloat(paragraph.fontSize),
             blockCodeInheritsSize: blockCode.fontSize === block.fontSize,
-            linkStyle: getComputedStyle(link).textDecorationLine === 'none' &&
+            linkStyle: getComputedStyle(link).textDecorationLine === 'underline' &&
                 getComputedStyle(link).fontWeight === '500' &&
                 link.getAttribute('href') === 'https://example.test/',
             defaultColorIsPresentationOnly: editor.getHTML().includes('<mark>Default</mark>'),
         };
         return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify(checks);
         """, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func `links are underlined and legible in the standard palette`(scheme: ColorScheme) async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        let configuration = TiptapConfiguration(
+            palette: .standard, environment: environment, bodySize: 17, headingSize: 22,
+        )
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        bridge.loadDocument(
+            '<p>Paragraph <a href="https://example.test/">Link</a></p>' +
+            '<h2>Heading <a href="https://example.test/">Link</a></h2>' +
+            '<p><strong>Bold <a href="https://example.test/">Link</a></strong></p>',
+            'link-contrast'
+        );
+        const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        function luminance(color) {
+            context.fillStyle = color;
+            context.fillRect(0, 0, 1, 1);
+            const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data, value => {
+                const channel = value / 255;
+                return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        const links = Array.from(bridge.editor.view.dom.querySelectorAll('a'));
+        const background = luminance(getComputedStyle(document.documentElement).backgroundColor);
+        const readable = links.length === 3 && links.every(link => {
+            const style = getComputedStyle(link);
+            const foreground = luminance(style.color);
+            const contrast = (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+            return style.textDecorationLine === 'underline' && contrast >= 4.5;
+        });
+        return readable ? 'verified' : 'insufficient contrast or missing underline';
+        """, arguments: configuration.arguments)
         #expect(result == "verified")
     }
 
@@ -458,7 +499,9 @@ struct BundledEditorTests {
         const editor = bridge.editor;
         const root = editor.view.dom;
         const focusedCell = () => root.querySelector('.focused-table-cell');
-        const brand = getComputedStyle(root.querySelector('a')).color;
+        const brandSample = document.createElement('span');
+        brandSample.style.color = configuration.theme.brand;
+        const brand = brandSample.style.color;
         const hasBrandOutline = () => {
             const shadow = getComputedStyle(focusedCell()).boxShadow;
             return shadow.includes(brand) && shadow.includes('2px');
