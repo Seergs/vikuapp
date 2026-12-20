@@ -31,7 +31,8 @@ extension SyncEngine {
             try ProjectRecord.fetchAll(db).filter { $0.accountID == self.accountID }
         }
         let result = try await fetchTaskPullResult(projectRows: projectRows)
-        try await applyTaskPullResult(result, projectRows: projectRows, pulledAt: now)
+        let unavailable = try await confirmUnavailableTasks(in: result)
+        try await applyTaskPullResult(result, projectRows: projectRows, pulledAt: now, unavailable: unavailable)
         if let firstError = result.firstError {
             throw firstError
         }
@@ -85,10 +86,72 @@ extension SyncEngine {
         )
     }
 
+    private func confirmUnavailableTasks(in result: TaskPullResult) async throws -> Set<Int> {
+        let present = Set(result.tasks.compactMap(\.id.remoteValue))
+        let candidates = try await localStore.read { db in
+            let pending = try UnavailableTaskRecovery.pendingItems(accountID: self.accountID, db: db)
+            return try TaskRecord.filter(Column("accountID") == self.accountID).fetchAll(db)
+                .compactMap { row in
+                    guard let remoteID = row.remoteID, !present.contains(remoteID),
+                          pending[row.localID] != nil else { return nil as Int? }
+                    return remoteID
+                }
+        }
+        var unavailable = Set<Int>()
+        for id in candidates {
+            try Task.checkCancellation()
+            do {
+                _ = try await taskRepository.fetchTask(id: .remote(id))
+            } catch VikunjaError.notFound {
+                unavailable.insert(id)
+            } catch {
+                try checkSyncInterruption(error)
+            }
+        }
+        return unavailable
+    }
+
+    /// Fetches the task itself so a 404 from another resource cannot retire an edit.
+    func fetchTaskForEdit(localID: UUID, remoteID: Int) async throws -> VikunjaTask? {
+        do {
+            return try await taskRepository.fetchTask(id: .remote(remoteID))
+        } catch VikunjaError.notFound {
+            try await retainUnavailableTask(localID: localID, remoteID: remoteID)
+            return nil
+        }
+    }
+
+    func retainUnavailableTask(localID: UUID, remoteID: Int) async throws {
+        try await localStore.write { db in
+            guard let row = try TaskRecord.fetchOne(db, key: localID),
+                  row.accountID == self.accountID, row.remoteID == remoteID else { return }
+            let pending = try UnavailableTaskRecovery.pendingItems(accountID: self.accountID, db: db)
+            try Self.removeUnavailableTask(row, items: pending[localID] ?? [], db: db)
+        }
+    }
+
+    private static func removeUnavailableTask(
+        _ row: TaskRecord, items: [MutationQueueRecord], db: Database,
+    ) throws {
+        if items.contains(where: { $0.entityType == .task && $0.operation == .delete }) {
+            for item in items {
+                try item.delete(db)
+            }
+        } else {
+            try UnavailableTaskRecovery.retain(items, taskLocalID: row.localID, title: row.title, db: db)
+        }
+        try TaskRelationDeletion.removeReferences(to: row, db: db)
+        try KanbanViewRecord.markAutomaticMembershipForRefresh(
+            accountID: row.accountID, projectIDs: [row.projectLocalID], db: db,
+        )
+        try row.delete(db)
+    }
+
     private func applyTaskPullResult(
         _ result: TaskPullResult,
         projectRows: [ProjectRecord],
         pulledAt: Date,
+        unavailable: Set<Int>,
     ) async throws {
         let projectLocalIDByRemoteID = Dictionary(
             uniqueKeysWithValues: projectRows.compactMap { row in row.remoteID.map { ($0, row.localID) } },
@@ -97,7 +160,20 @@ extension SyncEngine {
         try await localStore.write { db in
             let deletedIDs = try Self.pendingDeleteRemoteIDs(accountID: self.accountID, entityType: .task, db: db)
             let remoteTasks = result.tasks.filter { !deletedIDs.contains($0.id.remoteValue ?? 0) }
-            let localRows = try TaskRecord.fetchAll(db).filter { $0.accountID == self.accountID }
+            let pending = try UnavailableTaskRecovery.pendingItems(accountID: self.accountID, db: db)
+            let rows = try TaskRecord.filter(Column("accountID") == self.accountID).fetchAll(db)
+            let localRows = try rows.filter { row in
+                guard let remoteID = row.remoteID, unavailable.contains(remoteID) else { return true }
+                try Self.removeUnavailableTask(row, items: pending[row.localID] ?? [], db: db)
+                return false
+            }
+            let localIDs = Set(rows.map(\.localID))
+            // Older pulls could remove the cached task underneath an existing
+            // conflict. Its queued payload is still useful for recovering edits.
+            for (localID, items) in pending where !localIDs.contains(localID) {
+                guard !items.contains(where: { $0.entityType == .task && $0.operation == .delete }) else { continue }
+                try UnavailableTaskRecovery.retain(items, taskLocalID: localID, title: nil, db: db)
+            }
             let localIDByRemoteID = Self.reserveTaskLocalIDs(for: remoteTasks, existing: localRows)
             let queuedTargetLocalIDs = try Self.queuedTargetLocalIDs(
                 accountID: self.accountID, entityType: .task, db: db,
@@ -112,7 +188,7 @@ extension SyncEngine {
             try Self.deleteMissingTaskRows(
                 localRows.filter { result.fetchedProjectLocalIDs.contains($0.projectLocalID) },
                 stillPresentRemoteIDs: stillPresentRemoteIDs,
-                protectedLocalIDs: queuedTargetLocalIDs,
+                protectedLocalIDs: Set(pending.keys),
                 db: db,
             )
             try Self.replaceVirtualTaskMemberships(
@@ -183,8 +259,8 @@ extension SyncEngine {
         db: Database,
     ) throws {
         for task in remoteTasks {
-            guard let remoteID = task.id.remoteValue, let localID = localIDByRemoteID[remoteID] else { continue }
-            guard let projectRemoteID = task.projectID.remoteValue,
+            guard let remoteID = task.id.remoteValue, let localID = localIDByRemoteID[remoteID],
+                  let projectRemoteID = task.projectID.remoteValue,
                   let projectLocalID = projectLocalIDByRemoteID[projectRemoteID] else { continue }
             let labelRemoteIDs = task.labels.compactMap(\.id.remoteValue).map(String.init).joined(separator: ",")
             if protectedLocalIDs.contains(localID) {
@@ -265,9 +341,8 @@ extension SyncEngine {
         protectedLocalIDs: Set<UUID>,
         db: Database,
     ) throws {
-        for row in localRows {
+        for row in localRows where !protectedLocalIDs.contains(row.localID) {
             guard let remoteID = row.remoteID, !stillPresentRemoteIDs.contains(remoteID) else { continue }
-            guard !protectedLocalIDs.contains(row.localID) else { continue }
             // The task's comment rows go with it via the FK cascade, so any
             // comment mutation still queued for one of them can never be
             // addressed again — drop it here instead of leaving it to defer
@@ -336,10 +411,8 @@ extension SyncEngine {
             }), item.status != .inFlight, !item.needsConflictResolution else { continue }
             if item.operation.isBulkTaskChange {
                 let intent = try TaskBulkIntent(item: item)
-                if drainedBatches.insert(intent.batchID).inserted {
-                    if try await drainTaskBulkBatch(intent.batchID) {
-                        flaggedNewConflict = true
-                    }
+                if drainedBatches.insert(intent.batchID).inserted, try await drainTaskBulkBatch(intent.batchID) {
+                    flaggedNewConflict = true
                 }
                 continue
             }
@@ -423,7 +496,9 @@ extension SyncEngine {
         var serverFields: (fields: Set<TaskEditableField>, task: VikunjaTask)?
         var conflicted = false
         if let base = payload.baseFields {
-            let current = try await taskRepository.fetchTask(id: .remote(remoteID))
+            guard let current = try await fetchTaskForEdit(localID: item.targetLocalID, remoteID: remoteID) else {
+                return .skipped
+            }
             try Task.checkCancellation()
             let fields = try await localStore.read { db in
                 try TaskEditableFields.server(current, accountID: self.accountID, db: db)
@@ -456,13 +531,27 @@ extension SyncEngine {
         let task = Self.taskToPush(
             payload, remoteID: remoteID, projectID: resolvedProjectID, serverFields: serverFields,
         )
-        let updated = try await taskRepository.update(task)
+        guard let updated = try await pushTaskEdit(task, item: item, remoteID: remoteID) else { return .skipped }
         if conflicted {
             try await flagTaskConflict(item, server: updated, afterPushingFrom: currentRow.projectLocalID)
             return .conflicted
         }
         try await applyTaskPushResult(updated, deleting: item)
         return .pushed
+    }
+
+    private func pushTaskEdit(
+        _ task: VikunjaTask, item: MutationQueueRecord, remoteID: Int,
+    ) async throws -> VikunjaTask? {
+        do {
+            return try await taskRepository.update(task)
+        } catch VikunjaError.notFound {
+            // The update can also return 404 for a related resource.
+            if try await fetchTaskForEdit(localID: item.targetLocalID, remoteID: remoteID) == nil {
+                return nil
+            }
+            throw VikunjaError.notFound
+        }
     }
 
     /// The queued edit as a full task, with `serverFields` taken from the
@@ -499,18 +588,15 @@ extension SyncEngine {
             // An earlier attempt or another client already completed the deletion.
         }
         try await localStore.write { db in
+            let pending = try UnavailableTaskRecovery.pendingItems(accountID: self.accountID, db: db)
+            let items = pending[item.targetLocalID] ?? []
             if let row = try TaskRecord.fetchOne(db, key: item.targetLocalID) {
-                try KanbanViewRecord.markAutomaticMembershipForRefresh(
-                    accountID: item.accountID, projectIDs: [row.projectLocalID], db: db,
-                )
-                try TaskRelationDeletion.removeReferences(to: row, db: db)
-                try row.delete(db)
+                try Self.removeUnavailableTask(row, items: items, db: db)
+            } else {
+                for item in items {
+                    try item.delete(db)
+                }
             }
-            try MutationQueueRecord.filter(Column("accountID") == self.accountID)
-                .filter(Column("targetLocalID") == item.targetLocalID)
-                .filter([MutationOperation.moveBucket.rawValue, MutationOperation.setTaskPosition.rawValue]
-                    .contains(Column("operation"))).deleteAll(db)
-            try item.delete(db)
         }
         return .pushed
     }

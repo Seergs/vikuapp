@@ -183,7 +183,7 @@ struct TaskBulkPartialProgressTests {
         remote.tasks[0].dueDate = Self.externalDueDate
         remote.fetchTaskResponse = { id in
             if id == failedID {
-                throw VikunjaError.notFound
+                throw VikunjaError.server(message: "Try again later", statusCode: 503)
             }
             return try #require(remote.tasks.first { $0.id == id })
         }
@@ -199,6 +199,20 @@ struct TaskBulkPartialProgressTests {
         #expect(remote.bulkUpdateCalls.map(\.ids) == [[fixture.ids[2]], [failedID]])
         let final = try await queue(fixture)
         #expect(final.count == 1 && final[0].needsConflictResolution)
+    }
+
+    @Test
+    func `a deleted task moves to recovery while the rest of its batch uploads`() async throws {
+        let fixture = try await fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        _ = try await fixture.local.apply(.completion(isDone: true), toTaskIDs: fixture.ids)
+        let missing = fixture.ids[0]
+        fixture.remote.tasks.removeAll { $0.id == missing }
+        try await fixture.engine.drainTaskMutations()
+        let pending = try await fixture.store.pendingSyncOperations(accountID: fixture.accountID)
+        #expect(pending.count == 1)
+        #expect(pending.first?.unavailableTaskChanges == [.completion(true)])
+        #expect(fixture.remote.bulkUpdateCalls.map(\.ids) == [Array(fixture.ids.dropFirst())])
     }
 
     @Test(arguments: Self.conflictingChanges)

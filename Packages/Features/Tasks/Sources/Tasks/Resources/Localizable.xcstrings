@@ -1,6 +1,22 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "The task is no longer available. Review your saved changes in Pending Sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The task is no longer available. Review your saved changes in Pending Sync."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarea ya no está disponible. Revisa tus cambios guardados en Sincronización pendiente."
+          }
+        }
+      }
+    },
     "Add Subtask": {
       "localizations": {
         "en": {

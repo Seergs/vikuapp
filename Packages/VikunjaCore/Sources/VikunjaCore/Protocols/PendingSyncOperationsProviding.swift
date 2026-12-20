@@ -15,7 +15,7 @@ public protocol PendingSyncOperationsProviding: Sendable {
     func clearPendingSyncQueue(accountID: UUID) async throws
     #endif
 
-    /// Removes `id` from the account's queue only when it's a conflict.
+    /// Removes a conflict or unavailable-task recovery from the account queue.
     /// Conflicted items are never drained, so this drops the abandoned local
     /// attempt without writing to the server. Implementations may restore cached
     /// placement from server metadata retained with that conflict. A conflict normally

@@ -209,14 +209,17 @@ public final class PendingSyncViewModel {
     /// Conflict items can never drain, so removing one is only queue cleanup.
     /// The live observation removes the row from the list once it's gone.
     public func discard(_ operation: PendingSyncOperation) async {
-        guard !isReloading, operation.canDiscardConflict else { return }
+        guard !isReloading, operation.canDiscardConflict || operation.unavailableTaskChanges != nil else { return }
 
         do {
             try await provider.discardConflictedPendingSyncOperation(
                 id: operation.id,
                 accountID: accountID,
             )
-            toastPresenter.show(String(localized: "Conflict removed", bundle: .module), style: .success)
+            let message = operation.unavailableTaskChanges != nil
+                ? String(localized: "Changes discarded", bundle: .module)
+                : String(localized: "Conflict removed", bundle: .module)
+            toastPresenter.show(message, style: .success)
         } catch let error as VikunjaError {
             toastPresenter.show(error.displayMessage, style: .error)
         } catch {

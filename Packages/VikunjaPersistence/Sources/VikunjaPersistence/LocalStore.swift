@@ -292,14 +292,12 @@ public actor LocalStore {
     }
     #endif
 
-    /// Removes one conflicted queue item. A non-conflict, another account's
-    /// item, or an id that already drained is a no-op: this isn't a general
-    /// cancel mechanism, only cleanup for conflicts that can never drain.
+    /// Removes one conflict or unavailable-task recovery for this account.
     public func discardConflictedPendingSyncOperation(id: Int64, accountID: UUID) async throws {
         try await write { db in
             guard let item = try MutationQueueRecord.fetchOne(db, key: id),
                   item.accountID == accountID,
-                  item.canDiscardConflict
+                  item.canDiscardConflict || item.taskUnavailable == true
             else { return }
             if item.operation == .setTaskPosition {
                 try KanbanPositionLocalMutations.discard(item, db: db)

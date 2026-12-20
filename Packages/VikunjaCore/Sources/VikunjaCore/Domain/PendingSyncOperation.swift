@@ -22,6 +22,16 @@ public enum PendingSyncAction: String, Hashable, Sendable {
     case removeRelation
 }
 
+/// Values kept on this device after the server task became unavailable.
+public enum UnavailableTaskChange: Hashable, Sendable {
+    case title(String)
+    case description(String)
+    case comment(String)
+    case completion(Bool)
+    case dueDate(Date?)
+    case other(PendingSyncAction)
+}
+
 /// One entry in an account's offline mutation queue, as shown by the
 /// "Pending Sync" screen. Carries the resolved target title so the screen
 /// doesn't need a repository per entity type; `targetTitle` is `nil` when
@@ -45,6 +55,7 @@ public struct PendingSyncOperation: Identifiable, Hashable, Sendable {
     /// A conflicted task edit that can be settled field by field with
     /// `TaskConflictResolving`.
     public let canResolveTaskConflict: Bool
+    public let unavailableTaskChanges: [UnavailableTaskChange]?
     public let retryCount: Int
     /// Technical detail from the last failure, or the legacy stored error.
     public let diagnosticDetails: String?
@@ -61,6 +72,7 @@ public struct PendingSyncOperation: Identifiable, Hashable, Sendable {
         canRecoverKanbanCreation: Bool = false,
         canDiscardConflict: Bool = false,
         canResolveTaskConflict: Bool = false,
+        unavailableTaskChanges: [UnavailableTaskChange]? = nil,
         retryCount: Int = 0,
         diagnosticDetails: String? = nil,
     ) {
@@ -75,6 +87,7 @@ public struct PendingSyncOperation: Identifiable, Hashable, Sendable {
         self.canRecoverKanbanCreation = canRecoverKanbanCreation
         self.canDiscardConflict = canDiscardConflict
         self.canResolveTaskConflict = canResolveTaskConflict
+        self.unavailableTaskChanges = unavailableTaskChanges
         self.retryCount = retryCount
         self.diagnosticDetails = diagnosticDetails
     }

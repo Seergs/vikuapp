@@ -136,7 +136,8 @@ public actor SyncEngine {
         _ sent: MutationQueueRecord, updatedAt: Date?, task: VikunjaTask? = nil,
         projectPosition: Double? = nil, db: Database,
     ) throws {
-        guard var current = try MutationQueueRecord.fetchOne(db, key: sent.id) else { return }
+        guard var current = try MutationQueueRecord.fetchOne(db, key: sent.id),
+              current.taskUnavailable != true else { return }
         guard current.payload != sent.payload || current.operation != sent.operation else {
             try current.delete(db)
             return
@@ -203,7 +204,7 @@ public actor SyncEngine {
     func flagConflict(_ item: MutationQueueRecord) async throws {
         try await localStore.write { db in
             guard var row = try MutationQueueRecord.fetchOne(db, key: item.id),
-                  row.payload == item.payload else { return }
+                  row.taskUnavailable != true, row.payload == item.payload else { return }
             row.needsConflictResolution = true
             try row.update(db)
         }

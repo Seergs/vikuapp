@@ -16,6 +16,8 @@ struct PendingSyncView: View {
     @State private var requestsServerReload = false
     @State private var requestsSync = false
     @State private var pendingConflictRemoval: PendingSyncOperation?
+    @State private var unavailableTaskReview: PendingSyncOperation?
+    @State private var unavailableTaskDiscard: PendingSyncOperation?
     @State private var pendingTaskRemoval: PendingSyncOperation?
     @Environment(\.vikuPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -91,6 +93,26 @@ struct PendingSyncView: View {
                 Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
             } message: { _ in
                 Text("This task was not created on the server. Its local changes will be deleted.", bundle: .module)
+            }
+            .sheet(item: $unavailableTaskReview) { operation in
+                UnavailableTaskChangesView(operation: operation)
+            }
+            .confirmationDialog(
+                Text("Discard saved changes?", bundle: .module),
+                isPresented: Binding(get: { unavailableTaskDiscard != nil }, set: {
+                    if !$0 {
+                        unavailableTaskDiscard = nil
+                    }
+                }),
+                titleVisibility: .visible,
+                presenting: unavailableTaskDiscard,
+            ) { operation in
+                Button(role: .destructive) {
+                    Task { await viewModel.discard(operation) }
+                } label: { Text("Discard changes", bundle: .module) }
+                Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
+            } message: { _ in
+                Text("These changes will be permanently removed from this device.", bundle: .module)
             }
             .animation(rowAnimation, value: viewModel.presentation.operations)
             .animation(rowAnimation, value: viewModel.isReloading)
@@ -172,7 +194,7 @@ struct PendingSyncView: View {
             if showsOfflineBanner || viewModel.presentation.hasFailedOperationsAwaitingRetry || showsSyncAction {
                 Section {
                     if showsOfflineBanner {
-                        PendingSyncOfflineBanner(count: viewModel.presentation.operations.count)
+                        PendingSyncOfflineBanner(count: offlineUploadCount)
                             .listRowBackground(palette.cardBackground)
                             .transition(rowTransition)
                     }
@@ -193,6 +215,24 @@ struct PendingSyncView: View {
                     ForEach(viewModel.presentation.operations) { operation in
                         VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                             PendingSyncOperationRow(operation: operation)
+                            if operation.unavailableTaskChanges != nil {
+                                HStack(spacing: VikuSpacing.md) {
+                                    Button {
+                                        unavailableTaskReview = operation
+                                    } label: {
+                                        Text("Review changes", bundle: .module)
+                                    }
+                                    Button(role: .destructive) {
+                                        unavailableTaskDiscard = operation
+                                    } label: {
+                                        Text("Discard changes", bundle: .module)
+                                    }
+                                }
+                                .buttonStyle(.borderless)
+                                .font(VikuFont.footnote)
+                                .padding(.leading, VikuSpacing.xl + VikuSpacing.sm + VikuSpacing.xxs)
+                                .padding(.top, VikuSpacing.xxs)
+                            }
                             if viewModel.canRecover(operation) {
                                 Menu {
                                     Button {
@@ -259,10 +299,12 @@ struct PendingSyncView: View {
                                 .accessibilityHidden(true)
                         }
                         Spacer(minLength: 0)
-                        Text("Changes are sent in this order", bundle: .module)
-                            .font(VikuFont.caption2)
-                            .textCase(nil)
-                            .multilineTextAlignment(.trailing)
+                        if viewModel.presentation.operations.allSatisfy({ $0.unavailableTaskChanges == nil }) {
+                            Text("Changes are sent in this order", bundle: .module)
+                                .font(VikuFont.caption2)
+                                .textCase(nil)
+                                .multilineTextAlignment(.trailing)
+                        }
                     }
                 }
             }
@@ -331,7 +373,13 @@ struct PendingSyncView: View {
     }
 
     private var showsOfflineBanner: Bool {
-        !isOnline && !viewModel.presentation.operations.isEmpty
+        !isOnline && offlineUploadCount > 0
+    }
+
+    private var offlineUploadCount: Int {
+        viewModel.presentation.operations.count {
+            !$0.needsConflictResolution && $0.unavailableTaskChanges == nil
+        }
     }
 
     private var retryNote: some View {
@@ -475,7 +523,11 @@ private struct PendingSyncOperationRow: View {
                 .font(VikuFont.footnote)
                 .foregroundStyle(palette.textSecondary)
 
-                if let message = operation.failureMessage {
+                if operation.unavailableTaskChanges != nil {
+                    Text("The task is no longer available. Your changes are saved on this device.", bundle: .module)
+                        .font(VikuFont.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                } else if let message = operation.failureMessage {
                     Text(verbatim: message)
                         .font(VikuFont.footnote)
                         .foregroundStyle(palette.semanticDangerText)
@@ -510,7 +562,7 @@ private struct PendingSyncOperationRow: View {
     }
 
     private var statusLabel: LocalizedStringKey {
-        if operation.canRecoverKanbanCreation {
+        if operation.canRecoverKanbanCreation || operation.unavailableTaskChanges != nil {
             "Needs action"
         } else if operation.canDiscardConflict {
             "Conflict"
@@ -537,7 +589,7 @@ private extension PendingSyncEntity {
     }
 }
 
-private extension PendingSyncAction {
+extension PendingSyncAction {
     var displayName: LocalizedStringKey {
         switch self {
         case .moveBucket: "Moved column"
@@ -552,7 +604,7 @@ private extension PendingSyncAction {
     }
 }
 
-private extension PendingSyncAction {
+extension PendingSyncAction {
     var symbolName: String {
         switch self {
         case .create: "plus"

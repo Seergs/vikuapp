@@ -72,6 +72,7 @@ struct MutationQueueRecord: Codable, Equatable, Sendable {
     var baseUpdatedAt: Date?
     /// Structured diagnostic JSON; lastError retains legacy text and Kanban recovery codes.
     var failureDetails: String?
+    var taskUnavailable: Bool?
 }
 
 extension MutationQueueRecord: FetchableRecord, MutablePersistableRecord {
@@ -96,7 +97,7 @@ extension MutationQueueRecord {
     }
 
     var canDiscardConflict: Bool {
-        needsConflictResolution
+        needsConflictResolution && taskUnavailable != true
             && lastError.flatMap(KanbanCreationFailure.init(rawValue:)) == nil
             && lastError.flatMap(KanbanMoveFailure.init(rawValue:)) == nil
     }

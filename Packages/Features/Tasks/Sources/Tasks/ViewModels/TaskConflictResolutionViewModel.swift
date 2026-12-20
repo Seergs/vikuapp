@@ -93,6 +93,8 @@ public final class TaskConflictResolutionViewModel {
             } else {
                 finish(message: String(localized: "Conflict resolved", bundle: .module), style: .success)
             }
+        } catch is TaskConflictTargetUnavailable {
+            finishUnavailable()
         } catch {
             toastPresenter.show(Self.message(for: error), style: .error)
         }
@@ -111,6 +113,8 @@ public final class TaskConflictResolutionViewModel {
             if let shown = conflict, !isSaving {
                 show(refreshed, replacing: shown)
             }
+        } catch is TaskConflictTargetUnavailable {
+            finishUnavailable()
         } catch VikunjaError.offline {
             serverCheck = .offline
         } catch {
@@ -131,6 +135,13 @@ public final class TaskConflictResolutionViewModel {
 
     private static func message(for error: Error) -> String {
         (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
+    }
+
+    private func finishUnavailable() {
+        finish(message: String(
+            localized: "The task is no longer available. Review your saved changes in Pending Sync.",
+            bundle: .module,
+        ))
     }
 
     private func finish(message: String, style: ToastStyle = .info) {

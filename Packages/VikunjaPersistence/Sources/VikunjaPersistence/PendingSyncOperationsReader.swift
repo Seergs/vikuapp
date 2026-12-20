@@ -16,6 +16,14 @@ enum PendingSyncOperationsReader {
             .filter { $0.accountID == accountID }
             .compactMap { item in
                 guard let id = item.id else { return nil }
+                if item.taskUnavailable == true {
+                    let recovery = try KanbanLocalMutations.decode(UnavailableTaskRecovery.self, item: item)
+                    return PendingSyncOperation(
+                        id: id, entity: .task, action: .update, targetTitle: recovery.title,
+                        createdAt: item.createdAt, status: .failed, needsConflictResolution: false,
+                        unavailableTaskChanges: recovery.changes,
+                    )
+                }
                 let failure = StoredSyncFailure.decode(item.failureDetails)
                 let creationFailure = item.lastError.flatMap(KanbanCreationFailure.init(rawValue:))
                 let moveFailure = item.lastError.flatMap(KanbanMoveFailure.init(rawValue:))
@@ -41,7 +49,8 @@ enum PendingSyncOperationsReader {
                         && item.status == .failed && item.needsConflictResolution
                         && creationFailure?.allowsRecovery == true,
                     canDiscardConflict: item.canDiscardConflict,
-                    canResolveTaskConflict: item.isTaskEditConflict && TaskConflictReader.versions(of: item) != nil,
+                    canResolveTaskConflict: item.isTaskEditConflict
+                        && TaskConflictReader.conflict(operationID: id, accountID: accountID, db: db) != nil,
                     retryCount: item.retryCount,
                     diagnosticDetails: failure?.diagnosticDetails ?? item.lastError,
                 )
@@ -89,7 +98,7 @@ private extension MutationEntityType {
     }
 }
 
-private extension MutationOperation {
+extension MutationOperation {
     var pendingSyncAction: PendingSyncAction {
         switch self {
         case .moveBucket: .moveBucket
