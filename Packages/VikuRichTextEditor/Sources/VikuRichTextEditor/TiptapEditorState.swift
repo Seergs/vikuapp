@@ -88,6 +88,10 @@ enum TiptapFormattingButton: String, Decodable {
     case addRowBefore
     case addColumnBefore
     case toggleHeaderRow
+    case moveRowUp
+    case moveRowDown
+    case moveColumnLeft
+    case moveColumnRight
     case deleteRow
     case deleteColumn
     case deleteTable

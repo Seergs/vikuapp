@@ -64,12 +64,35 @@ function cellActions(state, table, axis) {
   }
 }
 
+// Moves the current row or column one step from the formatting bar.
+export function moveTableAxis(axisName, action) {
+  return ({ editor, tr, dispatch }) => {
+    // prosemirror-tables builds moves on `state.tr`, which is the shared chain transaction in a
+    // Tiptap command. Plan the move on a real state so availability checks cannot change the chain.
+    const state = tr.docChanged || tr.selectionSet ? editor.state.apply(tr) : editor.state
+    const table = findTable(state.selection.$head)
+    if (!table || !cellAround(state.selection.$head)) return false
+    const move = cellActions(state, table, axes[axisName])[action]
+    if (!move) return false
+    if (dispatch) {
+      move(transaction => {
+        closeHistory(tr)
+        transaction.steps.forEach(step => tr.step(step))
+        tr.setSelection(Selection.fromJSON(tr.doc, transaction.selection.toJSON()))
+      })
+    }
+    return true
+  }
+}
+
 function markerFrame(marker, wrapper) {
   const { x, y, width, height } = marker.getBoundingClientRect()
   const clip = wrapper.getBoundingClientRect()
-  if (x + width <= clip.left || x >= clip.right) return null
   const left = Math.max(x, clip.left)
-  return { x: left, y, width: Math.min(x + width, clip.right) - left, height }
+  const visibleWidth = Math.min(x + width, clip.right) - left
+  // The native touch area grows around the handle, so skip handles mostly scrolled out of view.
+  if (visibleWidth < width / 2) return null
+  return { x: left, y, width: visibleWidth, height }
 }
 
 export function installTableControls(editor, currentDocumentID) {
@@ -151,7 +174,7 @@ export function installTableControls(editor, currentDocumentID) {
 }
 
 class EditorTableView extends TableView {
-  constructor({ node, view, getPos, decorations }, attributes, { labels, getBottomOcclusion }) {
+  constructor({ node, view, decorations }, attributes) {
     // Keep narrow tables filling the editor and let wide ones scroll before their cells get cramped.
     super(node, 96, view, attributes)
     this.dom.className = 'table-shell'
@@ -160,35 +183,9 @@ class EditorTableView extends TableView {
     this.scroller.addEventListener('scroll', () => this.updateScrollEdges())
     this.layout = document.createElement('div')
     this.layout.className = 'table-layout'
-    const append = axis => {
-      if (!view.editable) return
-      const { $head } = view.state.selection
-      const table = findTable($head)
-      const cell = cellAround($head)
-      if (!cell || !table || table.pos !== getPos()) return
-      view.focus()
-      const map = TableMap.get(table.node)
-      const { left, top } = map.findCell(cell.pos - table.start)
-      const index = map[axis.size]
-      const transaction = axis.insert(closeHistory(view.state.tr), { table: table.node, map, tableStart: table.start }, index)
-      const row = axis === axes.row ? index : top
-      const column = axis === axes.column ? index : left
-      selectCell(transaction, table, row, column)
-      view.dispatch(transaction.setMeta('editorFeedback', 'tableAxisInserted').scrollIntoView())
-
-      if (axis === axes.column) {
-        // Keep the adjacent append button reachable for another tap.
-        const overflow = this.addColumn.getBoundingClientRect().right - this.scroller.getBoundingClientRect().right
-        if (overflow > 0) this.scroller.scrollLeft += Math.ceil(overflow)
-      } else {
-        this.revealAppendRow(view, getBottomOcclusion())
-      }
-    }
-    this.addColumn = this.addButton('table-add-column', labels?.column, () => append(axes.column))
-    this.addRow = this.addButton('table-add-row', labels?.row, () => append(axes.row))
     this.columnMarker = this.marker('column')
     this.rowMarker = this.marker('row')
-    this.layout.append(this.table, this.addColumn, this.addRow, this.columnMarker, this.rowMarker)
+    this.layout.append(this.table, this.columnMarker, this.rowMarker)
     this.scroller.append(this.layout)
     this.dom.append(this.scroller)
     this.updateControls(decorations)
@@ -197,33 +194,6 @@ class EditorTableView extends TableView {
       this.observer.observe(this.dom)
       this.observer.observe(this.table)
     }
-  }
-
-  revealAppendRow(view, bottomOcclusion) {
-    const viewport = window.visualViewport
-    const top = viewport?.offsetTop ?? 0
-    const bottom = top + (viewport?.height ?? window.innerHeight) - bottomOcclusion
-    const overflow = Math.ceil(this.addRow.getBoundingClientRect().bottom - bottom)
-    if (overflow <= 0) return
-    // Keep the caret visible if there is only enough room for part of the row and its button.
-    const caret = view.coordsAtPos(view.state.selection.head)
-    const correction = Math.min(overflow, Math.floor(caret.top - top))
-    if (correction > 0) window.scrollBy({ top: correction, behavior: 'instant' })
-  }
-
-  addButton(className, label, action) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = className
-    button.contentEditable = 'false'
-    const icon = document.createElement('span')
-    icon.className = 'table-plus-icon'
-    icon.setAttribute('aria-hidden', 'true')
-    button.append(icon)
-    if (label) button.setAttribute('aria-label', label)
-    button.addEventListener('mousedown', event => event.preventDefault())
-    button.addEventListener('click', action)
-    return button
   }
 
   marker(axis) {
@@ -271,7 +241,7 @@ class EditorTableView extends TableView {
   }
 
   stopEvent(event) {
-    return [this.addRow, this.addColumn, this.rowMarker, this.columnMarker].includes(event.target)
+    return [this.rowMarker, this.columnMarker].includes(event.target)
   }
 
   destroy() {
@@ -280,10 +250,6 @@ class EditorTableView extends TableView {
 }
 
 export const EditorTable = Table.extend({
-  addOptions() {
-    return { ...this.parent(), labels: undefined, getBottomOcclusion: () => 0 }
-  },
-
   addCommands() {
     const commands = this.parent()
     const withFeedback = (command, action) => () => props => {
@@ -307,9 +273,7 @@ export const EditorTable = Table.extend({
   },
 
   addNodeView() {
-    return props => new EditorTableView(
-      props, mergeAttributes(this.options.HTMLAttributes, props.HTMLAttributes), this.options,
-    )
+    return props => new EditorTableView(props, mergeAttributes(this.options.HTMLAttributes, props.HTMLAttributes))
   },
 
   addProseMirrorPlugins() {
