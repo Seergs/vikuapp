@@ -252,7 +252,7 @@ private struct RichTextTaskListView: View {
     }
 
     private func checkbox(_ item: RichTextTaskItem) -> some View {
-        Image(systemName: item.isChecked ? "checkmark.square.fill" : "square")
+        Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
             .font(baseFont)
             .foregroundStyle(item.isChecked ? palette.brand : palette.textTertiary)
     }
