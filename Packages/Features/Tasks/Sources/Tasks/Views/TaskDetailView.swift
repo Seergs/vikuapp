@@ -628,6 +628,7 @@ public struct TaskDetailView: View {
                     .foregroundStyle(Color.primary)
                     .focused($focusedField, equals: .title)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("taskDetail.titleField")
             } else {
                 Text(verbatim: task.title)
                     .accessibilityIdentifier("taskDetail.title")
