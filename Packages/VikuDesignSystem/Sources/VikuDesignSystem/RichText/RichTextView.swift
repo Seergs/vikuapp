@@ -203,7 +203,14 @@ private struct RichTextBulletListView: View {
     @Environment(\.vikuPalette) private var palette
     @Environment(\.richTextBulletDepth) private var depth
 
-    private static let bulletScale = 0.7
+    /// The filled dot carries more visual weight than the ring, so it's drawn
+    /// a little smaller to look the same size.
+    private static let filledBulletScale = 0.5
+    private static let outlinedBulletScale = 0.6
+
+    private var isFilled: Bool {
+        depth.isMultiple(of: 2)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: VikuSpacing.xs) {
@@ -212,11 +219,11 @@ private struct RichTextBulletListView: View {
                     // A text-embedded symbol lines up with the item's first
                     // line at any Dynamic Type size; the leading-anchored
                     // scale shrinks it in place without moving it off the margin.
-                    Text(Image(systemName: depth.isMultiple(of: 2) ? "circle.fill" : "circle"))
+                    Text(Image(systemName: isFilled ? "circle.fill" : "circle"))
                         .font(baseFont)
                         .imageScale(.small)
                         .fontWeight(.bold) // keeps the outlined ring visible once scaled down
-                        .scaleEffect(Self.bulletScale, anchor: .leading)
+                        .scaleEffect(isFilled ? Self.filledBulletScale : Self.outlinedBulletScale, anchor: .leading)
                         .foregroundStyle(palette.textTertiary)
                         .accessibilityHidden(true)
                     RichTextBlocksView(blocks: content, baseFont: baseFont)
