@@ -19,6 +19,7 @@ final class FakeTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepository
     var beforeBulkUpdateResponse: (@Sendable () async throws -> Void)?
     var beforeUpdateResponse: (@Sendable () async throws -> Void)?
     var beforeCreateResponse: (@Sendable () async throws -> Void)?
+    var beforeFetchTasksResponse: (@Sendable () async throws -> Void)?
     private(set) var bulkUpdateCalls: [(ids: [EntityID], change: TaskBulkChange)] = []
     var completionCalls: [(ids: [EntityID], isDone: Bool)] {
         bulkUpdateCalls.compactMap { call in
@@ -44,6 +45,7 @@ final class FakeTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepository
 
     func fetchTasks(projectID: EntityID) async throws -> [VikunjaTask] {
         fetchTasksCallCount += 1
+        try await beforeFetchTasksResponse?()
         if let fetchError {
             throw fetchError
         }

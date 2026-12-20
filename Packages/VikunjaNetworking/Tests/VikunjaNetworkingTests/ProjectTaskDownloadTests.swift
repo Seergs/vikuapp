@@ -180,6 +180,27 @@ extension URLSessionAPIClientTests {
         #expect(await capture.requests.count == 1)
     }
 
+    @Test(arguments: [false, true])
+    func `project task list reports each task's attachment metadata`(v2: Bool) async throws {
+        let name = v2 ? "project-tasks-with-attachments-v2" : "project-tasks-with-attachments"
+        let url = try #require(Bundle.module.url(forResource: name, withExtension: "json"))
+        let body = try #require(String(data: Data(contentsOf: url), encoding: .utf8))
+        let (session, capture) = MockURLProtocol.makeSession(statusCode: 200, body: body)
+        let tasks = try await projectTaskRepository(session: session, v2: v2).fetchTasks(projectID: .remote(2))
+
+        let attachment = try #require(tasks.first?.attachments?.first)
+        #expect(tasks.first?.attachments?.count == 1)
+        #expect(attachment.id == 1)
+        #expect(attachment.taskID == 1)
+        #expect(attachment.fileName == "quote.txt")
+        #expect(attachment.mimeType == "text/plain; charset=utf-8")
+        #expect(attachment.sizeBytes == 5)
+        #expect(attachment.createdBy.username == "alex")
+        // The server reports `null` for a task without attachments.
+        #expect(tasks.last?.attachments == nil)
+        #expect(await capture.requests.count == 1)
+    }
+
     private func projectTaskFixture() throws -> [[String: Any]] {
         let url = try #require(Bundle.module.url(forResource: "task", withExtension: "json"))
         let template = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])

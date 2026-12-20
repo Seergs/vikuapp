@@ -29,6 +29,15 @@ private actor AttachmentFetchPause {
     }
 }
 
+private struct AttachmentReconnectChange: LocalDataObserving {
+    func localChanges() async -> AsyncThrowingStream<Void, Error> {
+        AsyncThrowingStream {
+            $0.yield(())
+            $0.finish()
+        }
+    }
+}
+
 private struct AttachmentOfflineSync: SyncTriggering {
     func hasInitialSnapshot() async throws -> Bool {
         true
@@ -53,9 +62,10 @@ struct AttachmentMetadataPresentationTests {
         repository: FakeTaskAttachmentRepository, toast: FakeToastPresenter = FakeToastPresenter(),
         task: VikunjaTask = VikunjaTask(id: 1, title: "Task", projectID: 1),
         syncTrigger: any SyncTriggering = TestScreenSync(),
+        localData: any LocalDataObserving = TestScreenSync(),
     ) -> TaskDetailViewModel {
         TaskDetailViewModel(
-            syncTrigger: syncTrigger, localData: TestScreenSync(), task: task,
+            syncTrigger: syncTrigger, localData: localData, task: task,
             project: Project(id: 1, title: "Work"), repository: FakeTaskRepository(),
             labelRepository: FakeLabelRepository(), relationRepository: FakeTaskRelationRepository(),
             commentRepository: FakeTaskCommentRepository(), attachmentRepository: repository,
@@ -98,7 +108,7 @@ struct AttachmentMetadataPresentationTests {
     }
 
     @Test(arguments: [false, true])
-    func `failed background updates retain saved information with a quiet retryable notice`(empty: Bool) async {
+    func `offline updates show the saved list without a notice`(empty: Bool) async {
         let repository = FakeTaskAttachmentRepository()
         let saved = empty ? [] : [attachment()]
         repository.cachedSnapshot = TaskAttachmentSnapshot(attachments: saved, lastSuccessfulDownloadAt: Date())
@@ -108,8 +118,40 @@ struct AttachmentMetadataPresentationTests {
         await vm.loadAttachments()
         #expect(vm.attachments == saved)
         #expect(vm.attachmentsLoadState == .loaded)
+        #expect(vm.attachmentsNotice == nil)
+        #expect(toast.shownMessages.isEmpty)
+    }
+
+    @Test
+    func `a local change after reconnecting refreshes a list saved while offline`() async {
+        let repository = FakeTaskAttachmentRepository()
+        repository.cachedSnapshot = TaskAttachmentSnapshot(
+            attachments: [attachment()], lastSuccessfulDownloadAt: Date(),
+        )
+        repository.fetchError = VikunjaError.offline
+        let vm = viewModel(repository: repository, localData: AttachmentReconnectChange())
+        await vm.loadAttachments()
+
+        repository.fetchError = nil
+        repository.attachments = [attachment(2)]
+        await vm.observeLocalChanges()
+        #expect(vm.attachments == [attachment(2)])
+        #expect(vm.attachmentsNotice == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func `failed background updates retain saved information with a quiet retryable notice`(empty: Bool) async {
+        let repository = FakeTaskAttachmentRepository()
+        let saved = empty ? [] : [attachment()]
+        repository.cachedSnapshot = TaskAttachmentSnapshot(attachments: saved, lastSuccessfulDownloadAt: Date())
+        repository.fetchError = VikunjaError.server(message: "Internal error", statusCode: 500)
+        let toast = FakeToastPresenter()
+        let vm = viewModel(repository: repository, toast: toast)
+        await vm.loadAttachments()
+        #expect(vm.attachments == saved)
+        #expect(vm.attachmentsLoadState == .loaded)
         #expect(vm.attachmentsRefreshFailed)
-        #expect(vm.attachmentsNotice == "You're offline. Connect to update attachments or open files.")
+        #expect(vm.attachmentsNotice == "Couldn't update attachments. Showing saved information.")
         #expect(toast.shownMessages.isEmpty)
 
         repository.fetchError = nil
@@ -210,7 +252,8 @@ struct AttachmentMetadataPresentationTests {
         await vm.start()
         await vm.loadAttachments()
         if cached {
-            #expect(vm.attachmentsNotice != nil)
+            #expect(vm.attachmentsRefreshFailed)
+            #expect(vm.attachmentsNotice == nil)
         } else {
             #expect(vm.attachmentsLoadState.failureMessage == "Connect to download this task's attachment list.")
             #expect(vm.attachmentsNotice == nil)

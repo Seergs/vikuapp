@@ -66,6 +66,10 @@ struct TaskDTO: Codable {
     var updated: Date?
     /// Only meaningful when downloaded through a view. Never written by task mutations.
     var position: Double?
+    /// Server-set, read-only metadata. Task listings include it in v1 and v2;
+    /// `null` there means the task has none. Never written by
+    /// `TaskMapper.toDTO`/`.merge`, so it stays out of update bodies.
+    var attachments: [TaskAttachmentDTO]?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -78,6 +82,7 @@ struct TaskDTO: Codable {
         case assignees
         case updated
         case position
+        case attachments
         case dueDate = "due_date"
         case projectId = "project_id"
         case relatedTasks = "related_tasks"

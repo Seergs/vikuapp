@@ -2011,22 +2011,6 @@
         }
       }
     },
-    "You're offline. Connect to update attachments or open files.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You're offline. Connect to update attachments or open files."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No tienes conexión. Conéctate para actualizar los adjuntos o abrir archivos."
-          }
-        }
-      }
-    },
     "Couldn't update attachments. Showing saved information.": {
       "localizations": {
         "en": {

@@ -1,6 +1,6 @@
 import Foundation
 
-public struct User: Identifiable, Equatable, Sendable {
+public struct User: Identifiable, Equatable, Hashable, Sendable {
     public let id: Int
     public var username: String
     public var name: String?

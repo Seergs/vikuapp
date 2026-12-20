@@ -30,6 +30,12 @@ public struct VikunjaTask: Identifiable, Equatable, Hashable, Sendable {
     /// created one). Not for display — it's sync bookkeeping, read by
     /// whatever persists this task locally (mirrors `Project.updated`).
     public var updated: Date?
+    /// Attachment metadata as the server reported it alongside the task.
+    /// `nil` means the source did not report attachments (a local or
+    /// offline-created task, or an endpoint not known to include them), never
+    /// "no attachments". Attachments are still mutated through
+    /// `TaskAttachmentRepositoryProtocol`; this only lets a sync cache them.
+    public var attachments: [TaskAttachment]?
 
     public init(
         id: EntityID,
@@ -46,6 +52,7 @@ public struct VikunjaTask: Identifiable, Equatable, Hashable, Sendable {
         otherRelations: [RelationKind: [TaskRelation]] = [:],
         reminders: [TaskReminder] = [],
         updated: Date? = nil,
+        attachments: [TaskAttachment]? = nil,
     ) {
         self.id = id
         self.title = title
@@ -61,6 +68,7 @@ public struct VikunjaTask: Identifiable, Equatable, Hashable, Sendable {
         self.otherRelations = otherRelations
         self.reminders = reminders
         self.updated = updated
+        self.attachments = attachments
     }
 
     /// Whether this task is still waiting on an incomplete `dependsOn` task.
