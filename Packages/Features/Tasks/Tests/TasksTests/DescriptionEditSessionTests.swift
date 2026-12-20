@@ -239,18 +239,46 @@ struct DescriptionEditSessionTests {
         let newer = "<p>Newer revision</p>"
         session.receive(.changed(documentID: session.document.id, html: first))
 
-        let closed = try await session.save(replacing: original) { draft, expected in
+        let outcome = try await session.save(replacing: original) { draft, expected in
             #expect(draft.html == first)
             #expect(expected == original)
             session.receive(.changed(documentID: session.document.id, html: newer))
             _ = try await repository.saveDescriptionDraft(draft, replacing: expected, for: session.taskID)
         }
 
-        #expect(!closed)
+        #expect(outcome == .saved(shouldClose: false))
         #expect(await session.flushDraft())
         let draft = try #require(await repository.descriptionDraft(for: 1))
         #expect(draft.html == newer)
         #expect(draft.originalHTML == first)
+    }
+
+    @Test
+    func `save reports a failed draft write and lets the same edit be retried`() async throws {
+        let repository = DraftRepository()
+        let session = await openEditor(repository)
+        let original = session.originalHTML
+        let html = "<p>Edited description</p>"
+
+        let unchanged = try await session.save(replacing: original) { _, _ in
+            Issue.record("An unchanged description should not be committed.")
+        }
+        #expect(unchanged == .unchanged)
+
+        await repository.setWriteError(CocoaError(.fileWriteOutOfSpace))
+        session.receive(.changed(documentID: session.document.id, html: html))
+        let failed = try await session.save(replacing: original) { _, _ in
+            Issue.record("An unavailable draft should not be committed.")
+        }
+        #expect(failed == .draftNotSaved)
+        #expect(session.draft?.html == html)
+
+        await repository.setWriteError(nil)
+        let saved = try await session.save(replacing: original) { draft, expected in
+            _ = try await repository.saveDescriptionDraft(draft, replacing: expected, for: session.taskID)
+        }
+        #expect(saved == .saved(shouldClose: true))
+        #expect(session.originalHTML == html)
     }
 
     private func makeSession(_ repository: DraftRepository) -> DescriptionEditSession {

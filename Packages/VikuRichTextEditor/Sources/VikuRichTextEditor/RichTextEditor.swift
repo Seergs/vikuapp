@@ -1,5 +1,6 @@
 import SwiftUI
 import VikuDesignSystem
+import VikunjaCore
 #if os(iOS)
 import UIKit
 #endif
@@ -53,6 +54,7 @@ public struct RichTextEditor: View {
     private let imageInsertion: ImageInsertion?
     private let finalizationRequest: UUID?
     private let imageMenu: AnyView?
+    private let hapticPresenter: HapticFeedbackPresenting
     private let onEvent: @MainActor (Event) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -80,6 +82,7 @@ public struct RichTextEditor: View {
         imageInsertion: ImageInsertion? = nil,
         finalizationRequest: UUID? = nil,
         imageMenu: AnyView? = nil,
+        hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
         onEvent: @escaping @MainActor (Event) -> Void,
     ) {
         self.document = document
@@ -90,6 +93,7 @@ public struct RichTextEditor: View {
         self.imageInsertion = imageInsertion
         self.finalizationRequest = finalizationRequest
         self.imageMenu = imageMenu
+        self.hapticPresenter = hapticPresenter
         self.onEvent = onEvent
     }
 
@@ -115,6 +119,7 @@ public struct RichTextEditor: View {
             focusesEmptyDocument: focusesEmptyDocument,
             animatesDocumentReplacement: animatesDocumentReplacement && !reduceMotion,
             loadImagePreview: loadImagePreview,
+            hapticPresenter: hapticPresenter,
             onUpdate: receive,
         )
         .background(palette.pageBackground)

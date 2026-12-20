@@ -14,6 +14,7 @@ struct EditDescriptionSheet: View {
     let currentDescription: () -> String?
     let checkImageUpload: () async throws -> Void
     let uploadImage: (PickedFile) async throws -> String
+    let hapticPresenter: HapticFeedbackPresenting
     let onSave: (TaskDescriptionDraft, String?) async throws -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -388,6 +389,7 @@ struct EditDescriptionSheet: View {
                     imageInsertion: imageInsertion,
                     finalizationRequest: finalization?.id,
                     imageMenu: AnyView(AttachmentSourceActions(onSelect: chooseImage)),
+                    hapticPresenter: hapticPresenter,
                     onEvent: receiveEditorEvent,
                 )
                 .id(session.editorInstanceID)
@@ -542,7 +544,10 @@ struct EditDescriptionSheet: View {
         switch event {
         case let .finalizationFinished(requestID, captured):
             finishFinalization(requestID, captured: captured)
-        case let .failed(documentID) where documentID == session.document.id && finalization != nil:
+        case let .failed(documentID) where documentID == session.document.id:
+            if case .save = finalization?.action {
+                hapticPresenter.play(.error)
+            }
             finalization = nil
         case let .imageInsertionFinished(requestID, inserted) where requestID == imageInsertion?.id:
             imageInsertion = nil
@@ -617,6 +622,9 @@ struct EditDescriptionSheet: View {
     private func finishFinalization(_ requestID: UUID, captured: Bool) {
         guard let request = finalization, request.id == requestID else { return }
         guard captured else {
+            if case .save = request.action {
+                hapticPresenter.play(.error)
+            }
             finalization = nil
             errorMessage = String(localized: "Couldn't finish editing the description. Try again.", bundle: .module)
             return
@@ -710,21 +718,30 @@ struct EditDescriptionSheet: View {
     }
 
     private func saveFinalizedDraft(replacing expectedHTML: String?) {
-        submission.submit { () async -> Result<Bool, any Error>? in
+        submission.submit { () async -> Result<DescriptionEditSession.SaveOutcome, any Error>? in
             do {
                 return try await .success(session.save(replacing: expectedHTML, commit: onSave))
+            } catch is CancellationError {
+                return nil
             } catch {
                 return .failure(error)
             }
         } onSuccess: { result in
             switch result {
-            case let .success(shouldClose):
+            case .success(.draftNotSaved):
+                hapticPresenter.play(.error)
+            case .success(.unchanged):
+                dismiss()
+            case let .success(.saved(shouldClose)):
+                hapticPresenter.play(.success)
                 if shouldClose {
                     dismiss()
                 }
             case let .failure(TaskDescriptionDraftError.descriptionChanged(currentHTML)):
+                hapticPresenter.play(.error)
                 conflict = DescriptionConflict(html: currentHTML)
             case let .failure(error):
+                hapticPresenter.play(.error)
                 errorMessage = draftErrorMessage(error)
             }
         }

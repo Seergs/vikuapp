@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 import VikuDesignSystem
+import VikunjaCore
 @testable import VikuRichTextEditor
 import WebKit
 
@@ -656,8 +657,12 @@ struct BundledEditorTests {
         try await host.load(#require(TiptapAssets.indexURL))
         let result = try await host.run("""
         let current;
+        const feedback = [];
         Object.defineProperty(window, 'webkit', { value: {
-            messageHandlers: { editorTableControls: { postMessage: state => { current = state; } } }
+            messageHandlers: {
+                editorTableControls: { postMessage: state => { current = state; } },
+                editorFeedback: { postMessage: event => feedback.push(event.action) },
+            }
         } });
         const bridge = window.editorBridge;
         bridge.configure(configuration);
@@ -697,7 +702,11 @@ struct BundledEditorTests {
         await settle();
         checks.push(!current.row.enabled.includes('remove'), !current.column.enabled.includes('moveAfter'));
         checks.push(!bridge.executeTableAction('table-menu', stale, 'column', 'remove'));
-        return checks.every(Boolean) ? 'verified' : JSON.stringify({checks, current});
+        checks.push(feedback.join(',') === [
+            'tableAxisInserted', 'tableAxisInserted', 'tableAxisInserted', 'tableAxisInserted',
+            'tableContentRemoved', 'tableContentRemoved',
+        ].join(','));
+        return checks.every(Boolean) ? 'verified' : JSON.stringify({checks, current, feedback});
         """, arguments: Self.configuration.arguments)
         #expect(result == "verified")
     }
@@ -900,6 +909,44 @@ struct BundledEditorTests {
             ["mode": mode], uniquingKeysWith: { _, mode in mode },
         ))
         #expect(result == "verified")
+    }
+
+    @Test
+    func `the native bridge plays haptics for applied edits in the current document`() async throws {
+        let document = RichTextEditor.Document(html: """
+        <p>#</p>
+        <ul data-type="taskList"><li data-type="taskItem"><p>Milk</p></li></ul>
+        <table><tr><td><p>Cell</p></td></tr></table>
+        """)
+        let events = EditorEvents()
+        let haptics = EditorHaptics()
+        let coordinator = Self.editor(document, events: events, hapticPresenter: haptics).makeCoordinator()
+        let webView = coordinator.makeWebView()
+        defer { coordinator.detach(webView) }
+        let host = WebViewTestHost(webView: webView)
+        try await events.wait(for: .ready(documentID: document.id))
+
+        _ = try await host.run("""
+        const bridge = window.editorBridge;
+        const editor = bridge.editor;
+        window.webkit.messageHandlers.editorFeedback.postMessage({
+            documentID: staleDocumentID, action: 'checklistToggled',
+        });
+        editor.commands.setTextSelection(2);
+        editor.view.someProp('handleTextInput', handle => handle(editor.view, 2, 2, ' '));
+        editor.view.dom.querySelector('input[type="checkbox"]').click();
+        const cell = editor.view.dom.querySelector('td p');
+        editor.commands.setTextSelection(editor.view.posAtDOM(cell, 0));
+        bridge.execute('deleteTable', documentID);
+        return 'edited';
+        """, arguments: ["documentID": document.id.uuidString, "staleDocumentID": UUID().uuidString])
+
+        let request = UUID()
+        coordinator.update(webView, with: Self.editor(
+            document, events: events, finalizationRequest: request, hapticPresenter: haptics,
+        ))
+        try await events.wait(for: .finalizationFinished(requestID: request, captured: true))
+        #expect(haptics.played == [.selection, .light, .medium])
     }
 
     @Test
@@ -1120,6 +1167,7 @@ struct BundledEditorTests {
         finalizationRequest: UUID? = nil,
         loadImagePreview: RichTextEditor.ImagePreviewLoader? = nil,
         isEditable: Bool = true,
+        hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
     ) -> TiptapWebView {
         TiptapWebView(
             configuration: TiptapConfiguration(
@@ -1127,7 +1175,7 @@ struct BundledEditorTests {
                 isEditable: isEditable,
             ),
             command: command, finalizationRequest: finalizationRequest,
-            document: document, loadImagePreview: loadImagePreview,
+            document: document, loadImagePreview: loadImagePreview, hapticPresenter: hapticPresenter,
         ) { update in
             if case let .event(event) = update {
                 events.values.append(event)
@@ -1531,6 +1579,15 @@ private final class EditorEvents {
             }
             try await Task.sleep(for: .milliseconds(10))
         }
+    }
+}
+
+@MainActor
+private final class EditorHaptics: HapticFeedbackPresenting {
+    private(set) var played: [HapticStyle] = []
+
+    func play(_ style: HapticStyle) {
+        played.append(style)
     }
 }
 
