@@ -128,6 +128,7 @@ public struct AuthMethodAccordion<APIToken: View, Password: View, OIDC: View>: V
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
+            .accessibilityIdentifier("authMethod.\(spec.method.rawValue)")
 
             if isOpen {
                 content(for: spec.method)

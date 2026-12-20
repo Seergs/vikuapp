@@ -1,4 +1,5 @@
 import Foundation
+import VikunjaNetworking
 import VikuWidgetKit
 
 extension AppContainer {
@@ -8,6 +9,9 @@ extension AppContainer {
         let process = ProcessInfo.processInfo
         if process.arguments.contains("-UITesting") {
             do {
+                if process.arguments.contains("-UITestingRealServer") {
+                    return try makeRealServerUITestContainer(process: process)
+                }
                 return try makeUITestContainer(process: process)
             } catch {
                 fatalError("Cannot prepare isolated UI testing state: \(error)")
@@ -20,15 +24,36 @@ extension AppContainer {
     #if DEBUG
     private static var uiTestControlListener: UITestControlListener?
 
+    /// Talks to a disposable Vikunja server through the production networking
+    /// stack. Local data, preferences and credentials still live in the
+    /// isolated run directory: never the user's Keychain, App Group or
+    /// defaults. Credentials use the file-backed store because CI builds the
+    /// app unsigned, where Keychain access groups are unavailable.
+    private static func makeRealServerUITestContainer(process: ProcessInfo) throws -> AppContainer {
+        let launch = try UITestLaunchConfiguration(environment: process.environment)
+        try launch.prepareDirectory()
+        let defaults = launch.makeDefaults()
+        let conditions = UITestServerConditions(
+            isReachable: !process.arguments.contains("-UITestOffline"),
+            delaysInitialUpdate: false,
+        )
+        return try AppContainer(
+            accountStore: UITestAccountStore(
+                directory: launch.directory, seed: launch.seed, allowsAddingAccounts: true,
+            ),
+            clientFactory: VikunjaInstanceClientFactory(),
+            localStoreDirectory: launch.localStoreDirectory,
+            defaults: defaults,
+            reachabilityMonitor: conditions,
+            isUITesting: true,
+            appIconBadgePreference: AppIconBadgePreference(suiteName: launch.suite),
+        )
+    }
+
     private static func makeUITestContainer(process: ProcessInfo) throws -> AppContainer {
         let launch = try UITestLaunchConfiguration(environment: process.environment)
         try launch.prepareDirectory()
-        guard let defaults = UserDefaults(suiteName: launch.suite) else {
-            fatalError("Cannot open UI testing preferences")
-        }
-        if launch.mode == .fresh {
-            defaults.removePersistentDomain(forName: launch.suite)
-        }
+        let defaults = launch.makeDefaults()
         let conditions = UITestServerConditions(
             isReachable: !process.arguments.contains("-UITestOffline"),
             delaysInitialUpdate: process.arguments.contains("-UITestSlowReachability"),
@@ -98,6 +123,16 @@ private struct UITestLaunchConfiguration {
         self.directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("VikuUITesting", isDirectory: true)
             .appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    func makeDefaults() -> UserDefaults {
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            fatalError("Cannot open UI testing preferences")
+        }
+        if mode == .fresh {
+            defaults.removePersistentDomain(forName: suite)
+        }
+        return defaults
     }
 
     func prepareDirectory() throws {

@@ -114,6 +114,7 @@ public struct InstanceSetupView: View {
         VStack(spacing: VikuSpacing.md) {
             OnboardingField(
                 label: String(localized: "Connection name", bundle: .module),
+                identifier: "onboarding.displayName",
                 text: $viewModel.displayName,
                 placeholder: String(localized: "e.g. Office server", bundle: .module),
             )
@@ -121,6 +122,7 @@ public struct InstanceSetupView: View {
 
             OnboardingField(
                 label: String(localized: "Instance URL", bundle: .module),
+                identifier: "onboarding.url",
                 text: $viewModel.urlText,
                 placeholder: String(localized: "https://tasks.example.com", bundle: .module),
             )
@@ -154,6 +156,7 @@ public struct InstanceSetupView: View {
                     .foregroundStyle(palette.textSecondary)
             }
             .tint(palette.brand)
+            .accessibilityIdentifier("onboarding.allowInsecureConnection")
 
             if viewModel.allowInsecureConnection {
                 HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
@@ -205,6 +208,7 @@ public struct InstanceSetupView: View {
     private var apiTokenField: some View {
         OnboardingField(
             label: String(localized: "API token", bundle: .module),
+            identifier: "onboarding.apiToken",
             text: $viewModel.apiToken,
             placeholder: String(localized: "vkj_...", bundle: .module),
             isSecure: !isTokenVisible,
@@ -220,6 +224,7 @@ public struct InstanceSetupView: View {
         VStack(spacing: VikuSpacing.md) {
             OnboardingField(
                 label: String(localized: "Username", bundle: .module),
+                identifier: "onboarding.username",
                 text: $viewModel.username,
                 placeholder: String(localized: "your-username", bundle: .module),
             )
@@ -228,6 +233,7 @@ public struct InstanceSetupView: View {
 
             OnboardingField(
                 label: String(localized: "Password", bundle: .module),
+                identifier: "onboarding.password",
                 text: $viewModel.password,
                 placeholder: String(localized: "••••••••", bundle: .module),
                 isSecure: !isPasswordVisible,
@@ -240,6 +246,7 @@ public struct InstanceSetupView: View {
             if viewModel.awaitingTOTP {
                 OnboardingField(
                     label: String(localized: "Two-factor code", bundle: .module),
+                    identifier: "onboarding.totp",
                     text: $viewModel.totpPasscode,
                     placeholder: String(localized: "123456", bundle: .module),
                     hint: String(localized: "Enter the current code from your authenticator app.", bundle: .module),
@@ -277,6 +284,7 @@ public struct InstanceSetupView: View {
         .background(palette.fieldBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
         .opacity(viewModel.canTestConnection ? 1 : 0.5)
         .disabled(!viewModel.canTestConnection || viewModel.isSaving)
+        .accessibilityIdentifier("onboarding.testConnection")
     }
 
     private func statusBanner(text: String, isSuccess: Bool) -> some View {
@@ -287,6 +295,7 @@ public struct InstanceSetupView: View {
             Text(verbatim: text)
                 .font(VikuFont.footnote)
                 .fontWeight(.semibold)
+                .accessibilityIdentifier("onboarding.status")
         }
         .foregroundStyle(textTint)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -311,6 +320,7 @@ public struct InstanceSetupView: View {
         .background(palette.brand, in: RoundedRectangle(cornerRadius: VikuRadius.md, style: .continuous))
         .opacity(viewModel.canSave ? 1 : 0.4)
         .disabled(!viewModel.canSave || viewModel.isSaving)
+        .accessibilityIdentifier("onboarding.save")
     }
 
     private var statusText: String? {
@@ -330,6 +340,8 @@ public struct InstanceSetupView: View {
 /// an optional hint line below.
 private struct OnboardingField: View {
     let label: String
+    /// Stable UI-test handle for the input itself; not user-facing.
+    let identifier: String
     @Binding var text: String
     var placeholder: String
     var isSecure: Bool = false
@@ -355,6 +367,7 @@ private struct OnboardingField: View {
                     }
                 }
                 .font(VikuFont.body)
+                .accessibilityIdentifier(identifier)
 
                 if let trailingSystemImage, let trailingAction {
                     Button(action: trailingAction) {

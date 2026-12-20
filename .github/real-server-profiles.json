@@ -1,0 +1,20 @@
+{
+  "v1": {
+    "description": "Last Vikunja release before API v2 (2.4.0); the app must fall back to API v1.",
+    "version": "2.3.0",
+    "expectsAPIV2": false,
+    "sha256": {
+      "arm64": "2ef8ae1ba4b29b419a49f37491c2cfc54d774966ceac3f22240fd92289af3f9f",
+      "amd64": "7e613e003cabbc33ec0c8b39989bbc113ae08ef1dcf561b75b71dd02fc28091f"
+    }
+  },
+  "v2": {
+    "description": "Current Vikunja release with API v2.",
+    "version": "2.9.1",
+    "expectsAPIV2": true,
+    "sha256": {
+      "arm64": "aa302b789287f99466001a611d7280486f5670092920c40ba8f04f4702d0be35",
+      "amd64": "d949cb5f8b51d0f4173b96f82ee51d0c629752bb99a9338ba31972fa6459d4dd"
+    }
+  }
+}

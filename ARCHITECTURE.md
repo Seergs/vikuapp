@@ -751,6 +751,44 @@ the same `VikunjaCore` protocols), and reinforces the central idea: anything
   in-memory account and fake server factory, a temporary SQLite database and
   separate preferences. Features retain the real offline repositories and sync
   pipeline.
+- `VikuUITests/RealServer` runs a small end-to-end suite against a disposable
+  Vikunja server. Its `-UITestingRealServer` launch swaps only the fake server
+  factory for the production `VikunjaInstanceClientFactory`; local data,
+  preferences and credentials stay in the same isolated run directory.
+
+### Running real-server UI tests
+
+`scripts/real_server.sh` downloads the macOS Vikunja binary pinned for a
+profile in `.github/real-server-profiles.json`, verifies its SHA-256, and
+starts it on loopback with a brand-new SQLite database:
+
+| Profile | Vikunja | API the app uses |
+|---|---|---|
+| `v1` | 2.3.0, the last release before API v2 | v1 fallback |
+| `v2` | 2.9.1 | v2 |
+
+```sh
+scripts/real_server.sh start v2 3456
+TEST_RUNNER_VIKU_REAL_SERVER_URL=http://127.0.0.1:3456 xcodebuild test \
+  -project Viku.xcodeproj -scheme VikuUITests -configuration Debug \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
+  -only-testing:VikuUITests/RealServerConnectionTests \
+  -skipMacroValidation CODE_SIGNING_ALLOWED=NO
+scripts/real_server.sh stop v2
+```
+
+Without `TEST_RUNNER_VIKU_REAL_SERVER_URL` these tests are skipped, so regular
+UI test runs need no server. A provisioning failure (download, checksum or
+startup) exits the script with status 2, separate from test failures. Server
+logs are in `DerivedData/RealServer/<profile>/server.log`.
+
+Each test registers its own user with a random password through the API, so
+tests stay isolated on the shared server and no secrets live in the repository
+or CI. The app stores that session in the run directory's file-backed account
+store rather than the Keychain: CI builds unsigned, where Keychain access
+groups are unavailable. Keychain storage is covered by `VikuAuth`'s unit tests
+and manual device testing instead. Typed passwords can appear in the test
+result bundle; they are disposable and the server is deleted after the run.
 
 ### Updating visual baselines
 
