@@ -81,6 +81,9 @@ private extension EnvironmentValues {
     @Entry var richTextTaskToggle: ((Int) -> Void)?
     @Entry var richTextTextTap: (() -> Void)?
     @Entry var richTextTaskTogglingEnabled = true
+    /// How many bullet lists enclose the current content, so nested bullets
+    /// can alternate between filled and outlined.
+    @Entry var richTextBulletDepth = 0
 }
 
 private struct RichTextEditGesture: ViewModifier {
@@ -146,7 +149,7 @@ private struct RichTextBlockView: View {
             .padding(.top, VikuSpacing.xs)
 
         case let .bulletList(items):
-            RichTextListView(markers: items.map { _ in "•" }, items: items.map(\.content), baseFont: baseFont)
+            RichTextBulletListView(items: items.map(\.content), baseFont: baseFont)
 
         case let .orderedList(start, items):
             RichTextListView(
@@ -187,6 +190,40 @@ private struct RichTextBlockView: View {
 }
 
 // MARK: - Lists
+
+/// Bullets sit flush with the surrounding paragraphs, and alternate between
+/// filled and outlined circles at each nesting level so nested lists stay
+/// easy to tell apart.
+private struct RichTextBulletListView: View {
+    let items: [[RichTextBlock]]
+    let baseFont: Font
+
+    @Environment(\.vikuPalette) private var palette
+    @Environment(\.richTextBulletDepth) private var depth
+
+    private static let bulletScale = 0.7
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: VikuSpacing.xs) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, content in
+                HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
+                    // A text-embedded symbol lines up with the item's first
+                    // line at any Dynamic Type size; the leading-anchored
+                    // scale shrinks it in place without moving it off the margin.
+                    Text(Image(systemName: depth.isMultiple(of: 2) ? "circle.fill" : "circle"))
+                        .font(baseFont)
+                        .imageScale(.small)
+                        .fontWeight(.bold) // keeps the outlined ring visible once scaled down
+                        .scaleEffect(Self.bulletScale, anchor: .leading)
+                        .foregroundStyle(palette.textTertiary)
+                        .accessibilityHidden(true)
+                    RichTextBlocksView(blocks: content, baseFont: baseFont)
+                        .environment(\.richTextBulletDepth, depth + 1)
+                }
+            }
+        }
+    }
+}
 
 private struct RichTextListView: View {
     let markers: [String]
