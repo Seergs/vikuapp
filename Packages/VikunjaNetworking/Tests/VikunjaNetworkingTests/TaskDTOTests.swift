@@ -197,4 +197,24 @@ struct TaskDTOTests {
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(TaskDTO.self, from: data)
     }
+
+    @Test
+    func `update body never sends the attachment list back`() throws {
+        let url = try #require(Bundle.module.url(forResource: "project-tasks-with-attachments", withExtension: "json"))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let current = try #require(decoder.decode([TaskDTO].self, from: Data(contentsOf: url)).first)
+        #expect(current.attachments?.count == 1)
+        let task = TaskMapper.toDomain(current)
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let merged = try encoder.encode(TaskMapper.merge(task, onto: current))
+        let created = try encoder.encode(TaskMapper.toDTO(task))
+
+        for body in [merged, created] {
+            let object = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            #expect(object["attachments"] == nil)
+        }
+    }
 }

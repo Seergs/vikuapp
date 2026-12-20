@@ -86,12 +86,10 @@ public final class TaskDetailViewModel {
     private var attachmentsAreOffline = false
 
     public var attachmentsNotice: String? {
-        // Catalog failures own their notice. A comment sync failure is not
-        // evidence that a later attachment request is still offline.
-        guard attachmentsLoadState == .loaded, attachmentsRefreshFailed else { return nil }
-        if attachmentsAreOffline {
-            return String(localized: "You're offline. Connect to update attachments or open files.", bundle: .module)
-        }
+        // Catalog failures own their notice. Being offline is not one: the
+        // saved list comes from the last sync and updates on reconnect, and
+        // opening a file explains on its own that it needs a connection.
+        guard attachmentsLoadState == .loaded, attachmentsRefreshFailed, !attachmentsAreOffline else { return nil }
         return String(localized: "Couldn't update attachments. Showing saved information.", bundle: .module)
     }
 
@@ -1272,7 +1270,15 @@ public final class TaskDetailViewModel {
     }
 
     public func observeLocalChanges() async {
-        await synchronization.observe { await load(); await loadComments() }
+        await synchronization.observe {
+            await load()
+            await loadComments()
+            // Offline shows no retry button, so the next local change (such
+            // as the sync that runs on reconnect) refreshes the list instead.
+            if attachmentsAreOffline, !isRefreshingAttachments {
+                await loadAttachments()
+            }
+        }
     }
 
     public func refresh() async {

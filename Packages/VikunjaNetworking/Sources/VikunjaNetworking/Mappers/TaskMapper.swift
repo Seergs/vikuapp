@@ -49,6 +49,7 @@ enum TaskMapper {
             otherRelations: otherRelations(dto),
             reminders: (dto.reminders ?? []).map(ReminderMapper.toDomain),
             updated: dto.updated,
+            attachments: dto.attachments?.map(AttachmentMapper.toDomain),
         )
     }
 

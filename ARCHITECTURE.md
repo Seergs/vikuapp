@@ -1445,8 +1445,18 @@ continue to require the server. Existing temporary QuickLook files are unchanged
 empty lists. Upload responses can establish individual entries without claiming
 complete coverage. Tables are scoped to account and canonical task identity and
 cascade when tasks/projects are removed. Account snapshots include these records
-for reload guards and replacement; account recovery clears this demand-loaded
-cache rather than adding attachment downloads to the account sync.
+for reload guards and replacement; account recovery clears this cache, and the
+replacement download's task pull fills it again.
+
+Task listings (`/projects/{id}/tasks`, v1 and v2) report each task's attachment
+metadata, with `null` for a task without attachments. `TaskDTO.attachments` maps
+to `VikunjaTask.attachments`, which is `nil` when a source did not report the list,
+and is never sent back in create or update bodies. `pullTasks()` stores each
+listed task's catalog with full coverage, so a task opened offline after a sync
+shows its attachments without extra requests. The pull reads every catalog
+revision before sending its requests and skips a catalog whose revision changed
+meanwhile: a detail refresh, upload or deletion started later holds newer data.
+Kanban and single-task responses do not change the cache.
 
 Task details display saved rows or a confirmed empty list before requesting the
 server, without showing a refresh spinner or clearing the section. Failed updates
@@ -1455,7 +1465,7 @@ does not show an error. Without cached metadata, the initial request uses the
 half-second spinner delay and minimum one-second visibility. Downloads finishing
 before that delay never show a spinner. Presentation respects Reduce Motion and
 does not delay networking or persistence. Reopening details, explicit retry and
-refresh request a fresh catalog; there is no global attachment prefetch or
+refresh request a fresh catalog; there is no per-task attachment prefetch or
 attachment mutation queue.
 
 A full catalog and its coverage commit in one transaction only after every API
