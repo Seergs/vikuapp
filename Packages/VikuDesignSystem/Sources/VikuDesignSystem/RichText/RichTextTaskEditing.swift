@@ -1,6 +1,17 @@
 import Foundation
 
 public extension RichText {
+    /// Whether the task item at `tokenIndex` is currently checked, or `nil`
+    /// when that token isn't a list item. The token index must come from
+    /// `parse(html)`.
+    static func isTaskItemChecked(at tokenIndex: Int, in html: String) -> Bool? {
+        let tokens = HTMLTokenizer.tokenize(html)
+        guard tokens.indices.contains(tokenIndex),
+              case let .startTag("li", attributes, _) = tokens[tokenIndex]
+        else { return nil }
+        return attributes["data-checked"] == "true"
+    }
+
     /// Changes only the selected item's state attributes, keeping the rest of
     /// the original HTML verbatim. The token index must come from `parse(html)`.
     static func togglingTaskItem(at tokenIndex: Int, in html: String) -> String? {
