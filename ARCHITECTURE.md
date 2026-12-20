@@ -774,6 +774,7 @@ TEST_RUNNER_VIKU_REAL_SERVER_URL=http://127.0.0.1:3456 xcodebuild test \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
   -only-testing:VikuUITests/RealServerConnectionTests \
   -only-testing:VikuUITests/RealServerTaskTests \
+  -only-testing:VikuUITests/RealServerOfflineTests \
   -skipMacroValidation CODE_SIGNING_ALLOWED=NO
 scripts/real_server.sh stop v2
 ```
@@ -787,7 +788,11 @@ Each test registers its own user with a random password through the API, so
 tests stay isolated on the shared server and no secrets live in the repository
 or CI. Tests assert on the server's stored state (polled through the API until
 the app has synced), not only on the UI, and check that a change was stored
-exactly once. The app stores that session in the run directory's file-backed account
+exactly once. Offline tests switch the app's reachability through the same
+loopback control channel as fake-server runs while the server stays up, so any
+request that reaches the server before reconnecting shows up as a failure.
+Conflicts come from editing the task through the API, as another device
+would. The app stores that session in the run directory's file-backed account
 store rather than the Keychain: CI builds unsigned, where Keychain access
 groups are unavailable. Keychain storage is covered by `VikuAuth`'s unit tests
 and manual device testing instead. Typed passwords can appear in the test
