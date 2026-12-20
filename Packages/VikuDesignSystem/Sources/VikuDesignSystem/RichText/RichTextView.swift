@@ -8,10 +8,10 @@ import SwiftUI
 /// inherited from the caller's `.foregroundStyle`; `baseFont` sets the
 /// paragraph/list size and headings scale up from there.
 ///
-/// The covered subset (paragraphs, headings, bold/italic/strikethrough/code,
-/// links, lists, task lists, blockquotes, code blocks, rules, images) matches
-/// what the editor emits. Tables collapse to their text. Images load through
-/// the loader set with `.richTextImageLoader(_:)`.
+/// The covered subset (paragraphs, headings, bold/italic/strikethrough/
+/// highlight/code, links, lists, task lists, blockquotes, code blocks, rules,
+/// images, tables) matches what the editor emits. Images load through the
+/// loader set with `.richTextImageLoader(_:)`.
 public struct RichTextView: View {
     private let blocks: [RichTextBlock]
     private let baseFont: Font
@@ -69,6 +69,8 @@ private extension RichTextBlock {
             items.contains { $0.content.contains(where: \.hasTextTapTarget) }
         case let .blockquote(blocks):
             blocks.contains(where: \.hasTextTapTarget)
+        case let .table(table):
+            table.rows.joined().contains { $0.content.contains(where: \.hasTextTapTarget) }
         case .thematicBreak, .image:
             false
         }
@@ -168,6 +170,9 @@ private struct RichTextBlockView: View {
 
         case let .image(image):
             RichTextImageView(image: image)
+
+        case let .table(table):
+            RichTextTableView(table: table, baseFont: baseFont)
         }
     }
 
@@ -294,6 +299,93 @@ private struct RichTextCodeBlockView: View {
     }
 }
 
+// MARK: - Table
+
+/// A bordered grid that scrolls sideways when it's wider than the screen,
+/// like a code block. Header cells (`<th>`) get a tinted background and
+/// semibold text; every column sizes to its widest cell, up to a cap so one
+/// long cell wraps instead of pushing the rest off screen.
+private struct RichTextTableView: View {
+    let table: RichTextTable
+    let baseFont: Font
+
+    @Environment(\.vikuPalette) private var palette
+    @ScaledMetric(relativeTo: .callout) private var maxColumnWidth: CGFloat = 240
+
+    private var columnCount: Int {
+        table.rows.map(\.count).max() ?? 0
+    }
+
+    private var ruleColor: Color {
+        palette.textTertiary.opacity(0.3)
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
+                    if rowIndex > 0 {
+                        ruleColor.frame(height: 1)
+                    }
+                    GridRow {
+                        ForEach(0 ..< columnCount, id: \.self) { column in
+                            cell(column < row.count ? row[column] : nil)
+                                .overlay(alignment: .leading) {
+                                    if column > 0 {
+                                        ruleColor.frame(width: 1)
+                                    }
+                                }
+                        }
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous)
+                    .strokeBorder(ruleColor, lineWidth: 1)
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    private func cell(_ cell: RichTextTableCell?) -> some View {
+        RichTextCellWidthCap(maxWidth: maxColumnWidth) {
+            RichTextBlocksView(blocks: cell?.content ?? [], baseFont: baseFont)
+                .fontWeight(cell?.isHeader == true ? .semibold : nil)
+        }
+        .padding(.horizontal, VikuSpacing.sm)
+        .padding(.vertical, VikuSpacing.xs)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(cell?.isHeader == true ? palette.fieldBackground : Color.clear)
+    }
+}
+
+/// Sizes a cell to its natural width, capped at `maxWidth`, and measures its
+/// height at that width. `.frame(maxWidth:)` alone isn't enough inside a
+/// horizontal scroll view: it measures wrapped text at its unwrapped width,
+/// so the row comes out too short and the second line is clipped.
+private struct RichTextCellWidthCap: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let width = cappedWidth(content, proposal: proposal)
+        return CGSize(width: width, height: content.sizeThatFits(.init(width: width, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(
+            at: bounds.origin,
+            proposal: .init(width: bounds.width, height: bounds.height),
+        )
+    }
+
+    private func cappedWidth(_ content: LayoutSubview, proposal: ProposedViewSize) -> CGFloat {
+        let natural = content.sizeThatFits(.unspecified).width
+        return min(natural, maxWidth, proposal.width ?? .infinity)
+    }
+}
+
 // MARK: - Inline runs
 
 enum RichTextInline {
@@ -323,6 +415,10 @@ enum RichTextInline {
         }
         if !intent.isEmpty {
             piece.inlinePresentationIntent = intent
+        }
+
+        if run.styles.contains(.highlight) {
+            piece.backgroundColor = VikuColor.textHighlight
         }
 
         if run.styles.contains(.code) {
@@ -358,7 +454,12 @@ enum RichTextInline {
         <blockquote><p>Remember to notify the community first.</p></blockquote>
         <pre><code class="language-swift">let version = "1.2.0"</code></pre>
         <hr>
-        <p>Ping <code>@release-team</code> when done.</p>
+        <p>Ping <code>@release-team</code> when done, it's <mark>blocking</mark>.</p>
+        <table><tbody>
+          <tr><th><p>Platform</p></th><th><p>Owner</p></th><th><p>Status</p></th></tr>
+          <tr><td><p>iOS</p></td><td><p>Ana</p></td><td><p><mark>Ready</mark></p></td></tr>
+          <tr><td><p>Web</p></td><td><p>Luis</p></td><td><p>Waiting on the API review</p></td></tr>
+        </tbody></table>
         """)
         .foregroundStyle(VikuColor.textSecondary)
         .padding()

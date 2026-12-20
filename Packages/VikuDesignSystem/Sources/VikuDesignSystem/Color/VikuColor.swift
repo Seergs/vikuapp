@@ -21,6 +21,11 @@ public enum VikuColor {
     /// Subtle elevation for bars above scrolling content. Stays dark in every theme.
     public static let barShadow = Color.black.opacity(0.12)
 
+    /// Background behind highlighted (`<mark>`) rich text. A marker yellow
+    /// reads as "highlighted" in every theme, so it only follows light and
+    /// dark appearance; the text keeps its own color on top.
+    public static let textHighlight = Color.platformAppearance(light: 0xFFE680, dark: 0x6B5A12)
+
     /// Kept for `VikuWidgetKit`, see the type's doc comment.
     public static let brandPrimary = VikuPalette.standard.brand
 
