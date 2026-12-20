@@ -834,6 +834,42 @@ test('the format panel keeps the selected text and applies styles without refocu
   editor.destroy()
 })
 
+test('formatting availability follows the selection and excludes marks in code blocks', () => {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  editor.view.coordsAtPos = () => ({ top: 20, bottom: 40 })
+  bridge.loadDocument('<pre><code>Code</code></pre><p>Text</p>', 'format-availability')
+  const original = editor.getHTML()
+  const select = selector => {
+    const start = editor.view.posAtDOM(editor.view.dom.querySelector(selector), 0)
+    editor.commands.setTextSelection({ from: start, to: start + 4 })
+  }
+  const state = () => messages.at(-1)
+  const inlineMarks = ['bold', 'italic', 'strike', 'code']
+  const execute = command => bridge.execute(command, 'format-availability')
+
+  select('pre code')
+  assert.equal(state().hasTextSelection, true)
+  assert.ok(inlineMarks.every(mark => !state().availableCommands.includes(mark)))
+  assert.equal(execute('openFormatPanel'), true)
+  assert.ok([...inlineMarks, 'underline'].every(mark => !state().availableCommands.includes(mark)))
+  assert.ok(state().availableCommands.includes('codeBlock'), 'the code block can still be toggled off')
+  assert.equal(execute('bold'), false)
+  assert.equal(editor.getHTML(), original)
+
+  select('p')
+  assert.ok([...inlineMarks, 'underline'].every(mark => state().availableCommands.includes(mark)))
+  assert.ok(state().availableBlockStyles.includes(1))
+  assert.equal(execute('bold'), true)
+  assert.equal(parse(editor.getHTML()).querySelector('p strong').textContent, 'Text')
+  editor.destroy()
+})
+
 test('table context distinguishes a caret from selected text and supports row and column edits', () => {
   const messages = []
   window.editorBridge.editor = null
@@ -909,7 +945,8 @@ test('format panel indents checklist items and reports when indentation is avail
     + '<li data-type="taskItem" data-task-id="parent"><p>Parent</p></li>'
     + '<li data-type="taskItem" data-task-id="child"><p>Child</p></li></ul>', 'indentation')
   assert.equal(bridge.execute('openFormatPanel', 'indentation'), true)
-  assert.deepEqual(messages.at(-1).availableCommands, [])
+  assert.ok(!messages.at(-1).availableCommands.includes('indent'))
+  assert.ok(!messages.at(-1).availableCommands.includes('outdent'))
 
   let childPosition
   editor.state.doc.descendants((node, position) => {

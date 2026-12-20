@@ -7,9 +7,14 @@ struct TiptapWebView {
     enum Update {
         case presentation(TiptapEditorState)
         case event(RichTextEditor.Event)
-        case commandFailed
         case linkBegan(TiptapLinkContext?)
         case linkFinished(TiptapLinkResult)
+        case commandFailure(CommandFailure?)
+    }
+
+    enum CommandFailure: Equatable {
+        case formatting
+        case tableAction
     }
 
     let configuration: TiptapConfiguration
@@ -45,7 +50,8 @@ struct TiptapWebView {
         private var stopped = false
         private var loadingDocumentID: UUID?
         private var readyDocumentID: UUID?
-        private var lastCommandID: UUID?
+        private var lastToolbarCommandID: UUID?
+        private var latestCommandID: UUID?
         private var lastImageInsertionID: UUID?
         private var finalizationRequest: UUID?
         private var lastFinalizationID: UUID?
@@ -136,9 +142,10 @@ struct TiptapWebView {
 
         private func sendCommand(_ command: TiptapCommandRequest?, in webView: WKWebView) {
             guard let command, command.documentID == readyDocumentID,
-                  command.documentID == document.id, command.id != lastCommandID
+                  command.documentID == document.id, command.id != lastToolbarCommandID
             else { return }
-            lastCommandID = command.id
+            lastToolbarCommandID = command.id
+            latestCommandID = command.id
             var script = "return window.editorBridge.execute(command, documentID, blockStyle)"
             var arguments: [String: Any] = [
                 "documentID": command.documentID.uuidString,
@@ -173,23 +180,37 @@ struct TiptapWebView {
                 in: nil, in: .page,
             ) { [weak self, weak webView] result in
                 guard let self, let webView, !stopped else { return }
-                pendingCommands.remove(command.id)
-                if command.documentID == document.id, command.id == lastCommandID {
-                    let value = try? result.get()
-                    switch command.command {
-                    case .beginLink:
-                        onUpdate(.linkBegan(TiptapLinkContext(value)))
-                    case .finishLink:
-                        let outcome = (value as? String).flatMap(TiptapLinkResult.init(rawValue:))
-                        onUpdate(.linkFinished(outcome ?? .unavailable))
-                    default:
-                        if value as? Bool != true {
-                            onUpdate(.commandFailed)
+                let value = try? result.get()
+                switch command.command {
+                case .beginLink, .finishLink:
+                    pendingCommands.remove(command.id)
+                    if command.documentID == document.id, command.id == lastToolbarCommandID {
+                        if command.command == .beginLink {
+                            onUpdate(.linkBegan(TiptapLinkContext(value)))
+                        } else {
+                            let outcome = (value as? String).flatMap(TiptapLinkResult.init(rawValue:))
+                            onUpdate(.linkFinished(outcome ?? .unavailable))
                         }
                     }
+                    finalizeDocumentIfReady(in: webView)
+                default:
+                    finishCommand(
+                        command.id, documentID: command.documentID, failure: .formatting,
+                        applied: value as? Bool == true, in: webView,
+                    )
                 }
-                finalizeDocumentIfReady(in: webView)
             }
+        }
+
+        private func finishCommand(
+            _ id: UUID, documentID: UUID, failure: CommandFailure, applied: Bool, in webView: WKWebView,
+        ) {
+            guard !stopped else { return }
+            pendingCommands.remove(id)
+            if documentID == document.id, id == latestCommandID {
+                onUpdate(.commandFailure(applied ? nil : failure))
+            }
+            finalizeDocumentIfReady(in: webView)
         }
 
         private func finalizeDocumentIfReady(in webView: WKWebView) {
@@ -377,23 +398,35 @@ struct TiptapWebView {
                   state.documentID == document.id, state.documentID == loadingDocumentID
             else { return }
             tableControls.update(state, in: webView) { [weak self, weak webView] axis, action, requestID in
-                guard let self, let webView, !stopped, configuration.isEditable, finalizationRequest == nil,
-                      state.documentID == document.id, state.documentID == readyDocumentID
-                else { return }
-                let commandID = UUID()
-                pendingCommands.insert(commandID)
-                webView.callAsyncJavaScript(
-                    "return window.editorBridge.executeTableAction(documentID, requestID, axis, action)",
-                    arguments: [
-                        "documentID": state.documentID.uuidString, "requestID": requestID,
-                        "axis": axis.rawValue, "action": action.rawValue,
-                    ],
-                    in: nil, in: .page,
-                ) { [weak self, weak webView] _ in
-                    guard let self, let webView, !stopped else { return }
-                    pendingCommands.remove(commandID)
-                    finalizeDocumentIfReady(in: webView)
-                }
+                guard let self, let webView else { return }
+                executeTableAction(
+                    axis, action: action, requestID: requestID, documentID: state.documentID, in: webView,
+                )
+            }
+        }
+
+        func executeTableAction(
+            _ axis: TiptapTableAxis, action: TiptapTableAction, requestID: Int, documentID: UUID, in webView: WKWebView,
+        ) {
+            guard !stopped, configuration.isEditable, finalizationRequest == nil,
+                  documentID == document.id, documentID == readyDocumentID
+            else { return }
+            let commandID = UUID()
+            latestCommandID = commandID
+            pendingCommands.insert(commandID)
+            webView.callAsyncJavaScript(
+                "return window.editorBridge.executeTableAction(documentID, requestID, axis, action)",
+                arguments: [
+                    "documentID": documentID.uuidString, "requestID": requestID,
+                    "axis": axis.rawValue, "action": action.rawValue,
+                ],
+                in: nil, in: .page,
+            ) { [weak self, weak webView] result in
+                guard let self, let webView else { return }
+                finishCommand(
+                    commandID, documentID: documentID, failure: .tableAction,
+                    applied: (try? result.get()) as? Bool == true, in: webView,
+                )
             }
         }
 

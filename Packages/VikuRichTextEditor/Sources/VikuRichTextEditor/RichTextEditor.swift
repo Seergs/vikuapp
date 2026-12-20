@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 import VikuDesignSystem
 import VikunjaCore
@@ -65,7 +66,7 @@ public struct RichTextEditor: View {
     @ScaledMetric(relativeTo: .title2) private var headingSize = 22.0
     @State private var presentation: TiptapEditorState?
     @State private var command: TiptapCommandRequest?
-    @State private var commandFailed = false
+    @State private var commandFailure: TiptapWebView.CommandFailure?
     @State private var linkContext: TiptapLinkContext?
     @State private var linkDocumentID: UUID?
     @State private var showsLinkSheet = false
@@ -152,7 +153,7 @@ public struct RichTextEditor: View {
         }
         .onChange(of: document.id) {
             command = nil
-            commandFailed = false
+            commandFailure = nil
             linkRequestPending = false
             showsLinkSheet = false
         }
@@ -169,7 +170,7 @@ public struct RichTextEditor: View {
     }
 
     private func send(_ formatting: TiptapFormattingCommand) {
-        commandFailed = false
+        commandFailure = nil
         command = TiptapCommandRequest(documentID: document.id, command: formatting)
     }
 
@@ -183,22 +184,36 @@ public struct RichTextEditor: View {
     }
 
     private func toolbar(for state: TiptapEditorState) -> some View {
-        VStack(spacing: VikuSpacing.xs) {
-            if commandFailed {
-                Text("Could not apply formatting.", bundle: .module)
+        TiptapFormattingBar(state: state, imageMenu: imageMenu) { formatting in
+            if formatting == .beginLink {
+                linkRequestPending = true
+            }
+            send(formatting)
+        }
+        .disabled(finalizationRequest != nil || linkRequestPending || showsLinkSheet)
+        .overlay(alignment: .top) {
+            if let commandFailure {
+                Text(verbatim: failureMessage(for: commandFailure))
                     .font(VikuFont.footnote)
                     .foregroundStyle(palette.semanticDangerText)
+                    .padding(VikuSpacing.sm)
+                    .background(palette.cardBackground, in: .rect(cornerRadius: VikuRadius.sm))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .alignmentGuide(.top) { $0[.bottom] + VikuSpacing.xs }
+                    .allowsHitTesting(false)
             }
-            TiptapFormattingBar(state: state, imageMenu: imageMenu) { formatting in
-                if formatting == .beginLink {
-                    linkRequestPending = true
-                }
-                send(formatting)
-            }
-            .disabled(finalizationRequest != nil || linkRequestPending || showsLinkSheet)
         }
         .padding(.horizontal, VikuSpacing.md)
         .padding(.vertical, VikuSpacing.sm)
+    }
+
+    private func failureMessage(for failure: TiptapWebView.CommandFailure) -> String {
+        switch failure {
+        case .formatting:
+            String(localized: "Could not apply formatting.", bundle: .module)
+        case .tableAction:
+            String(localized: "Could not apply the table action. Select the cell again and retry.", bundle: .module)
+        }
     }
 
     private var activeToolbarState: TiptapEditorState? {
@@ -222,16 +237,14 @@ public struct RichTextEditor: View {
                 showsLinkSheet = false
             }
             onEvent(event)
-        case .commandFailed:
-            commandFailed = true
         case let .linkBegan(context):
             linkRequestPending = false
             if let context, finalizationRequest == nil, isEnabled {
                 linkContext = context
                 linkDocumentID = document.id
                 showsLinkSheet = true
-            } else {
-                commandFailed = context == nil
+            } else if context == nil {
+                receive(.commandFailure(.formatting))
             }
         case let .linkFinished(result):
             linkRequestPending = false
@@ -241,6 +254,11 @@ public struct RichTextEditor: View {
                     hapticPresenter.play(.selection)
                 }
                 showsLinkSheet = false
+            }
+        case let .commandFailure(failure):
+            commandFailure = failure
+            if let failure {
+                AccessibilityNotification.Announcement(failureMessage(for: failure)).post()
             }
         }
     }
