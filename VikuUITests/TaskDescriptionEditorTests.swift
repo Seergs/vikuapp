@@ -205,6 +205,32 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertEqual(editedLine.frame.minY, originalY, accuracy: 3)
     }
 
+    func testHideKeyboardStaysAtTheTrailingEdgeWhenTextIsSelected() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let app = application.launch(scenario: .longDescriptionEditor).openTask("UI Test: Review overdue").app
+        let description = app.staticTexts["Start of the description"]
+        XCTAssertTrue(description.waitForExistence(timeout: 5))
+        description.tap()
+
+        let line = app.webViews.firstMatch.staticTexts["Start of the description"]
+        let keyboard = app.keyboards.firstMatch
+        let hideKeyboard = app.buttons["Hide Keyboard"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        line.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(hideKeyboard.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let caretTrailingEdge = hideKeyboard.frame.maxX
+
+        line.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).doubleTap()
+        XCTAssertTrue(app.buttons["Bold"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(hideKeyboard.isHittable)
+        XCTAssertEqual(hideKeyboard.frame.maxX, caretTrailingEdge, accuracy: 1)
+        hideKeyboard.tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+    }
+
     func testShowingDraftBarKeepsFirstLineBelowDraftStatus() {
         continueAfterFailure = false
         let application = UITestApp()

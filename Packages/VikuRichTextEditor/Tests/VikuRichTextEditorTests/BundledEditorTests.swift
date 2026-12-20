@@ -712,6 +712,44 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `rejected native table actions report a failure without changing the document`() async throws {
+        let document = RichTextEditor.Document(html: "<table><tr><td>A</td><td>B</td></tr></table>")
+        let events = EditorEvents()
+        var failure: TiptapWebView.CommandFailure?
+        let editor = TiptapWebView(
+            configuration: Self.configuration,
+            command: nil,
+            document: document,
+            hapticPresenter: NoopHapticFeedback(),
+        ) { update in
+            switch update {
+            case let .event(event):
+                events.values.append(event)
+            case let .commandFailure(commandFailure):
+                failure = commandFailure
+            case .presentation, .linkBegan, .linkFinished:
+                break
+            }
+        }
+        let coordinator = editor.makeCoordinator()
+        let webView = coordinator.makeWebView()
+        defer { coordinator.detach(webView) }
+        let host = WebViewTestHost(webView: webView)
+        try await events.wait(for: .ready(documentID: document.id))
+        let readHTML = "return window.editorBridge.editor.getHTML()"
+        let original = try await host.run(readHTML)
+
+        coordinator.executeTableAction(.column, action: .remove, requestID: -1, documentID: document.id, in: webView)
+
+        let deadline = ContinuousClock.now + webViewLoadTimeout
+        while failure == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(failure == .tableAction)
+        #expect(try await host.run(readHTML) == original)
+    }
+
+    @Test
     func `column actions reveal the caret after insert move and delete`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
@@ -916,7 +954,8 @@ struct BundledEditorTests {
         let state = TiptapEditorState(
             focused: false, toolbarActive: true, isEmpty: false, formatPanelOpen: true,
             hasTextSelection: false, canLink: false, editingLink: false, inTable: false, hasHeaderRow: false,
-            active: [], availableCommands: [.indent], blockStyle: .paragraph, documentID: UUID(),
+            active: [], availableCommands: [.bold, .indent], availableBlockStyles: [.paragraph, .heading1],
+            blockStyle: .paragraph, documentID: UUID(),
         )
         let actions: [TiptapFormattingCommand] = [
             .button(.bold), .blockStyle(.heading1), .button(.indent), .button(.indent),

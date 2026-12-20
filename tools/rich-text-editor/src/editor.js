@@ -128,11 +128,18 @@ const marksAndBlocks = [
   'bold', 'italic', 'underline', 'strike', 'code', 'bulletList', 'orderedList',
   'taskList', 'blockquote', 'codeBlock',
 ]
+const baseCommands = ['taskList', 'bulletList', 'orderedList', 'table', 'codeBlock', 'blockquote', 'horizontalRule']
+const textCommands = ['bold', 'italic', 'strike', 'code']
+const panelCommands = [...marksAndBlocks, 'indent', 'outdent']
 const tableCommands = [
   'addRowAfter', 'addColumnAfter', 'addRowBefore', 'addColumnBefore',
   'toggleHeaderRow',
   'deleteRow', 'deleteColumn', 'deleteTable',
 ]
+
+function setBlockStyle(chain, style) {
+  return style === 0 ? chain.setParagraph() : chain.setHeading({ level: style })
+}
 
 function firstRowCells(selection) {
   const table = findTable(selection.$from)
@@ -558,9 +565,14 @@ export function mountEditor(configuration) {
     if (documentID === null || importing || documentID === transitioningDocumentID) return
     const formatPanelOpen = formatPanelKey.getState(editor.state)
     const { selection } = editor.state
+    const hasTextSelection = selection instanceof TextSelection && !selection.empty
     const inTable = editor.isActive('table')
-    const contextualCommands = formatPanelOpen ? ['indent', 'outdent'] : inTable ? tableCommands : []
+    const contextualCommands = formatPanelOpen ? panelCommands
+      : hasTextSelection ? textCommands : inTable ? tableCommands : baseCommands
     const availableCommands = contextualCommands.filter(name => commands[name](editor.can().chain(), editor).run())
+    const availableBlockStyles = formatPanelOpen
+      ? [0, ...headingLevels].filter(style => setBlockStyle(editor.can().chain(), style).run())
+      : []
     const link = linkContext(editor.state)
     const state = {
       documentID,
@@ -570,11 +582,12 @@ export function mountEditor(configuration) {
       toolbarActive,
       isEmpty: editor.isEmpty,
       formatPanelOpen,
-      hasTextSelection: selection instanceof TextSelection && !selection.empty,
+      hasTextSelection,
       inTable,
       hasHeaderRow: inTable && isHeaderRow(firstRowCells(selection)),
       active: marksAndBlocks.filter(name => editor.isActive(name)),
       availableCommands,
+      availableBlockStyles,
       canUndo: editor.can().undo(),
       canRedo: editor.can().redo(),
       blockStyle: editor.isActive('paragraph') ? 0
@@ -766,7 +779,7 @@ export function mountEditor(configuration) {
     let result
     if (name === 'setBlockStyle') {
       if (blockStyle !== 0 && !headingLevels.includes(blockStyle)) return false
-      result = (blockStyle === 0 ? chain.setParagraph() : chain.setHeading({ level: blockStyle })).run()
+      result = setBlockStyle(chain, blockStyle).run()
     } else {
       if (!Object.hasOwn(commands, name)) return false
       result = commands[name](chain, editor).run()

@@ -40,13 +40,14 @@ struct TiptapFormattingBar: View {
                 linkButton
                 insertMenu
                 Spacer(minLength: 0)
-                keyboardButton
             case .text:
-                commandButton(.bold)
-                commandButton(.italic)
-                commandButton(.strike)
-                commandButton(.code)
-                linkButton
+                ViewThatFits(in: .horizontal) {
+                    textActions
+                    ScrollView(.horizontal) {
+                        textActions
+                    }
+                    .scrollIndicators(.hidden)
+                }
                 Spacer(minLength: 0)
                 separator
                 formatButton
@@ -59,12 +60,22 @@ struct TiptapFormattingBar: View {
                     .scrollIndicators(.hidden)
                 }
                 Spacer(minLength: 0)
-                keyboardButton
             case .format:
                 EmptyView()
             }
+            keyboardButton
         }
         .padding(.horizontal, VikuSpacing.xs)
+    }
+
+    private var textActions: some View {
+        HStack(spacing: 0) {
+            commandButton(.bold)
+            commandButton(.italic)
+            commandButton(.strike)
+            commandButton(.code)
+            linkButton
+        }
     }
 
     private var tableActions: some View {
@@ -136,7 +147,10 @@ struct TiptapFormattingBar: View {
 
     private var formatControls: some View {
         let previews = TiptapBlockStyle.previews.map { style in
-            TiptapBlockStylePreview(style: style, selected: state.blockStyle == style) {
+            TiptapBlockStylePreview(
+                style: style, selected: state.blockStyle == style,
+                enabled: state.availableBlockStyles.contains(style),
+            ) {
                 performPanelAction(.blockStyle(style))
             }
         }
@@ -169,12 +183,11 @@ struct TiptapFormattingBar: View {
     private func panelGroup(_ commands: [TiptapFormattingButton], showsLabels: Bool = false) -> some View {
         // SwiftUI can request ForEach children off the main actor during layout.
         let buttons = commands.map { command in
-            let enabled = command != .indent && command != .outdent || state.availableCommands.contains(command)
-            return TiptapPanelButton(
+            TiptapPanelButton(
                 command: command,
                 showsLabel: showsLabels,
                 active: state.active.contains(command),
-                enabled: enabled,
+                enabled: state.availableCommands.contains(command),
             ) {
                 performPanelAction(.button(command))
             }
@@ -312,13 +325,13 @@ struct TiptapFormattingBar: View {
                 .disabled(!state.availableCommands.contains(.toggleHeaderRow))
             }
             Section {
-                tableMenuCommand(.addRowBefore)
-                tableMenuCommand(.addColumnBefore)
+                menuCommand(.addRowBefore)
+                menuCommand(.addColumnBefore)
             }
             Section {
-                tableMenuCommand(.deleteRow)
-                tableMenuCommand(.deleteColumn)
-                tableMenuCommand(.deleteTable, role: .destructive)
+                menuCommand(.deleteRow)
+                menuCommand(.deleteColumn)
+                menuCommand(.deleteTable, role: .destructive)
             }
         } label: {
             toolbarIcon("ellipsis")
@@ -327,11 +340,6 @@ struct TiptapFormattingBar: View {
         .buttonStyle(.plain)
         .foregroundStyle(palette.textPrimary)
         .accessibilityLabel(Text("Table Options", bundle: .module))
-    }
-
-    private func tableMenuCommand(_ button: TiptapFormattingButton, role: ButtonRole? = nil) -> some View {
-        menuCommand(button, role: role)
-            .disabled(!state.availableCommands.contains(button))
     }
 
     private func menuCommand(_ button: TiptapFormattingButton, role: ButtonRole? = nil) -> some View {
@@ -344,10 +352,14 @@ struct TiptapFormattingBar: View {
                 Image(systemName: state.active.contains(button) ? "checkmark" : button.symbol)
             }
         }
+        .disabled(!state.availableCommands.contains(button))
     }
 
-    private func commandButton(_ button: TiptapFormattingButton, enabled: Bool = true) -> some View {
-        iconButton(button.symbol, title: button.title, active: state.active.contains(button), enabled: enabled) {
+    private func commandButton(_ button: TiptapFormattingButton) -> some View {
+        iconButton(
+            button.symbol, title: button.title, active: state.active.contains(button),
+            enabled: button == .dismissKeyboard || state.availableCommands.contains(button),
+        ) {
             onCommand(.button(button))
         }
     }
@@ -423,6 +435,7 @@ private struct TiptapPanelButton: View, Sendable {
 private struct TiptapBlockStylePreview: View, Sendable {
     let style: TiptapBlockStyle
     let selected: Bool
+    let enabled: Bool
     let action: @MainActor () -> Void
     @Environment(\.vikuPalette) private var palette
 
@@ -444,6 +457,8 @@ private struct TiptapBlockStylePreview: View, Sendable {
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.45)
+        .disabled(!enabled)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
