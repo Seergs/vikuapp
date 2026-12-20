@@ -35,7 +35,7 @@ struct TiptapFormattingBar: View {
                 separator
                 commandButton(.taskList)
                 listsMenu
-                linkPlaceholder
+                linkButton
                 insertMenu
                 Spacer(minLength: 0)
                 keyboardButton
@@ -44,7 +44,7 @@ struct TiptapFormattingBar: View {
                 commandButton(.italic)
                 commandButton(.strike)
                 commandButton(.code)
-                linkPlaceholder
+                linkButton
                 Spacer(minLength: 0)
                 separator
                 formatButton
@@ -216,9 +216,19 @@ struct TiptapFormattingBar: View {
         .accessibilityIdentifier("descriptionEditor.openFormatting")
     }
 
-    private var linkPlaceholder: some View {
-        iconButton("link", title: Text("Link", bundle: .module), enabled: false) {}
-            .accessibilityHint(Text("Coming Soon", bundle: .module))
+    private var linkTitle: Text {
+        if state.editingLink {
+            Text("Edit Link", bundle: .module)
+        } else {
+            Text("Insert Link", bundle: .module)
+        }
+    }
+
+    private var linkButton: some View {
+        iconButton("link", title: linkTitle, active: state.editingLink, enabled: state.canLink) {
+            onCommand(.beginLink)
+        }
+        .accessibilityIdentifier("descriptionEditor.link")
     }
 
     @ViewBuilder
@@ -273,6 +283,14 @@ struct TiptapFormattingBar: View {
 
     private var tableMenu: some View {
         Menu {
+            Section {
+                Button {
+                    onCommand(.beginLink)
+                } label: {
+                    Label { linkTitle } icon: { Image(systemName: "link") }
+                }
+                .disabled(!state.canLink)
+            }
             Section {
                 Toggle(isOn: Binding(
                     get: { state.hasHeaderRow },
