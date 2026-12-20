@@ -372,6 +372,7 @@ public struct TaskDetailView: View {
                         currentDescription: { viewModel.task.description },
                         checkImageUpload: viewModel.checkDescriptionImageUpload,
                         uploadImage: viewModel.uploadDescriptionImage,
+                        hapticPresenter: viewModel.hapticPresenter,
                         onSave: { draft, originalHTML in
                             try await viewModel.saveDescriptionEdit(draft, replacing: originalHTML, for: session.taskID)
                         },

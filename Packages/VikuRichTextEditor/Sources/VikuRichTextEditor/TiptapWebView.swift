@@ -1,4 +1,5 @@
 import SwiftUI
+import VikunjaCore
 import WebKit
 
 @MainActor
@@ -17,6 +18,7 @@ struct TiptapWebView {
     var focusesEmptyDocument = false
     var animatesDocumentReplacement = false
     var loadImagePreview: RichTextEditor.ImagePreviewLoader?
+    let hapticPresenter: HapticFeedbackPresenting
     let onUpdate: (Update) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -24,6 +26,7 @@ struct TiptapWebView {
             configuration: configuration,
             document: document,
             loadImagePreview: loadImagePreview,
+            hapticPresenter: hapticPresenter,
             onUpdate: onUpdate,
         )
     }
@@ -33,6 +36,7 @@ struct TiptapWebView {
         private var configuration: TiptapConfiguration
         private var document: RichTextEditor.Document
         private var loadImagePreview: RichTextEditor.ImagePreviewLoader?
+        private var hapticPresenter: HapticFeedbackPresenting
         private var onUpdate: (Update) -> Void
         private var animatesDocumentReplacement = false
         private var configured = false
@@ -58,11 +62,13 @@ struct TiptapWebView {
             configuration: TiptapConfiguration,
             document: RichTextEditor.Document,
             loadImagePreview: RichTextEditor.ImagePreviewLoader?,
+            hapticPresenter: HapticFeedbackPresenting,
             onUpdate: @escaping (Update) -> Void,
         ) {
             self.configuration = configuration
             self.document = document
             self.loadImagePreview = loadImagePreview
+            self.hapticPresenter = hapticPresenter
             self.onUpdate = onUpdate
         }
 
@@ -70,6 +76,7 @@ struct TiptapWebView {
             let settings = WKWebViewConfiguration()
             settings.websiteDataStore = .nonPersistent()
             settings.userContentController.add(self, name: "editorState")
+            settings.userContentController.add(self, name: "editorFeedback")
             settings.userContentController.add(self, name: "editorSnapshot")
             settings.userContentController.add(self, name: "editorTableControls")
             settings.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "editorImage")
@@ -93,6 +100,7 @@ struct TiptapWebView {
 
         func update(_ webView: WKWebView, with view: TiptapWebView) {
             onUpdate = view.onUpdate
+            hapticPresenter = view.hapticPresenter
             loadImagePreview = view.loadImagePreview
             document = view.document
             animatesDocumentReplacement = view.animatesDocumentReplacement
@@ -277,6 +285,19 @@ struct TiptapWebView {
                   webView.url == TiptapAssets.indexURL
             else { return }
 
+            if message.name == "editorFeedback" {
+                guard configuration.isEditable, readyDocumentID == document.id,
+                      let body = message.body as? [String: String],
+                      let id = body["documentID"], UUID(uuidString: id) == document.id
+                else { return }
+                switch body["action"] {
+                case "checklistToggled", "tableAxisInserted": hapticPresenter.play(.light)
+                case "markdownShortcutConverted": hapticPresenter.play(.selection)
+                case "tableContentRemoved": hapticPresenter.play(.medium)
+                default: break
+                }
+                return
+            }
             if message.name == "editorSnapshot" {
                 guard loadingDocumentID == document.id, readyDocumentID == document.id,
                       let body = message.body as? [String: Any],
@@ -473,6 +494,7 @@ struct TiptapWebView {
             webView.stopLoading()
             let controller = webView.configuration.userContentController
             controller.removeScriptMessageHandler(forName: "editorState")
+            controller.removeScriptMessageHandler(forName: "editorFeedback")
             controller.removeScriptMessageHandler(forName: "editorSnapshot")
             controller.removeScriptMessageHandler(forName: "editorTableControls")
             controller.removeScriptMessageHandler(forName: "editorImage", contentWorld: .page)

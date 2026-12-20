@@ -513,6 +513,64 @@ test('typing five or six hashes followed by a space creates the matching heading
   editor.destroy()
 })
 
+test('editor feedback follows applied checklist, Markdown, and table actions', () => {
+  const feedback = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorFeedback: { postMessage: event => feedback.push(event) } } }
+  const configuration = { language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} }
+  mountEditor(configuration)
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  editor.view.coordsAtPos = () => ({ top: 0, bottom: 20 })
+  try {
+    bridge.loadDocument('<p>#</p><ul data-type="taskList"><li data-type="taskItem"><p>Milk</p></li></ul>', 'feedback')
+    assert.deepEqual(feedback, [])
+
+    editor.commands.setTextSelection(2)
+    assert.equal(editor.view.someProp('handleTextInput', handler =>
+      handler(editor.view, 2, 2, ' ', () => editor.state.tr.insertText(' ')),
+    ), true)
+    assert.equal(editor.state.doc.firstChild.type.name, 'heading')
+    assert.equal(bridge.execute('setBlockStyle', 'feedback', 2), true)
+
+    const checkbox = editor.view.dom.querySelector('input[type="checkbox"]')
+    checkbox.click()
+    assert.equal(checklistItems(editor)[0].dataset.checked, 'true')
+    checkbox.click()
+    assert.equal(checklistItems(editor)[0].dataset.checked, 'false')
+    checkbox.dispatchEvent(new window.Event('change', { bubbles: true }))
+
+    bridge.loadDocument('<table><tr><td><p>Cell</p></td></tr></table>', 'table-feedback')
+    editor.commands.setTextSelection(textPosition(editor, 'Cell'))
+    editor.view.dom.querySelector('.table-add-row').click()
+    editor.view.dom.querySelector('.table-add-column').click()
+    assert.equal(bridge.execute('addColumnBefore', 'stale', null), false)
+    assert.equal(bridge.execute('addColumnBefore', 'table-feedback', null), true)
+    assert.equal(bridge.execute('deleteColumn', 'table-feedback', null), true)
+    assert.equal(bridge.execute('deleteRow', 'table-feedback', null), true)
+    assert.equal(bridge.execute('deleteTable', 'table-feedback', null), true)
+    assert.equal(bridge.execute('deleteTable', 'table-feedback', null), false)
+    assert.equal(bridge.execute('undo', 'table-feedback', null), true)
+
+    assert.deepEqual(feedback, [
+      { documentID: 'feedback', action: 'markdownShortcutConverted' },
+      { documentID: 'feedback', action: 'checklistToggled' },
+      { documentID: 'feedback', action: 'checklistToggled' },
+      { documentID: 'table-feedback', action: 'tableAxisInserted' },
+      { documentID: 'table-feedback', action: 'tableAxisInserted' },
+      { documentID: 'table-feedback', action: 'tableAxisInserted' },
+      { documentID: 'table-feedback', action: 'tableContentRemoved' },
+      { documentID: 'table-feedback', action: 'tableContentRemoved' },
+      { documentID: 'table-feedback', action: 'tableContentRemoved' },
+    ])
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+    delete window.webkit
+  }
+})
+
 test('confirmed attachments insert into the current document and survive reopening without replacing selected text', async () => {
   const messages = []
   window.editorBridge.editor = null

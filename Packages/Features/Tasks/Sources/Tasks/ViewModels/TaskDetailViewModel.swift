@@ -153,7 +153,7 @@ public final class TaskDetailViewModel {
     private let attachmentRepository: TaskAttachmentRepositoryProtocol
     private let projectRepository: ProjectRepositoryProtocol
     private let toastPresenter: ToastPresenting
-    private let hapticPresenter: HapticFeedbackPresenting
+    let hapticPresenter: HapticFeedbackPresenting
     /// Backs `reminderDeliveryWarning`. Optional, alongside `accountID`, so
     /// tests and any caller that doesn't care about the warning can skip
     /// both — in which case it always reads `nil`.

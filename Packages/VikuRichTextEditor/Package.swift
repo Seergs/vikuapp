@@ -10,16 +10,17 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../VikuDesignSystem"),
+        .package(path: "../VikunjaCore"),
     ],
     targets: [
         .target(
             name: "VikuRichTextEditor",
-            dependencies: ["VikuDesignSystem"],
+            dependencies: ["VikuDesignSystem", "VikunjaCore"],
             resources: [.copy("Resources/Editor"), .process("Resources/Localizable.xcstrings")],
         ),
         .testTarget(
             name: "VikuRichTextEditorTests",
-            dependencies: ["VikuRichTextEditor", "VikuDesignSystem"],
+            dependencies: ["VikuRichTextEditor", "VikuDesignSystem", "VikunjaCore"],
         ),
     ],
 )
