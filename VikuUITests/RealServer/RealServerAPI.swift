@@ -25,6 +25,7 @@ struct RealServerAPI {
         let id: Int
         let title: String
         let done: Bool
+        let priority: Int
     }
 
     struct RequestError: Error, CustomStringConvertible {
@@ -82,6 +83,18 @@ struct RealServerAPI {
 
     func task(id: Int, as account: Account) async throws -> RemoteTask {
         try await send("GET", "tasks/\(id)", token: account.token)
+    }
+
+    /// Changes only `fields`. API v1 replaces the whole task on update, so the
+    /// stored task is read first and the change merged into it.
+    func updateTask(id: Int, _ fields: [String: any Sendable], as account: Account) async throws -> RemoteTask {
+        let stored = try await perform("GET", "tasks/\(id)", body: nil, token: account.token)
+        guard var task = try JSONSerialization.jsonObject(with: stored) as? [String: Any] else {
+            throw RequestError(method: "GET", path: "tasks/\(id)", status: 200, body: "Not a task object")
+        }
+        task.merge(fields.mapValues { $0 as Any }) { _, new in new }
+        let body = try JSONSerialization.data(withJSONObject: task)
+        return try await decode(perform("POST", "tasks/\(id)", body: body, token: account.token))
     }
 
     /// Every task the account can see, done or not.
