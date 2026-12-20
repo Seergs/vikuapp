@@ -225,6 +225,7 @@ private struct RichTextBulletListView: View {
     }
 }
 
+/// Numbered list, flush with the surrounding paragraphs.
 private struct RichTextListView: View {
     let markers: [String]
     let items: [[RichTextBlock]]
@@ -232,14 +233,24 @@ private struct RichTextListView: View {
 
     @Environment(\.vikuPalette) private var palette
 
+    private var widestMarker: String {
+        markers.max { $0.count < $1.count } ?? ""
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: VikuSpacing.xs) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, content in
                 HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.sm) {
-                    Text(markers[index])
-                        .font(baseFont)
-                        .foregroundStyle(palette.textTertiary)
-                        .frame(minWidth: VikuSpacing.md, alignment: .trailing)
+                    // Every marker takes the widest one's width, right-aligned,
+                    // so the widest starts at the paragraph margin and the
+                    // periods (and item text) line up from "9." to "10.".
+                    ZStack(alignment: .trailing) {
+                        Text(verbatim: widestMarker).hidden()
+                        Text(verbatim: markers[index])
+                    }
+                    .font(baseFont)
+                    .monospacedDigit()
+                    .foregroundStyle(palette.textTertiary)
                     RichTextBlocksView(blocks: content, baseFont: baseFont)
                 }
             }
