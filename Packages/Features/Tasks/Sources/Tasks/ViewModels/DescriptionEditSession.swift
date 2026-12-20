@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import Observation
 import VikunjaCore
@@ -221,4 +220,3 @@ final class DescriptionEditSession: Identifiable {
         html == "<p></p>" || html?.isEmpty == true ? nil : html
     }
 }
-#endif

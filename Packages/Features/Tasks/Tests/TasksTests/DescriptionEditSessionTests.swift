@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 @testable import Tasks
 import Testing
@@ -335,4 +334,3 @@ private actor DraftRepository: TaskDescriptionDraftRepositoryProtocol {
         return VikunjaTask(id: taskID, title: "Task", description: draft.html, projectID: 1)
     }
 }
-#endif

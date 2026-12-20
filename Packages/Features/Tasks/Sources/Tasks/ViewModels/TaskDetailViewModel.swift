@@ -340,7 +340,6 @@ public final class TaskDetailViewModel {
         await persist(previous: previous)
     }
 
-    #if DEBUG
     private(set) var descriptionDraftUpdatedAt: Date?
     @ObservationIgnored private var descriptionDraftReadID: UUID?
 
@@ -384,7 +383,6 @@ public final class TaskDetailViewModel {
             updateRelatedTaskIDsCache()
         }
     }
-    #endif
 
     /// The source check rejects a tap from a document replaced since rendering.
     /// Keep only one checkbox write in flight; local persistence normally
@@ -926,7 +924,6 @@ public final class TaskDetailViewModel {
         }
     }
 
-    #if DEBUG
     enum DescriptionImageUploadError: Error {
         case taskNotSynced
         case unreadable
@@ -958,7 +955,6 @@ public final class TaskDetailViewModel {
         }
         return url.absoluteString
     }
-    #endif
 
     /// Only confirmed uploads enter the attachment catalog.
     private func uploadTaskAttachments(
