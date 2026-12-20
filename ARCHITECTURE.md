@@ -768,21 +768,32 @@ starts it on loopback with a brand-new SQLite database:
 | `v2` | 2.9.1 | v2 |
 
 ```sh
-scripts/real_server.sh start v2 3456
-TEST_RUNNER_VIKU_REAL_SERVER_URL=http://127.0.0.1:3456 xcodebuild test \
+eval "$(scripts/real_server.sh start v2 3456 | sed 's/^/export /')"
+TEST_RUNNER_VIKU_REAL_SERVER_URL=$VIKU_REAL_SERVER_URL \
+TEST_RUNNER_VIKU_REAL_SERVER_EXPECTS_API_V2=$VIKU_REAL_SERVER_EXPECTS_API_V2 \
+xcodebuild test \
   -project Viku.xcodeproj -scheme VikuUITests -configuration Debug \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.2' \
   -only-testing:VikuUITests/RealServerConnectionTests \
   -only-testing:VikuUITests/RealServerTaskTests \
   -only-testing:VikuUITests/RealServerOfflineTests \
+  -only-testing:VikuUITests/RealServerCapabilityTests \
   -skipMacroValidation CODE_SIGNING_ALLOWED=NO
 scripts/real_server.sh stop v2
 ```
 
 Without `TEST_RUNNER_VIKU_REAL_SERVER_URL` these tests are skipped, so regular
-UI test runs need no server. A provisioning failure (download, checksum or
-startup) exits the script with status 2, separate from test failures. Server
-logs are in `DerivedData/RealServer/<profile>/server.log`.
+UI test runs need no server. `TEST_RUNNER_VIKU_REAL_SERVER_EXPECTS_API_V2`
+tells the capability tests which behavior the profile should produce; it comes
+from the manifest, never from comparing version strings in tests. A
+provisioning failure (download, checksum or startup) exits the script with
+status 2, separate from test failures. Server logs are in
+`DerivedData/RealServer/<profile>/server.log`.
+
+The `Real-server UI Tests` GitHub workflow runs the same suite. It is manual
+only (`workflow_dispatch`, no schedule or PR trigger); choose `v1`, `v2` or
+`all`. Each profile runs as its own job, and the summary reports whether the
+server started before reporting test results.
 
 Each test registers its own user with a random password through the API, so
 tests stay isolated on the shared server and no secrets live in the repository
@@ -792,7 +803,9 @@ exactly once. Offline tests switch the app's reachability through the same
 loopback control channel as fake-server runs while the server stays up, so any
 request that reaches the server before reconnecting shows up as a failure.
 Conflicts come from editing the task through the API, as another device
-would. The app stores that session in the run directory's file-backed account
+would.
+
+The app keeps these test sessions in the run directory's file-backed account
 store rather than the Keychain: CI builds unsigned, where Keychain access
 groups are unavailable. Keychain storage is covered by `VikuAuth`'s unit tests
 and manual device testing instead. Typed passwords can appear in the test
