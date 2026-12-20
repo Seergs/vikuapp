@@ -68,14 +68,6 @@ public final class TaskDetailViewModel {
         return nil
     }
 
-    public var canRetryCommentsDownload: Bool {
-        guard !commentsAreLocalOnly, !synchronization.isRefreshing, commentsLoadState != .loading else { return false }
-        if case .failure = commentsLoadState {
-            return true
-        }
-        return commentsLastSuccessfulDownloadAt == nil || synchronization.lastRefreshFailureMessage != nil
-    }
-
     var isLoadingComments: Bool {
         commentsLoadState == .idle || commentsLoadState == .loading
             || (synchronization.isRefreshing && commentsLastSuccessfulDownloadAt == nil)
@@ -1287,11 +1279,6 @@ public final class TaskDetailViewModel {
                 await loadAttachments()
             }
         }
-    }
-
-    public func retryCommentsDownload() async {
-        guard canRetryCommentsDownload else { return }
-        await synchronization.refresh(scope: .comments(task.id), reload: { await loadComments() })
     }
 
     public func refresh() async {
