@@ -14,7 +14,19 @@ enum ServerInfoMapper {
             maxFileSizeBytes: MaxFileSizeParser.bytes(from: dto.maxFileSize),
             localAuthEnabled: dto.auth?.local?.enabled ?? true,
             oidcProviders: oidcProviders(from: dto.auth?.openidConnect),
+            frontendURL: frontendURL(from: dto.frontendURL),
         )
+    }
+
+    /// Only an absolute http(s) URL is usable as the base of the OAuth
+    /// authorization page; anything else falls back to the account's base URL.
+    private static func frontendURL(from raw: String?) -> URL? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              url.host?.isEmpty == false
+        else { return nil }
+        return url
     }
 
     /// Drops a provider entry missing a field this client needs to build an

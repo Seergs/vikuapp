@@ -32,6 +32,17 @@ enum VikunjaEndpoints {
         )
     }
 
+    /// Redeems an authorization code from the instance's OAuth authorization
+    /// server (2.3.0+) for an access token and a refresh token. Needs no
+    /// authentication: the code and its PKCE verifier are the credential.
+    static func oauthToken(code: String, request: OAuthAuthorizationRequest) throws -> Endpoint {
+        try .encoding(
+            path: "/api/v1/oauth/token",
+            method: .post,
+            body: OAuthTokenRequestDTO(code: code, request: request),
+        )
+    }
+
     /// Renews a still-valid JWT on pre-2.0 servers — Bearer-authed with that
     /// JWT itself, no body. On v2.0+ servers this rejects user tokens; use
     /// `userTokenRefresh(refreshToken:)` instead.

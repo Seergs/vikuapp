@@ -154,7 +154,7 @@ struct ServerInfoDTOTests {
         #expect(ServerInfoMapper.toDomain(dto).oidcProviders.first?.scope == "openid email profile")
     }
 
-    @Test(arguments: [
+    private static let maxFileSizeCases: [(String, Int)] = [
         ("20MB", 20 * 1024 * 1024),
         ("20 MB", 20 * 1024 * 1024),
         ("20mb", 20 * 1024 * 1024),
@@ -162,7 +162,9 @@ struct ServerInfoDTOTests {
         ("500KB", 500 * 1024),
         ("20MiB", 20 * 1024 * 1024),
         ("1048576", 1_048_576),
-    ])
+    ]
+
+    @Test(arguments: maxFileSizeCases)
     func `parses max file size strings`(input: String, expected: Int) {
         #expect(MaxFileSizeParser.bytes(from: input) == expected)
     }
@@ -175,5 +177,31 @@ struct ServerInfoDTOTests {
     @Test
     func `returns nil when max file size is absent`() {
         #expect(MaxFileSizeParser.bytes(from: nil) == nil)
+    }
+
+    @Test
+    func `maps the frontend url reported by a real server`() throws {
+        let url = try #require(Bundle.module.url(forResource: "server_info_2.3.0", withExtension: "json"))
+        let dto = try JSONDecoder().decode(ServerInfoDTO.self, from: Data(contentsOf: url))
+
+        let info = ServerInfoMapper.toDomain(dto)
+
+        #expect(info.version == "v2.3.0")
+        #expect(info.frontendURL == URL(string: "http://127.0.0.1:3561/"))
+    }
+
+    private static let unusableFrontendURLPayloads: [String] = [
+        #"{"version":"0.24.6"}"#,
+        #"{"version":"2.3.0","frontend_url":""}"#,
+        #"{"version":"2.3.0","frontend_url":"   "}"#,
+        #"{"version":"2.3.0","frontend_url":"/relative/"}"#,
+        #"{"version":"2.3.0","frontend_url":"ftp://files.example.com/"}"#,
+    ]
+
+    @Test(arguments: unusableFrontendURLPayloads)
+    func `leaves the frontend url empty when the server reports none usable`(json: String) throws {
+        let dto = try JSONDecoder().decode(ServerInfoDTO.self, from: Data(json.utf8))
+
+        #expect(ServerInfoMapper.toDomain(dto).frontendURL == nil)
     }
 }

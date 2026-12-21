@@ -11,4 +11,10 @@ public enum VikunjaFeature: Hashable, Sendable {
     /// this isn't a server-reported flag — it's derived from comparing
     /// `VikunjaServerInfo.version` against that minimum.
     case apiV2
+    /// Whether the instance can act as an OAuth 2.0 authorization server for
+    /// native apps (authorization code + PKCE, `/oauth/authorize` and
+    /// `/oauth/token`), available from server version 2.3.0 onward. Like
+    /// `.apiV2`, derived from `VikunjaServerInfo.version`, since `/info`
+    /// doesn't report it.
+    case oauthServer
 }

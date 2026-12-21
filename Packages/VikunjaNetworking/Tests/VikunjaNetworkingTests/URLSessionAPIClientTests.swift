@@ -187,6 +187,15 @@ struct URLSessionAPIClientTests {
         #expect(await provider.supports(.apiV2) == false)
     }
 
+    @Test(arguments: [("v2.3.0", true), ("2.9.1", true), ("2.2.9", false), ("0.24.6", false), ("unknown", false)])
+    func `supports the oauth server from version 2 3 0`(version: String, expected: Bool) async throws {
+        let (session, _) = MockURLProtocol.makeSession(statusCode: 200, body: #"{"version":"\#(version)"}"#)
+        let client = try URLSessionAPIClient(baseURL: #require(URL(string: "https://vikunja.example.com")), session: session)
+        let provider = VikunjaCapabilityProvider(client: client)
+
+        #expect(await provider.supports(.oauthServer) == expected)
+    }
+
     @Test
     func `serverInfo falls back to v2 info when v1 info 404s`() async throws {
         let (session, capture) = MockURLProtocol.makeSession(responses: [
