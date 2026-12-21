@@ -216,6 +216,16 @@ extension VikunjaEndpoints {
         )
     }
 
+    /// Same request/response shape as v1's `oauthToken`; v2 adds an optional
+    /// `$schema` key to the response, which decoding ignores.
+    static func oauthTokenV2(code: String, request: OAuthAuthorizationRequest) throws -> Endpoint {
+        try .encoding(
+            path: "/api/v2/oauth/token",
+            method: .post,
+            body: OAuthTokenRequestDTO(code: code, request: request),
+        )
+    }
+
     /// Same request/response shape as v1's cookie-based refresh. Unlike
     /// `userTokenRenew()` (`/user/token`), which v2 narrows to link-share
     /// tokens only, this path keeps its v1 meaning in v2.
