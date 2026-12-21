@@ -1,8 +1,8 @@
 import Foundation
 
 /// A configured connection to a Vikunja instance. The credential (an API
-/// token, or an opaque password-session blob when `authMethod == .password`)
-/// is never stored here — it lives in the Keychain, referenced by `id`,
+/// token, or an opaque session blob for every other `authMethod`) is never
+/// stored here — it lives in the Keychain, referenced by `id`,
 /// behind `AccountStoreProtocol`.
 public struct InstanceAccount: Identifiable, Hashable, Sendable, Codable {
     /// Which login method produced this account's stored credential.
@@ -10,6 +10,10 @@ public struct InstanceAccount: Identifiable, Hashable, Sendable, Codable {
         case apiToken
         case password
         case oidc
+        /// Signed in through the instance's own sign-in page
+        /// (`OAuthLoginCoordinator`, Vikunja 2.3.0+). The session is stored
+        /// and renewed exactly like a `.password` one.
+        case oauth
     }
 
     public let id: UUID

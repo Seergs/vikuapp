@@ -134,9 +134,9 @@ struct KeychainAccountStoreTests {
             "displayName": .string("Future"),
             "baseURL": .string("https://future.example.com"),
             "createdAt": .int(4_742_000_000_000_000_123),
-            "authMethod": .string("oauth"),
+            "authMethod": .string("passkey"),
             "userID": .int(3),
-            "signInMethod": .string("oauth"),
+            "signInMethod": .string("passkey"),
         ])
     }
 

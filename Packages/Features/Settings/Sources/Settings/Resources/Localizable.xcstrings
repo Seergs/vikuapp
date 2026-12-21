@@ -3520,6 +3520,22 @@
           }
         }
       }
+    },
+    "Instance Sign-In": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instance Sign-In"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicio de sesión de la instancia"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
