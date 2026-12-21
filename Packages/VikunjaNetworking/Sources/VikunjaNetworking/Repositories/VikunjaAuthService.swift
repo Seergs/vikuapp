@@ -65,5 +65,25 @@ public final class VikunjaAuthService: AuthServiceProtocol {
         return AuthSession(token: opaqueToken, user: user)
     }
 
+    public func makeOAuthAuthorizationRequest(
+        frontendURL: URL,
+        clientID: String,
+        redirectURI: URL,
+    ) throws -> OAuthAuthorizationRequest {
+        try OAuthAuthorizationRequestBuilder.make(
+            frontendURL: frontendURL,
+            clientID: clientID,
+            redirectURI: redirectURI,
+        )
+    }
+
+    public func loginWithOAuth(code: String, request: OAuthAuthorizationRequest) async throws -> AuthSession {
+        try await OAuthSessionExchange.login(
+            client: client,
+            endpoint: VikunjaEndpoints.oauthToken(code: code, request: request),
+            v2: false,
+        )
+    }
+
     public func logout() async {}
 }
