@@ -13,6 +13,8 @@ extension InstanceAccount.AuthMethod {
             "person.badge.key.fill"
         case .oidc:
             "person.badge.shield.checkmark.fill"
+        case .oauth:
+            "person.crop.circle.badge.checkmark"
         }
     }
 
@@ -24,6 +26,8 @@ extension InstanceAccount.AuthMethod {
             String(localized: "Username & Password", bundle: .module)
         case .oidc:
             String(localized: "Single Sign-On", bundle: .module)
+        case .oauth:
+            String(localized: "Instance Sign-In", bundle: .module)
         }
     }
 }
