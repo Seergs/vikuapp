@@ -1828,6 +1828,86 @@ struct URLSessionAPIClientTests {
         #expect(request.url?.path == "/api/v2/auth/openid/authentik/callback")
     }
 
+    @Test(arguments: [
+        ("oauth-token", "/api/v1/oauth/token", false),
+        ("oauth-token-v2", "/api/v2/oauth/token", true),
+    ])
+    func `login with oauth redeems the code and stores both tokens`(
+        fixture: String, path: String, v2: Bool,
+    ) async throws {
+        let tokenBody = try Self.fixture(fixture)
+        let (session, capture) = try MockURLProtocol.makeSession(responses: [
+            (statusCode: 200, body: tokenBody),
+            (statusCode: 200, body: Self.fixture("user")),
+        ])
+        let baseURL = try #require(URL(string: "https://vikunja.example.com"))
+        let apiClient = URLSessionAPIClient(baseURL: baseURL, session: session)
+        let service: OAuthCodeRedeeming = v2
+            ? VikunjaAuthServiceV2(client: apiClient, baseURL: baseURL)
+            : VikunjaAuthService(client: apiClient, baseURL: baseURL)
+        let request = try service.makeOAuthAuthorizationRequest(
+            frontendURL: baseURL,
+            clientID: "viku-ios",
+            redirectURI: #require(URL(string: "vikunja-viku://oauth-callback")),
+        )
+
+        let authSession = try await service.loginWithOAuth(code: "auth-code", request: request)
+
+        let expected = try JSONDecoder().decode(OAuthTokenResponseDTO.self, from: Data(tokenBody.utf8))
+        let credential = try JSONDecoder().decode(PasswordSessionCredential.self, from: Data(authSession.token.utf8))
+        #expect(credential.accessToken == expected.accessToken)
+        #expect(credential.refreshToken == expected.refreshToken)
+        #expect(authSession.user.id == 3)
+        let requests = await capture.requests
+        let tokenRequest = try #require(requests.first)
+        #expect(tokenRequest.url?.path == path)
+        #expect(tokenRequest.httpMethod == "POST")
+        #expect(tokenRequest.value(forHTTPHeaderField: "Authorization") == nil)
+        let body = try #require(Self.bodyJSON(of: tokenRequest))
+        #expect(body["grant_type"] as? String == "authorization_code")
+        #expect(body["code"] as? String == "auth-code")
+        #expect(body["code_verifier"] as? String == request.codeVerifier)
+        #expect(requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer \(expected.accessToken)")
+    }
+
+    @Test
+    func `login with oauth surfaces a rejected code as A server error`() async throws {
+        let (session, _) = MockURLProtocol.makeSession(
+            statusCode: 400,
+            body: #"{"code":17004,"message":"The authorization code is invalid or has already been used."}"#,
+        )
+        let baseURL = try #require(URL(string: "https://vikunja.example.com"))
+        let apiClient = URLSessionAPIClient(baseURL: baseURL, session: session)
+        let service = VikunjaAuthService(client: apiClient, baseURL: baseURL)
+        let request = try service.makeOAuthAuthorizationRequest(
+            frontendURL: baseURL,
+            clientID: "viku-ios",
+            redirectURI: #require(URL(string: "vikunja-viku://oauth-callback")),
+        )
+
+        await #expect(throws: VikunjaError.self) {
+            _ = try await service.loginWithOAuth(code: "used-code", request: request)
+        }
+    }
+
+    private static func bodyJSON(of request: URLRequest) -> [String: Any]? {
+        var data = request.httpBody
+        if data == nil, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            var collected = Data()
+            while stream.hasBytesAvailable {
+                let read = stream.read(&buffer, maxLength: buffer.count)
+                guard read > 0 else { break }
+                collected.append(buffer, count: read)
+            }
+            data = collected
+        }
+        guard let data else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
     @Test
     func `login returns the same domain result across v1 AND v2`() async throws {
         for path in ["/api/v1/login", "/api/v2/login"] {
@@ -2743,3 +2823,15 @@ private final class HangingRenewalProtocol: URLProtocol {
         Self.stopped?()
     }
 }
+
+/// The two auth services' OAuth methods, so one test covers both API versions
+/// before the methods join `AuthServiceProtocol`.
+protocol OAuthCodeRedeeming {
+    func makeOAuthAuthorizationRequest(
+        frontendURL: URL, clientID: String, redirectURI: URL,
+    ) throws -> OAuthAuthorizationRequest
+    func loginWithOAuth(code: String, request: OAuthAuthorizationRequest) async throws -> AuthSession
+}
+
+extension VikunjaAuthService: OAuthCodeRedeeming {}
+extension VikunjaAuthServiceV2: OAuthCodeRedeeming {}
