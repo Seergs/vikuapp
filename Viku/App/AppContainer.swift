@@ -580,6 +580,7 @@ final class AppContainer {
     /// Projects use durable boards; saved filters use an online source until cross-project storage is supported.
     func makeKanbanBoardViewModel(project: Project, account: InstanceAccount) -> KanbanBoardViewModel {
         let sync = accountSync(for: account)
+        let cardOrderStore = KanbanCardOrderStore(defaults: defaults, accountID: account.id)
         // Board source selection stays here: Features use the same snapshot/command contract.
         // Replace this adapter with a durable cross-project source when filters gain offline support.
         if project.kind == .savedFilter {
@@ -594,6 +595,7 @@ final class AppContainer {
             )
             return KanbanBoardViewModel(
                 project: project, repository: repository, orderingRepository: repository,
+                cardOrderStore: cardOrderStore,
                 syncTrigger: repository, localData: sync,
                 toastPresenter: toastCenter, hapticPresenter: hapticCenter,
             )
@@ -605,6 +607,7 @@ final class AppContainer {
             project: project,
             repository: repository,
             orderingRepository: repository,
+            cardOrderStore: cardOrderStore,
             syncTrigger: sync,
             localData: sync,
             toastPresenter: toastCenter,
