@@ -62,22 +62,94 @@ struct KeychainAccountStoreTests {
     }
 
     @Test
-    func `an unreadable stored index self heals to no accounts instead of failing every call`() async throws {
+    func `an index that is not readable at all reads as no accounts and is replaced by the next save`() async throws {
         let service = "dev.sergiosuarez.viku.tests.\(UUID().uuidString)"
-        // Simulates data written by an incompatible earlier build (or plain
-        // corruption) — garbage where the account index JSON should be.
+        // Plain corruption: garbage where the account index JSON should be.
         try Keychain.save(Data("not valid json".utf8), service: service, account: "instance-accounts-index")
         let store = KeychainAccountStore(service: service)
 
-        let accounts = try await store.fetchAccounts()
+        #expect(try await store.fetchAccounts().isEmpty)
 
-        #expect(accounts.isEmpty)
-
-        // The unreadable item was dropped, so a fresh save works cleanly
-        // afterward rather than the corruption blocking every future call.
         let account = makeAccount()
         try await store.addAccount(account, token: "secret-token")
         #expect(try await store.fetchAccounts() == [account])
+    }
+
+    @Test
+    func `an account from a newer build is hidden but kept in the keychain`() async throws {
+        let service = "dev.sergiosuarez.viku.tests.\(UUID().uuidString)"
+        let store = KeychainAccountStore(service: service)
+        let known = makeAccount()
+        try await store.addAccount(known, token: "known-token")
+        let future = try appendFutureAccount(service: service)
+        try Keychain.save(Data("future-token".utf8), service: service, account: "instance-token-\(Self.futureID)")
+
+        #expect(try await store.fetchAccounts() == [known])
+        #expect(try await store.activeAccount() == known)
+        #expect(try storedIndex(service: service).contains(future))
+        #expect(try await store.token(forAccountID: Self.futureID) == "future-token")
+    }
+
+    @Test
+    func `saving the index keeps accounts from a newer build untouched`() async throws {
+        let service = "dev.sergiosuarez.viku.tests.\(UUID().uuidString)"
+        let store = KeychainAccountStore(service: service)
+        let known = makeAccount()
+        try await store.addAccount(known, token: "known-token")
+        let future = try appendFutureAccount(service: service)
+
+        let added = makeAccount(displayName: "Work")
+        try await store.addAccount(added, token: "work-token")
+        var renamed = known
+        renamed.displayName = "Renamed"
+        try await store.updateAccount(renamed, token: nil)
+        try await store.removeAccount(id: added.id)
+
+        #expect(try await store.fetchAccounts() == [renamed])
+        #expect(try storedIndex(service: service).contains(future))
+    }
+
+    @Test
+    func `an index with only accounts from a newer build keeps them when a new account is added`() async throws {
+        let service = "dev.sergiosuarez.viku.tests.\(UUID().uuidString)"
+        let future = Self.futureAccountJSON()
+        try Keychain.save(JSONEncoder().encode([future]), service: service, account: "instance-accounts-index")
+        let store = KeychainAccountStore(service: service)
+
+        #expect(try await store.fetchAccounts().isEmpty)
+
+        let account = makeAccount()
+        try await store.addAccount(account, token: "secret-token")
+        #expect(try await store.fetchAccounts() == [account])
+        #expect(try storedIndex(service: service).contains(future))
+    }
+
+    private static let futureID = UUID()
+
+    /// An index element as a newer build might write it: an auth method this
+    /// build doesn't know, plus a field it has never seen.
+    private static func futureAccountJSON() -> JSONValue {
+        .object([
+            "id": .string(futureID.uuidString),
+            "displayName": .string("Future"),
+            "baseURL": .string("https://future.example.com"),
+            "createdAt": .int(4_742_000_000_000_000_123),
+            "authMethod": .string("oauth"),
+            "userID": .int(3),
+            "signInMethod": .string("oauth"),
+        ])
+    }
+
+    private func storedIndex(service: String) throws -> [JSONValue] {
+        let data = try #require(try Keychain.read(service: service, account: "instance-accounts-index"))
+        return try JSONDecoder().decode([JSONValue].self, from: data)
+    }
+
+    private func appendFutureAccount(service: String) throws -> JSONValue {
+        let future = Self.futureAccountJSON()
+        let index = try storedIndex(service: service) + [future]
+        try Keychain.save(JSONEncoder().encode(index), service: service, account: "instance-accounts-index")
+        return future
     }
 
     @Test

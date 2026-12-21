@@ -175,14 +175,14 @@ public actor KeychainAccountStore: AccountStoreProtocol {
             return
         }
 
-        let accounts = try decoder.decode([InstanceAccount].self, from: legacyIndexData)
+        let entries = try decoder.decode([AccountIndexEntry].self, from: legacyIndexData)
         try Keychain.save(legacyIndexData, service: service, account: indexAccount, accessGroup: group)
 
         if let activeData = try Keychain.read(service: service, account: activeAccountItem, accessGroup: nil) {
             try Keychain.save(activeData, service: service, account: activeAccountItem, accessGroup: group)
         }
-        for account in accounts {
-            let item = tokenItem(for: account.id)
+        for id in entries.compactMap({ $0.account?.id ?? $0.unreadableAccountID }) {
+            let item = tokenItem(for: id)
             if let tokenData = try Keychain.read(service: service, account: item, accessGroup: nil) {
                 try Keychain.save(tokenData, service: service, account: item, accessGroup: group)
             }
@@ -239,22 +239,23 @@ public actor KeychainAccountStore: AccountStoreProtocol {
         try Keychain.delete(service: service, account: account, accessGroup: activeAccessGroup())
     }
 
-    /// A stored index that can't be decoded (corrupted, or written by an
-    /// incompatible earlier build of the app) is treated as "no accounts"
-    /// rather than left to fail every future account operation — the
-    /// unreadable item is dropped so the next save starts clean.
+    /// Elements this build can't decode (usually written by a newer build of
+    /// the app) are hidden but left in the keychain, and `saveIndex` writes
+    /// them back, so opening an older build never loses accounts. An index
+    /// that isn't readable at all reads as "no accounts" and is replaced by
+    /// the next save.
     private func loadIndex() throws -> [InstanceAccount] {
+        try loadIndexEntries().compactMap(\.account)
+    }
+
+    private func loadIndexEntries() throws -> [AccountIndexEntry] {
         guard let data = try read(account: indexAccount) else { return [] }
-        do {
-            return try decoder.decode([InstanceAccount].self, from: data)
-        } catch {
-            try? delete(account: indexAccount)
-            return []
-        }
+        return (try? decoder.decode([AccountIndexEntry].self, from: data)) ?? []
     }
 
     private func saveIndex(_ accounts: [InstanceAccount]) throws {
-        try save(encoder.encode(accounts), account: indexAccount)
+        let preserved = try loadIndexEntries().filter { $0.account == nil }
+        try save(encoder.encode(accounts.map(AccountIndexEntry.account) + preserved), account: indexAccount)
     }
 
     private func readActiveAccountID() throws -> UUID? {
