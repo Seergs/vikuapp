@@ -16,6 +16,22 @@ public protocol AuthServiceProtocol: Sendable {
     /// returned `AuthSession.token` is the same opaque persisted-credential
     /// shape `login(_:)` returns; see its doc comment.
     func loginWithOIDC(provider: OIDCProvider, code: String, redirectURI: URL) async throws -> AuthSession
+    /// Starts a sign-in through the instance's own OAuth authorization
+    /// server (`VikunjaFeature.oauthServer`): generates this attempt's PKCE
+    /// verifier and `state`, and builds the authorization page URL under
+    /// `frontendURL` (the instance's web frontend, which hosts that page).
+    /// No network call; callers check the capability first.
+    func makeOAuthAuthorizationRequest(
+        frontendURL: URL,
+        clientID: String,
+        redirectURI: URL,
+    ) throws -> OAuthAuthorizationRequest
+    /// Redeems the authorization `code` the instance returned for `request`
+    /// for a Vikunja session. The returned `AuthSession.token` is the same
+    /// opaque persisted-credential shape `login(_:)` returns, and renews
+    /// through the same refresh path: the server backs an OAuth sign-in with
+    /// an ordinary session.
+    func loginWithOAuth(code: String, request: OAuthAuthorizationRequest) async throws -> AuthSession
     func logout() async
 }
 

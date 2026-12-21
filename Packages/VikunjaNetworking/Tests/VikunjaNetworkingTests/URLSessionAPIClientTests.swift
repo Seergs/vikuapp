@@ -1842,7 +1842,7 @@ struct URLSessionAPIClientTests {
         ])
         let baseURL = try #require(URL(string: "https://vikunja.example.com"))
         let apiClient = URLSessionAPIClient(baseURL: baseURL, session: session)
-        let service: OAuthCodeRedeeming = v2
+        let service: AuthServiceProtocol = v2
             ? VikunjaAuthServiceV2(client: apiClient, baseURL: baseURL)
             : VikunjaAuthService(client: apiClient, baseURL: baseURL)
         let request = try service.makeOAuthAuthorizationRequest(
@@ -2823,15 +2823,3 @@ private final class HangingRenewalProtocol: URLProtocol {
         Self.stopped?()
     }
 }
-
-/// The two auth services' OAuth methods, so one test covers both API versions
-/// before the methods join `AuthServiceProtocol`.
-protocol OAuthCodeRedeeming {
-    func makeOAuthAuthorizationRequest(
-        frontendURL: URL, clientID: String, redirectURI: URL,
-    ) throws -> OAuthAuthorizationRequest
-    func loginWithOAuth(code: String, request: OAuthAuthorizationRequest) async throws -> AuthSession
-}
-
-extension VikunjaAuthService: OAuthCodeRedeeming {}
-extension VikunjaAuthServiceV2: OAuthCodeRedeeming {}

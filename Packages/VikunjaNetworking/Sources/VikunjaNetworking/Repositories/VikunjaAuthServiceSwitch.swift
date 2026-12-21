@@ -35,5 +35,19 @@ final class VikunjaAuthServiceSwitch: AuthServiceProtocol {
         try await resolve().loginWithOIDC(provider: provider, code: code, redirectURI: redirectURI)
     }
 
+    /// No network call and no version difference: the authorization page is
+    /// the same for both API versions.
+    func makeOAuthAuthorizationRequest(
+        frontendURL: URL,
+        clientID: String,
+        redirectURI: URL,
+    ) throws -> OAuthAuthorizationRequest {
+        try v1.makeOAuthAuthorizationRequest(frontendURL: frontendURL, clientID: clientID, redirectURI: redirectURI)
+    }
+
+    func loginWithOAuth(code: String, request: OAuthAuthorizationRequest) async throws -> AuthSession {
+        try await resolve().loginWithOAuth(code: code, request: request)
+    }
+
     func logout() async {}
 }
