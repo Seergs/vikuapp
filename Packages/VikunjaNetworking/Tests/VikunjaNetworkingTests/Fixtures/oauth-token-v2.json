@@ -1,0 +1,7 @@
+{
+  "$schema": "http://127.0.0.1:3562/api/v2/schemas/TokenResponse.json",
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3OTc4MDc0MzcsImlhdCI6MTc5NzgwNjgzNywiaWQiOjEsImlzX2FkbWluIjpmYWxzZSwianRpIjoiNzZlNDNjOGItYjFhYy00MTU2LWI4MzgtNTMyYzMwYWJiZGY5Iiwic2lkIjoiYmE5YmMwNWMtYWFhZi00YmJiLWEwYWYtMGRlYjdhNDFjMWZjIiwidHlwZSI6MSwidXNlcm5hbWUiOiJvYXV0aHVzZXIifQ.HcrYnFFEI7DSjspy3g9fZbKB2Q8C0TU6nSWnH_bHZMc",
+  "token_type": "bearer",
+  "expires_in": 600,
+  "refresh_token": "9feeee3ac62184fd7526aa33a363c943f019f54e2a1eeee09538f343a4c3302bfd50ff5d523233927490d563780f77e198e229f0cf3e34e2288558a5fd6917e5901d1c4052870a11095009f3501c07c47168fb8c46fbc28f487a26cfcfdb6a9f796c759d41077a1f8ace91957ad666ef77c3cdf4c7ecd3385f2920f35f323a6a"
+}
