@@ -131,9 +131,6 @@ public struct KanbanBoardView: View {
                     boardPicker(catalog)
                 }
                 Spacer()
-                if loadingPresentation.isVisible, !showsLoadingInContent {
-                    ProgressView()
-                }
             }
             .padding(.horizontal, VikuSpacing.md)
             if showsLoadingInContent {
