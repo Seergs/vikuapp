@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feat/new-description-editor
+      - feat/sign-in-revamp
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
