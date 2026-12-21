@@ -74,6 +74,7 @@ final class FakeAccountStore: AccountStoreProtocol, @unchecked Sendable {
 struct FakeCapabilityProvider: CapabilityProvider {
     var result: Result<VikunjaServerInfo, VikunjaError>
     var supportsLocalAuth = false
+    var supportsOAuth = false
 
     func serverInfo() async throws -> VikunjaServerInfo {
         try result.get()
@@ -83,6 +84,8 @@ struct FakeCapabilityProvider: CapabilityProvider {
         switch feature {
         case .localAuth:
             supportsLocalAuth
+        case .oauthServer:
+            supportsOAuth
         default:
             false
         }
@@ -117,8 +120,10 @@ final class FakeAuthService: AuthServiceProtocol, @unchecked Sendable {
         )
     }
 
+    var oauthResult: Result<AuthSession, VikunjaError> = .failure(.unauthorized)
+
     func loginWithOAuth(code _: String, request _: OAuthAuthorizationRequest) async throws -> AuthSession {
-        throw VikunjaError.unauthorized
+        try oauthResult.get()
     }
 
     func logout() async {}
@@ -136,17 +141,33 @@ final class FakeOIDCAuthenticating: OIDCAuthenticating, @unchecked Sendable {
     }
 }
 
+/// Answers every sign-in page with a callback carrying a code and the
+/// `FakeAuthService` request's state.
+final class FakeOAuthAuthorizer: OAuthAuthorizing, @unchecked Sendable {
+    func authorize(url _: URL, callbackScheme: String) async throws -> URL {
+        guard let callback = URL(string: "\(callbackScheme)://oauth-callback?code=the-code&state=state") else {
+            throw OAuthAuthError.missingAuthorizationCode
+        }
+        return callback
+    }
+
+    func cancel() {}
+}
+
 final class FakeInstanceClientFactory: InstanceClientFactoryProtocol, @unchecked Sendable {
     var result: Result<VikunjaServerInfo, VikunjaError> = .success(
         VikunjaServerInfo(version: "0.24.6", caldavEnabled: false, totpEnabled: false, registrationEnabled: false),
     )
     var supportsLocalAuth = false
+    var supportsOAuth = false
     let authService = FakeAuthService()
     private(set) var requestedBaseURLs: [URL] = []
 
     func makeCapabilityProvider(baseURL: URL) -> CapabilityProvider {
         requestedBaseURLs.append(baseURL)
-        return FakeCapabilityProvider(result: result, supportsLocalAuth: supportsLocalAuth)
+        return FakeCapabilityProvider(
+            result: result, supportsLocalAuth: supportsLocalAuth, supportsOAuth: supportsOAuth,
+        )
     }
 
     func makeAuthService(baseURL _: URL) -> AuthServiceProtocol {

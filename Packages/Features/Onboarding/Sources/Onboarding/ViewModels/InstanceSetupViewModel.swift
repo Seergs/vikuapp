@@ -6,7 +6,9 @@ import VikunjaCore
 /// address (a bare domain or a full URL, either works) and connects either
 /// with an API token or, when the instance reports local auth is enabled,
 /// with a username and password (plus a TOTP code, if that account has
-/// two-factor enabled), or via one of the instance's OIDC providers. On save,
+/// two-factor enabled), or via one of the instance's OIDC providers. An
+/// instance with its own sign-in page (2.3.0+) replaces username & password
+/// and OIDC with that page; the core decides which options apply. On save,
 /// the address is normalized and probed with `GET /api/v1/info` to confirm
 /// it's really a Vikunja instance before the connection is persisted and made
 /// active.
@@ -29,6 +31,7 @@ public final class InstanceSetupViewModel {
         clientFactory: InstanceClientFactoryProtocol,
         oidcAuthenticator: OIDCAuthenticating,
         oidcRedirectURI: URL,
+        oauthClient: OAuthClientConfiguration? = nil,
     ) {
         self.accountStore = accountStore
         self.core = ConnectionEditorCore(
@@ -37,6 +40,7 @@ public final class InstanceSetupViewModel {
             clientFactory: clientFactory,
             oidcAuthenticator: oidcAuthenticator,
             oidcRedirectURI: oidcRedirectURI,
+            oauthClient: oauthClient,
         )
         core.onStored = { [weak self] _ in
             self?.core.resetInputs()
@@ -92,12 +96,23 @@ public final class InstanceSetupViewModel {
         core.savedAccount
     }
 
-    public var localAuthAvailable: Bool {
-        core.localAuthAvailable
+    /// Whether to show the instance sign-in as the main way in. When `true`,
+    /// `offersPassword` and `offeredOIDCProviders` are off and the API token
+    /// is the only alternative.
+    public var offersOAuth: Bool {
+        core.offersOAuth
     }
 
-    public var oidcProviders: [OIDCProvider] {
-        core.oidcProviders
+    public var offersPassword: Bool {
+        core.offersPassword
+    }
+
+    public var offeredOIDCProviders: [OIDCProvider] {
+        core.offeredOIDCProviders
+    }
+
+    public var canSignInWithOAuth: Bool {
+        core.canSignInWithOAuth
     }
 
     public var awaitingTOTP: Bool {
@@ -138,6 +153,10 @@ public final class InstanceSetupViewModel {
 
     public func signInWithOIDC(_ provider: OIDCProvider) async {
         await core.signInWithOIDC(provider)
+    }
+
+    public func signInWithOAuth() async {
+        await core.signInWithOAuth()
     }
 
     public func saveConnection() async {

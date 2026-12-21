@@ -9,6 +9,9 @@ public struct InstanceSetupView: View {
     @State private var viewModel: InstanceSetupViewModel
     @State private var isTokenVisible = false
     @State private var isPasswordVisible = false
+    /// Reveals the API token field under the instance sign-in, the one
+    /// alternative kept when the instance has its own sign-in page.
+    @State private var isUsingAPIToken = false
     @FocusState private var isTOTPFocused: Bool
     @Environment(\.vikuPalette) private var palette
     private let onConnectionSaved: (InstanceAccount) -> Void
@@ -39,7 +42,7 @@ public struct InstanceSetupView: View {
                 header
                 fields
 
-                if viewModel.credentialMode != .oidc {
+                if showsTestConnection {
                     testConnectionButton
                 }
 
@@ -47,7 +50,7 @@ public struct InstanceSetupView: View {
                     statusBanner(text: statusText, isSuccess: viewModel.validationState == .success)
                 }
 
-                if viewModel.credentialMode != .oidc {
+                if showsSave {
                     saveButton
                 }
             }
@@ -135,16 +138,79 @@ public struct InstanceSetupView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            AuthMethodAccordion(
-                expanded: $viewModel.credentialMode,
-                isPasswordEnabled: viewModel.localAuthAvailable,
-                isOIDCEnabled: !viewModel.oidcProviders.isEmpty,
-                apiToken: { apiTokenField },
-                password: { passwordFields },
-                oidc: { oidcProvidersSection },
-            )
+            if viewModel.offersOAuth {
+                instanceSignInSection
+                    .transition(.opacity)
+            } else {
+                AuthMethodAccordion(
+                    expanded: $viewModel.credentialMode,
+                    isPasswordEnabled: viewModel.offersPassword,
+                    isOIDCEnabled: !viewModel.offeredOIDCProviders.isEmpty,
+                    apiToken: { apiTokenField },
+                    password: { passwordFields },
+                    oidc: { oidcProvidersSection },
+                )
+                .transition(.opacity)
+            }
         }
         .animation(.smooth(duration: 0.28), value: viewModel.urlUsesInsecureScheme)
+        .animation(.smooth(duration: 0.28), value: viewModel.offersOAuth)
+    }
+
+    /// The instance's own sign-in page, offered instead of the access-method
+    /// cards when the instance has one: it handles password, single sign-on
+    /// and two-factor itself. An API token stays one tap away.
+    private var instanceSignInSection: some View {
+        VStack(alignment: .leading, spacing: VikuSpacing.md) {
+            Button {
+                Task { await viewModel.signInWithOAuth() }
+            } label: {
+                Text("Sign In", bundle: .module)
+                    .font(VikuFont.body)
+                    .fontWeight(.bold)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, VikuSpacing.md + VikuSpacing.xs)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(palette.brandForeground)
+            .background(palette.brand, in: RoundedRectangle(cornerRadius: VikuRadius.md, style: .continuous))
+            .opacity(viewModel.canSignInWithOAuth ? 1 : 0.4)
+            .disabled(!viewModel.canSignInWithOAuth)
+            .accessibilityIdentifier("onboarding.signIn")
+
+            Text("You'll finish signing in on your instance's own page.", bundle: .module)
+                .font(VikuFont.caption)
+                .foregroundStyle(palette.textSecondary)
+
+            Button {
+                withAnimation(.smooth(duration: 0.28)) { isUsingAPIToken.toggle() }
+            } label: {
+                Text(isUsingAPIToken
+                    ? String(localized: "Hide API token", bundle: .module)
+                    : String(localized: "Use an API token instead", bundle: .module))
+                    .font(VikuFont.footnote)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(palette.brand)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("onboarding.useAPIToken")
+
+            if isUsingAPIToken {
+                apiTokenField
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    /// Testing the connection is how the access-method cards learn what the
+    /// server offers; the instance sign-in checks the server itself.
+    private var showsTestConnection: Bool {
+        !viewModel.offersOAuth && viewModel.credentialMode != .oidc
+    }
+
+    private var showsSave: Bool {
+        viewModel.offersOAuth ? isUsingAPIToken : viewModel.credentialMode != .oidc
     }
 
     private var insecureConnectionToggle: some View {
@@ -181,7 +247,7 @@ public struct InstanceSetupView: View {
                 .font(VikuFont.caption)
                 .foregroundStyle(palette.textSecondary)
 
-            ForEach(viewModel.oidcProviders) { provider in
+            ForEach(viewModel.offeredOIDCProviders) { provider in
                 oidcProviderButton(provider)
             }
         }
