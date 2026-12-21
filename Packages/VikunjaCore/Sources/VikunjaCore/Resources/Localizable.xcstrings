@@ -392,6 +392,54 @@
           }
         }
       }
+    },
+    "Couldn't open your instance's sign-in page. Try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open your instance's sign-in page. Try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir la página de inicio de sesión de tu instancia. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "This instance doesn't offer signing in through its own page. Use an API token instead.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This instance doesn't offer signing in through its own page. Use an API token instead."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta instancia no permite iniciar sesión desde su propia página. Usa un token de API."
+          }
+        }
+      }
+    },
+    "Sign-in didn't finish. Try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in didn't finish. Try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El inicio de sesión no terminó. Inténtalo de nuevo."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

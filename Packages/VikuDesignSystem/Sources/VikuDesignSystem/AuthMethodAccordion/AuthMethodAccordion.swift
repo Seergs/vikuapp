@@ -103,6 +103,9 @@ public struct AuthMethodAccordion<APIToken: View, Password: View, OIDC: View>: V
         case .apiToken: true
         case .password: isPasswordEnabled
         case .oidc: isOIDCEnabled
+        // The instance's own sign-in page is a separate action on the
+        // forms, never one of these cards.
+        case .oauth: false
         }
     }
 
@@ -112,6 +115,7 @@ public struct AuthMethodAccordion<APIToken: View, Password: View, OIDC: View>: V
         case .apiToken: apiTokenContent
         case .password: passwordContent
         case .oidc: oidcContent
+        case .oauth: EmptyView()
         }
     }
 
