@@ -439,13 +439,20 @@ private struct TiptapBlockStylePreview: View, Sendable {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: VikuRadius.sm)
-        Button(action: action) {
+        // The current style is usually unavailable as a conversion target (a
+        // paragraph can't become a paragraph), but it must still read as the
+        // selection rather than as a dimmed, disabled option.
+        let dimmed = !enabled && !selected
+        Button {
+            if !selected {
+                action()
+            }
+        } label: {
             style.preview
                 .font(style.previewFont)
                 .padding(.horizontal, VikuSpacing.md)
                 .frame(minHeight: VikuSpacing.xxl)
                 .foregroundStyle(selected ? palette.brand : palette.textPrimary)
-                .background(selected ? palette.brand.opacity(0.15) : .clear, in: shape)
                 .background(palette.textPrimary.opacity(0.07), in: shape)
                 .overlay {
                     if selected {
@@ -455,8 +462,8 @@ private struct TiptapBlockStylePreview: View, Sendable {
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .opacity(enabled ? 1 : 0.45)
-        .disabled(!enabled)
+        .opacity(dimmed ? 0.45 : 1)
+        .disabled(dimmed)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
