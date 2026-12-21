@@ -1533,6 +1533,30 @@ second, then remains visible for at least one second without delaying the sync.
 New connections and onboarding keep their initial-download lifecycle. Changing
 server/user identity remains separate work (VIKU-234).
 
+## OAuth sign-in
+
+Vikunja 2.3.0 and later can act as an OAuth 2.0 authorization server for
+native apps (authorization code + PKCE). `VikunjaFeature.oauthServer` reports
+it from the server version. `OAuthLoginCoordinator` (`VikunjaCore`) runs the
+flow: `AuthServiceProtocol.makeOAuthAuthorizationRequest` builds the
+authorization page URL under the instance's `frontend_url` (falling back to
+the account base URL), `OAuthAuthorizing` (`OAuthWebAuthenticator` in
+`VikuAuth`, an `ASWebAuthenticationSession`) opens it, and
+`AuthServiceProtocol.loginWithOAuth` redeems the code at `/oauth/token`.
+
+The person signs in on the instance's own page with whatever it offers
+(password, LDAP, an OpenID Connect provider, two-factor), so the app needs no
+per-provider setup and admins register no redirect URI. Vikunja has no client
+registration: the client ID is a fixed `viku-ios`, and the redirect URI must
+use a `vikunja-` prefixed scheme (`vikunja-viku://oauth-callback`).
+
+The server backs an OAuth sign-in with an ordinary session, and its refresh
+token is accepted by `/user/token/refresh`. The result is therefore stored as
+the same `PasswordSessionCredential` and renewed by `PasswordSessionRefresher`
+unchanged; existing password and OIDC sessions keep working as they are.
+Sign-in needs a connection; older servers keep the password, OIDC and API
+token options.
+
 ## Fixed connection identity
 
 An existing connection keeps its normalized base URL and server-local user ID.
