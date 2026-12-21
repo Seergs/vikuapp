@@ -4,6 +4,7 @@ import VikunjaCore
 /// Features query `supports(_:)` instead of comparing versions by hand.
 public actor VikunjaCapabilityProvider: CapabilityProvider {
     private static let minimumAPIV2Version = ServerVersion(major: 2, minor: 4, patch: 0)
+    private static let minimumOAuthServerVersion = ServerVersion(major: 2, minor: 3, patch: 0)
 
     private let client: APIClient
     private var cachedInfo: VikunjaServerInfo?
@@ -70,6 +71,9 @@ public actor VikunjaCapabilityProvider: CapabilityProvider {
         case .apiV2:
             guard let version = ServerVersion(info.version) else { return false }
             return version >= Self.minimumAPIV2Version
+        case .oauthServer:
+            guard let version = ServerVersion(info.version) else { return false }
+            return version >= Self.minimumOAuthServerVersion
         }
     }
 }
