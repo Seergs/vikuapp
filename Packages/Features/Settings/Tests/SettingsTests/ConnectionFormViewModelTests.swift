@@ -29,9 +29,67 @@ struct ConnectionFormViewModelTests {
             toastPresenter: toastPresenter,
             oidcAuthenticator: oidcAuthenticator,
             oidcRedirectURI: URL(string: "viku://oidc-callback")!,
+            oauthClient: OAuthClientConfiguration(
+                authorizer: FakeOAuthAuthorizer(),
+                clientID: "viku-ios",
+                redirectURI: URL(string: "vikunja-viku://oauth-callback")!,
+            ),
             onActiveAccountChanged: onActiveAccountChanged,
             onCredentialsStored: onCredentialsStored,
         )
+    }
+
+    private func makeOAuthFactory() -> FakeInstanceClientFactory {
+        let factory = FakeInstanceClientFactory()
+        factory.supportsLocalAuth = true
+        factory.supportsOAuth = true
+        factory.authService.oauthResult = .success(
+            AuthSession(token: "oauth-blob", user: User(id: 1, username: "sergio")),
+        )
+        return factory
+    }
+
+    @Test
+    func `signing in again through the instance moves the connection to oauth and registers recovery`() async throws {
+        let store = FakeAccountStore()
+        let account = InstanceAccount(
+            displayName: "Home", baseURL: URL(string: "https://tasks.example.com") ?? URL(filePath: "/"),
+            authMethod: .password, needsReauthentication: true, userID: 1, username: "sergio",
+        )
+        try await store.addAccount(account, token: "old-blob")
+        let toasts = FakeToastPresenter()
+        var recovered: [InstanceAccount] = []
+        let viewModel = makeViewModel(
+            mode: .edit(account), store: store, factory: makeOAuthFactory(), toastPresenter: toasts,
+            onCredentialsStored: { recovered.append($0) },
+        )
+        viewModel.isReauthenticating = true
+        await viewModel.checkLocalAuthAvailability()
+        #expect(viewModel.offersOAuth)
+
+        await viewModel.signInWithOAuth()
+
+        let stored = try #require(store.accounts.first)
+        #expect(stored.id == account.id)
+        #expect(stored.authMethod == .oauth)
+        #expect(!stored.needsReauthentication)
+        #expect(recovered.map(\.id) == [account.id])
+    }
+
+    @Test
+    func `instance sign-in does nothing until the person chooses to sign in again`() async throws {
+        let store = FakeAccountStore()
+        let account = InstanceAccount(
+            displayName: "Home", baseURL: URL(string: "https://tasks.example.com") ?? URL(filePath: "/"),
+            authMethod: .password, userID: 1, username: "sergio",
+        )
+        try await store.addAccount(account, token: "old-blob")
+        let viewModel = makeViewModel(mode: .edit(account), store: store, factory: makeOAuthFactory())
+
+        await viewModel.signInWithOAuth()
+
+        #expect(store.accounts.first?.authMethod == .password)
+        #expect(viewModel.savedAccount == nil)
     }
 
     @Test(arguments: [InstanceAccount.AuthMethod.apiToken, .password, .oidc])
@@ -376,7 +434,7 @@ struct ConnectionFormViewModelTests {
 
         await viewModel.checkLocalAuthAvailability()
 
-        #expect(viewModel.localAuthAvailable == true)
+        #expect(viewModel.offersPassword == true)
         #expect(viewModel.validationState == .idle)
     }
 
@@ -484,7 +542,7 @@ struct ConnectionFormViewModelTests {
 
         await viewModel.checkLocalAuthAvailability()
 
-        #expect(viewModel.oidcProviders == [Self.oidcProvider])
+        #expect(viewModel.offeredOIDCProviders == [Self.oidcProvider])
     }
 
     @Test
@@ -503,15 +561,15 @@ struct ConnectionFormViewModelTests {
         let viewModel = makeViewModel(mode: .create, factory: factory)
         viewModel.urlText = "tasks.example.com"
         await viewModel.checkLocalAuthAvailability()
-        #expect(viewModel.localAuthAvailable == true)
-        #expect(viewModel.oidcProviders == [Self.oidcProvider])
+        #expect(viewModel.offersPassword == true)
+        #expect(viewModel.offeredOIDCProviders == [Self.oidcProvider])
 
         factory.result = .failure(.network("unreachable"))
         viewModel.urlText = "tasks.broken.example"
         await viewModel.checkLocalAuthAvailability()
 
-        #expect(viewModel.localAuthAvailable == false)
-        #expect(viewModel.oidcProviders.isEmpty)
+        #expect(viewModel.offersPassword == false)
+        #expect(viewModel.offeredOIDCProviders.isEmpty)
     }
 
     @Test
