@@ -12,7 +12,8 @@ public enum ConnectionEditorPhase: Equatable, Sendable {
 /// Drives the "add/edit a connection" form shared by `Features/Onboarding`
 /// (first-run, no accounts yet) and `Features/Settings` (add, edit, or delete
 /// an account). Both features can't depend on each other, so the fields,
-/// validation, and the probe/OIDC/password/save flows live here, next to
+/// validation, the sign-in options to offer, and the probe/OAuth/OIDC/
+/// password/save flows live here, next to
 /// `PasswordLoginCoordinator`, and each feature's view model is a thin wrapper
 /// that adds only what's specific to it (Onboarding: reload the saved-account
 /// list; Settings: `mode`, delete, toast + active-account notification).
@@ -20,6 +21,10 @@ public enum ConnectionEditorPhase: Equatable, Sendable {
 /// Whether the save adds a new account or updates an existing one is decided
 /// by `editingAccount`: `nil` adds, non-`nil` updates that account in place.
 /// Post-save side effects a wrapper needs go in `onStored`.
+///
+/// Which sign-in options a form shows is decided here (`offersOAuth`,
+/// `offersPassword`, `offeredOIDCProviders`), not in the views, so a form can
+/// be redesigned without re-implementing that policy.
 @MainActor
 @Observable
 public final class ConnectionEditorCore {
@@ -53,6 +58,11 @@ public final class ConnectionEditorCore {
     /// the "or continue with…" section entirely rather than showing it
     /// disabled, since unlike password there's no single toggle to disable.
     public private(set) var oidcProviders: [OIDCProvider] = []
+    /// Whether the probed server has its own OAuth sign-in page (2.3.0+) —
+    /// known only after a probe has resolved, same timing as
+    /// `localAuthAvailable`. A raw server fact: whether the form offers it is
+    /// `offersOAuth`.
+    public private(set) var oauthAvailable = false
     /// Set when a password login was rejected pending a TOTP code — the view
     /// reveals a code field and the save retries with it filled in.
     public private(set) var awaitingTOTP = false
@@ -69,24 +79,32 @@ public final class ConnectionEditorCore {
     private let clientFactory: InstanceClientFactoryProtocol
     private let oidcAuthenticator: OIDCAuthenticating
     private let oidcRedirectURI: URL
+    private let oauthClient: OAuthClientConfiguration?
 
+    /// - Parameter oauthClient: Enables signing in through the instance's
+    ///   own sign-in page. `nil` never offers it, whatever the server
+    ///   supports.
     public init(
         editingAccount: InstanceAccount?,
         accountStore: AccountStoreProtocol,
         clientFactory: InstanceClientFactoryProtocol,
         oidcAuthenticator: OIDCAuthenticating,
         oidcRedirectURI: URL,
+        oauthClient: OAuthClientConfiguration? = nil,
     ) {
         self.editingAccount = editingAccount
         self.accountStore = accountStore
         self.clientFactory = clientFactory
         self.oidcAuthenticator = oidcAuthenticator
         self.oidcRedirectURI = oidcRedirectURI
+        self.oauthClient = oauthClient
 
         if let editingAccount {
             self.displayName = editingAccount.displayName
             self.urlText = editingAccount.baseURL.absoluteString
-            self.credentialMode = editingAccount.authMethod
+            // The instance's sign-in page is its own action, not a
+            // credential the form edits, so it has no `credentialMode`.
+            self.credentialMode = editingAccount.authMethod == .oauth ? .apiToken : editingAccount.authMethod
             self.username = editingAccount.username ?? ""
             self.allowInsecureConnection = editingAccount.baseURL.scheme?.lowercased() == "http"
         }
@@ -107,6 +125,10 @@ public final class ConnectionEditorCore {
             // `credentialMode` is `.oidc` only while that card is expanded;
             // OIDC sign-in is its own action (`signInWithOIDC`), and the view
             // hides the save button entirely in this case.
+            return false
+        case .oauth:
+            // Never a `credentialMode` (see `init`); `signInWithOAuth()`
+            // is its own action.
             return false
         }
     }
@@ -130,6 +152,32 @@ public final class ConnectionEditorCore {
         !trimmedDisplayName.isEmpty && !trimmedURLText.isEmpty && !isSaving
     }
 
+    /// Whether the form offers the instance's own sign-in page. When it
+    /// does, that page is the main way to sign in and replaces username &
+    /// password and OIDC (`offersPassword`, `offeredOIDCProviders`): the page
+    /// itself offers those, plus two-factor and anything else the instance
+    /// has configured, so repeating them in the app would only add choices.
+    /// An API token stays available either way.
+    public var offersOAuth: Bool {
+        oauthAvailable && oauthClient != nil
+    }
+
+    /// Whether the form offers username & password sign-in.
+    public var offersPassword: Bool {
+        localAuthAvailable && !offersOAuth
+    }
+
+    /// The OIDC providers the form offers a button for.
+    public var offeredOIDCProviders: [OIDCProvider] {
+        offersOAuth ? [] : oidcProviders
+    }
+
+    /// Whether the instance sign-in can start — mirrors
+    /// `canSignInWithOIDC`.
+    public var canSignInWithOAuth: Bool {
+        offersOAuth && canSignInWithOIDC
+    }
+
     /// Silently probes the typed address to learn whether it supports local
     /// auth, without touching `phase` — called as the user types the URL
     /// (debounced by the view) so the password option can enable itself before
@@ -139,15 +187,15 @@ public final class ConnectionEditorCore {
         guard !trimmedURLText.isEmpty,
               let baseURL = try? InstanceURL.normalize(urlText, allowInsecureHTTP: allowInsecureConnection)
         else {
-            applyAvailability(localAuth: false, providers: [])
+            applyAvailability(localAuth: false, providers: [], oauth: false)
             return
         }
         let provider = clientFactory.makeCapabilityProvider(baseURL: baseURL)
         guard let info = try? await provider.serverInfo() else {
-            applyAvailability(localAuth: false, providers: [])
+            applyAvailability(localAuth: false, providers: [], oauth: false)
             return
         }
-        await applyAvailability(localAuth: provider.supports(.localAuth), providers: info.oidcProviders)
+        await applyAvailability(from: provider, info: info)
     }
 
     /// Probes the typed address without persisting anything — backs a
@@ -159,7 +207,7 @@ public final class ConnectionEditorCore {
             let baseURL = try validatedBaseURL()
             let provider = clientFactory.makeCapabilityProvider(baseURL: baseURL)
             let info = try await provider.serverInfo()
-            await applyAvailability(localAuth: provider.supports(.localAuth), providers: info.oidcProviders)
+            await applyAvailability(from: provider, info: info)
             phase = .success
         } catch is CancellationError {
             phase = .idle
@@ -205,6 +253,36 @@ public final class ConnectionEditorCore {
         }
     }
 
+    /// Signs in through the instance's own sign-in page, presented in a
+    /// system browser session, and stores the account as `.oauth`. Like
+    /// `signInWithOIDC(_:)`, it bypasses `credentialMode`/`canSave`. When
+    /// editing, it re-authenticates the same user (any earlier method) and
+    /// moves the account to `.oauth`.
+    public func signInWithOAuth() async {
+        guard canSignInWithOAuth, let oauthClient else { return }
+        phase = .validating
+        do {
+            let baseURL = try validatedBaseURL()
+            let snapshot = try await sessionSnapshot()
+            let session = try await oauthClient.makeCoordinator(baseURL: baseURL, clientFactory: clientFactory).signIn()
+            let account = try await storeAccount(
+                baseURL: baseURL, authMethod: .oauth, session: session, snapshot: snapshot,
+            )
+            await finish(account)
+        } catch OAuthAuthError.canceled {
+            // Dismissing the sign-in page isn't a failure.
+            phase = .idle
+        } catch let error as OAuthAuthError {
+            phase = .failure(Self.message(for: error))
+        } catch is CancellationError {
+            phase = .idle
+        } catch let error as VikunjaError {
+            phase = .failure(Self.message(for: error))
+        } catch {
+            phase = .failure(error.localizedDescription)
+        }
+    }
+
     /// Probes the typed address and persists the connection with the
     /// credentials for the selected `credentialMode`. OIDC is not saved here —
     /// it goes through `signInWithOIDC(_:)`.
@@ -232,8 +310,8 @@ public final class ConnectionEditorCore {
                 await finish(account)
             case .password:
                 await savePasswordAccount(baseURL: baseURL, snapshot: snapshot)
-            case .oidc:
-                // `canSave` already refused this branch.
+            case .oidc, .oauth:
+                // `canSave` already refused these branches.
                 break
             }
         } catch is CancellationError {
@@ -259,6 +337,7 @@ public final class ConnectionEditorCore {
         allowInsecureConnection = false
         credentialMode = .apiToken
         oidcProviders = []
+        oauthAvailable = false
     }
 
     private func savePasswordAccount(baseURL: URL, snapshot: SessionSnapshot?) async {
@@ -372,17 +451,24 @@ public final class ConnectionEditorCore {
         savedAccount = account
     }
 
+    private func applyAvailability(from provider: CapabilityProvider, info: VikunjaServerInfo) async {
+        let localAuth = await provider.supports(.localAuth)
+        let oauth = await provider.supports(.oauthServer)
+        applyAvailability(localAuth: localAuth, providers: info.oidcProviders, oauth: oauth)
+    }
+
     /// Records what the latest probe reported, and snaps the expanded card
-    /// back to `.apiToken` if it landed on an option the probe just ruled out
-    /// (e.g. the user edited the URL to point at a different server), so the
-    /// form never sits expanded on a disabled card.
-    private func applyAvailability(localAuth: Bool, providers: [OIDCProvider]) {
+    /// back to `.apiToken` if it landed on an option the form no longer
+    /// offers (e.g. the user edited the URL to point at a different server),
+    /// so the form never sits expanded on a disabled or hidden card.
+    private func applyAvailability(localAuth: Bool, providers: [OIDCProvider], oauth: Bool) {
         localAuthAvailable = localAuth
         oidcProviders = providers
-        if credentialMode == .password, !localAuth {
+        oauthAvailable = oauth
+        if credentialMode == .password, !offersPassword {
             credentialMode = .apiToken
         }
-        if credentialMode == .oidc, providers.isEmpty {
+        if credentialMode == .oidc, offeredOIDCProviders.isEmpty {
             credentialMode = .apiToken
         }
     }
@@ -420,6 +506,22 @@ public final class ConnectionEditorCore {
         case .missingAuthorizationCode:
             "Sign-in didn't complete. Make sure this app's redirect URI is allowed on your identity"
                 + " provider, then try again."
+        }
+    }
+
+    private static func message(for error: OAuthAuthError) -> String {
+        switch error {
+        case .canceled:
+            "" // Handled by the caller before this is ever reached.
+        case .presentationUnavailable:
+            String(localized: "Couldn't open your instance's sign-in page. Try again.", bundle: .module)
+        case .unsupportedServer:
+            String(
+                localized: "This instance doesn't offer signing in through its own page. Use an API token instead.",
+                bundle: .module,
+            )
+        case .stateMismatch, .missingAuthorizationCode:
+            String(localized: "Sign-in didn't finish. Try again.", bundle: .module)
         }
     }
 

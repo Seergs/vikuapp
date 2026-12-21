@@ -6,6 +6,7 @@ import Testing
 @Suite("ConnectionEditorCore")
 struct ConnectionEditorCoreTests {
     private static let redirectURI = URL(string: "viku://oidc-callback")!
+    private static let oauthRedirectURI = URL(string: "vikunja-viku://oauth-callback")!
 
     private static let oidcProvider = OIDCProvider(
         key: "authentik",
@@ -20,6 +21,7 @@ struct ConnectionEditorCoreTests {
         store: FakeAccountStore = FakeAccountStore(),
         factory: FakeInstanceClientFactory = FakeInstanceClientFactory(),
         oidcAuthenticator: FakeOIDCAuthenticating = FakeOIDCAuthenticating(),
+        oauthAuthorizer: FakeOAuthAuthorizer? = nil,
     ) -> ConnectionEditorCore {
         ConnectionEditorCore(
             editingAccount: editingAccount,
@@ -27,7 +29,25 @@ struct ConnectionEditorCoreTests {
             clientFactory: factory,
             oidcAuthenticator: oidcAuthenticator,
             oidcRedirectURI: Self.redirectURI,
+            oauthClient: oauthAuthorizer.map {
+                OAuthClientConfiguration(authorizer: $0, clientID: "viku-ios", redirectURI: Self.oauthRedirectURI)
+            },
         )
+    }
+
+    /// A factory for an instance with its own sign-in page, whose code
+    /// exchange returns `session`.
+    private func makeOAuthFactory(
+        session: AuthSession = AuthSession(token: "oauth-blob", user: User(id: 1, username: "sergio")),
+    ) -> FakeInstanceClientFactory {
+        let factory = FakeInstanceClientFactory()
+        factory.supportsOAuth = true
+        factory.result = .success(VikunjaServerInfo(
+            version: "2.3.0", caldavEnabled: false, totpEnabled: false, registrationEnabled: false,
+            oidcProviders: [Self.oidcProvider],
+        ))
+        factory.authService.oauthResult = .success(session)
+        return factory
     }
 
     // MARK: - validation
@@ -256,6 +276,157 @@ struct ConnectionEditorCoreTests {
         #expect(core.savedAccount == nil)
     }
 
+    // MARK: - OAuth
+
+    @Test
+    func `an instance sign-in page replaces password and oidc but keeps the api token`() async {
+        let core = makeCore(factory: makeOAuthFactory(), oauthAuthorizer: FakeOAuthAuthorizer())
+        core.urlText = "tasks.example.com"
+        core.credentialMode = .password
+
+        await core.testConnection()
+
+        #expect(core.offersOAuth)
+        #expect(!core.offersPassword)
+        #expect(core.offeredOIDCProviders.isEmpty)
+        #expect(core.localAuthAvailable)
+        #expect(core.oidcProviders == [Self.oidcProvider])
+        #expect(core.credentialMode == .apiToken)
+    }
+
+    @Test
+    func `without an oauth client the form keeps offering password and oidc`() async {
+        let core = makeCore(factory: makeOAuthFactory())
+        core.urlText = "tasks.example.com"
+
+        await core.checkLocalAuthAvailability()
+
+        #expect(core.oauthAvailable)
+        #expect(!core.offersOAuth)
+        #expect(core.offersPassword)
+        #expect(core.offeredOIDCProviders == [Self.oidcProvider])
+    }
+
+    @Test
+    func `an older server offers no instance sign-in`() async {
+        let core = makeCore(oauthAuthorizer: FakeOAuthAuthorizer())
+        core.displayName = "Home"
+        core.urlText = "tasks.example.com"
+
+        await core.checkLocalAuthAvailability()
+
+        #expect(!core.offersOAuth)
+        #expect(!core.canSignInWithOAuth)
+        #expect(core.offersPassword)
+    }
+
+    @Test
+    func `instance sign-in persists an oauth account with the redeemed session`() async throws {
+        let store = FakeAccountStore()
+        let authorizer = FakeOAuthAuthorizer()
+        let core = makeCore(store: store, factory: makeOAuthFactory(), oauthAuthorizer: authorizer)
+        core.displayName = "Home"
+        core.urlText = "tasks.example.com"
+        await core.checkLocalAuthAvailability()
+        #expect(core.canSignInWithOAuth)
+
+        await core.signInWithOAuth()
+
+        #expect(core.phase == .success)
+        let account = try #require(store.accounts.first)
+        #expect(account.authMethod == .oauth)
+        #expect(account.username == "sergio")
+        #expect(store.tokens[account.id] == "oauth-blob")
+        #expect(core.savedAccount == account)
+        #expect(authorizer.callbackSchemes == ["vikunja-viku"])
+    }
+
+    @Test
+    func `a canceled instance sign-in returns to idle with no error banner`() async {
+        let store = FakeAccountStore()
+        let authorizer = FakeOAuthAuthorizer()
+        authorizer.error = .canceled
+        let core = makeCore(store: store, factory: makeOAuthFactory(), oauthAuthorizer: authorizer)
+        core.displayName = "Home"
+        core.urlText = "tasks.example.com"
+        await core.checkLocalAuthAvailability()
+
+        await core.signInWithOAuth()
+
+        #expect(core.phase == .idle)
+        #expect(store.accounts.isEmpty)
+    }
+
+    @Test
+    func `a sign-in page that cannot open explains what happened`() async {
+        let authorizer = FakeOAuthAuthorizer()
+        authorizer.error = .presentationUnavailable
+        let core = makeCore(factory: makeOAuthFactory(), oauthAuthorizer: authorizer)
+        core.displayName = "Home"
+        core.urlText = "tasks.example.com"
+        await core.checkLocalAuthAvailability()
+
+        await core.signInWithOAuth()
+
+        #expect(core.phase == .failure("Couldn't open your instance's sign-in page. Try again."))
+    }
+
+    @Test
+    func `signing in again through the instance moves an account to oauth in place`() async throws {
+        let store = FakeAccountStore()
+        let account = try InstanceAccount(
+            displayName: "Home", baseURL: #require(URL(string: "https://tasks.example.com")), authMethod: .password,
+            needsReauthentication: true, userID: 1, username: "sergio",
+        )
+        try await store.addAccount(account, token: "old-blob")
+        let core = makeCore(
+            editingAccount: account, store: store, factory: makeOAuthFactory(), oauthAuthorizer: FakeOAuthAuthorizer(),
+        )
+        await core.checkLocalAuthAvailability()
+
+        await core.signInWithOAuth()
+
+        #expect(core.phase == .success)
+        #expect(store.accounts.count == 1)
+        let stored = try #require(store.accounts.first)
+        #expect(stored.id == account.id)
+        #expect(stored.authMethod == .oauth)
+        #expect(!stored.needsReauthentication)
+        #expect(store.tokens[account.id] == "oauth-blob")
+        #expect(core.didReplaceCredentials)
+    }
+
+    @Test
+    func `instance sign-in as a different user cannot replace an existing connection`() async throws {
+        let store = FakeAccountStore()
+        let account = try InstanceAccount(
+            displayName: "Home", baseURL: #require(URL(string: "https://tasks.example.com")), authMethod: .oauth,
+            userID: 1, username: "sergio",
+        )
+        try await store.addAccount(account, token: "original")
+        let factory = makeOAuthFactory(session: AuthSession(token: "candidate", user: User(id: 2, username: "other")))
+        let core = makeCore(
+            editingAccount: account, store: store, factory: factory, oauthAuthorizer: FakeOAuthAuthorizer(),
+        )
+        await core.checkLocalAuthAvailability()
+
+        await core.signInWithOAuth()
+
+        #expect(core.phase == .failure(ConnectionIdentityError.userChanged.localizedDescription))
+        #expect(store.accounts == [account])
+        #expect(store.tokens[account.id] == "original")
+    }
+
+    @Test
+    func `editing an oauth account opens the form on the api token`() throws {
+        let account = try InstanceAccount(
+            displayName: "Home", baseURL: #require(URL(string: "https://tasks.example.com")), authMethod: .oauth,
+        )
+        let core = makeCore(editingAccount: account)
+
+        #expect(core.credentialMode == .apiToken)
+    }
+
     // MARK: - reset
 
     @Test
@@ -479,13 +650,18 @@ private final class FakeAccountStore: AccountStoreProtocol, @unchecked Sendable 
 private struct FakeCapabilityProvider: CapabilityProvider {
     var result: Result<VikunjaServerInfo, VikunjaError>
     var supportsLocalAuth: Bool
+    var supportsOAuth: Bool
 
     func serverInfo() async throws -> VikunjaServerInfo {
         try result.get()
     }
 
     func supports(_ feature: VikunjaFeature) async -> Bool {
-        feature == .localAuth ? supportsLocalAuth : false
+        switch feature {
+        case .localAuth: supportsLocalAuth
+        case .oauthServer: supportsOAuth
+        default: false
+        }
     }
 }
 
@@ -524,8 +700,10 @@ private final class FakeAuthService: AuthServiceProtocol, @unchecked Sendable {
         )
     }
 
+    var oauthResult: Result<AuthSession, VikunjaError> = .failure(.unauthorized)
+
     func loginWithOAuth(code _: String, request _: OAuthAuthorizationRequest) async throws -> AuthSession {
-        throw VikunjaError.unauthorized
+        try oauthResult.get()
     }
 
     func logout() async {}
@@ -541,17 +719,40 @@ private final class FakeOIDCAuthenticating: OIDCAuthenticating, @unchecked Senda
     }
 }
 
+/// Answers every sign-in page with a callback carrying a code and the
+/// `FakeAuthService` request's state, unless `error` is set.
+private final class FakeOAuthAuthorizer: OAuthAuthorizing, @unchecked Sendable {
+    var error: OAuthAuthError?
+    private(set) var callbackSchemes: [String] = []
+
+    func authorize(url _: URL, callbackScheme: String) async throws -> URL {
+        callbackSchemes.append(callbackScheme)
+        if let error {
+            throw error
+        }
+        guard let callback = URL(string: "\(callbackScheme)://oauth-callback?code=the-code&state=state") else {
+            throw OAuthAuthError.missingAuthorizationCode
+        }
+        return callback
+    }
+
+    func cancel() {}
+}
+
 private final class FakeInstanceClientFactory: InstanceClientFactoryProtocol, @unchecked Sendable {
     var result: Result<VikunjaServerInfo, VikunjaError> = .success(
         VikunjaServerInfo(version: "0.24.6", caldavEnabled: false, totpEnabled: false, registrationEnabled: false),
     )
     var supportsLocalAuth = true
+    var supportsOAuth = false
     let authService = FakeAuthService()
     private(set) var requestedBaseURLs: [URL] = []
 
     func makeCapabilityProvider(baseURL: URL) -> CapabilityProvider {
         requestedBaseURLs.append(baseURL)
-        return FakeCapabilityProvider(result: result, supportsLocalAuth: supportsLocalAuth)
+        return FakeCapabilityProvider(
+            result: result, supportsLocalAuth: supportsLocalAuth, supportsOAuth: supportsOAuth,
+        )
     }
 
     func makeAuthService(baseURL _: URL) -> AuthServiceProtocol {
