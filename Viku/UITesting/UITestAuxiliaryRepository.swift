@@ -24,6 +24,18 @@ actor UITestAuxiliaryRepository: AuthServiceProtocol, LabelRepositoryProtocol, U
         throw UITestFixtureError.unsupported("loginWithOIDC")
     }
 
+    nonisolated func makeOAuthAuthorizationRequest(
+        frontendURL _: URL,
+        clientID _: String,
+        redirectURI _: URL,
+    ) throws -> OAuthAuthorizationRequest {
+        throw UITestFixtureError.unsupported("makeOAuthAuthorizationRequest")
+    }
+
+    func loginWithOAuth(code _: String, request _: OAuthAuthorizationRequest) async throws -> AuthSession {
+        throw UITestFixtureError.unsupported("loginWithOAuth")
+    }
+
     func logout() async {
         ()
     }

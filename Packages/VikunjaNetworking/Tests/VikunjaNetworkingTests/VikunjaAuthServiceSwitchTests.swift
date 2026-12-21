@@ -55,6 +55,27 @@ struct VikunjaAuthServiceSwitchTests {
     }
 
     @Test
+    func `delegates loginWithOAuth based on capability too`() async throws {
+        let v1 = SpyAuthService(label: "v1")
+        let v2 = SpyAuthService(label: "v2")
+        let service = VikunjaAuthServiceSwitch(
+            v1: v1, v2: v2, capabilityProvider: FakeAuthCapabilityProvider(supportsAPIV2: true),
+        )
+        let frontend = try #require(URL(string: "https://tasks.example.com/"))
+        let redirectURI = try #require(URL(string: "vikunja-viku://oauth-callback"))
+
+        let request = try service.makeOAuthAuthorizationRequest(
+            frontendURL: frontend, clientID: "viku-ios", redirectURI: redirectURI,
+        )
+        let session = try await service.loginWithOAuth(code: "auth-code", request: request)
+
+        #expect(session.token == "v2")
+        #expect(v1.loginWithOAuthCallCount == 0)
+        #expect(v2.loginWithOAuthCallCount == 1)
+        #expect(v1.makeOAuthRequestCallCount + v2.makeOAuthRequestCallCount == 1)
+    }
+
+    @Test
     func `API token verification routes to current server API while logout remains local`() async throws {
         let v1 = SpyAuthService(label: "v1")
         let v2 = SpyAuthService(label: "v2")
@@ -77,6 +98,8 @@ private final class SpyAuthService: AuthServiceProtocol, @unchecked Sendable {
     private(set) var loginCallCount = 0
     private(set) var loginWithAPITokenCallCount = 0
     private(set) var loginWithOIDCCallCount = 0
+    private(set) var makeOAuthRequestCallCount = 0
+    private(set) var loginWithOAuthCallCount = 0
     private(set) var logoutCallCount = 0
 
     init(label: String) {
@@ -95,6 +118,23 @@ private final class SpyAuthService: AuthServiceProtocol, @unchecked Sendable {
 
     func loginWithOIDC(provider: OIDCProvider, code: String, redirectURI: URL) async throws -> AuthSession {
         loginWithOIDCCallCount += 1
+        return AuthSession(token: label, user: User(id: 1, username: ""))
+    }
+
+    func makeOAuthAuthorizationRequest(
+        frontendURL: URL,
+        clientID: String,
+        redirectURI: URL,
+    ) throws -> OAuthAuthorizationRequest {
+        makeOAuthRequestCallCount += 1
+        return OAuthAuthorizationRequest(
+            authorizationURL: frontendURL, clientID: clientID, redirectURI: redirectURI,
+            state: label, codeVerifier: label,
+        )
+    }
+
+    func loginWithOAuth(code: String, request: OAuthAuthorizationRequest) async throws -> AuthSession {
+        loginWithOAuthCallCount += 1
         return AuthSession(token: label, user: User(id: 1, username: ""))
     }
 

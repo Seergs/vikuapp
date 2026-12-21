@@ -65,5 +65,20 @@ private final class FakeAuthService: AuthServiceProtocol, @unchecked Sendable {
         try result.get()
     }
 
+    func makeOAuthAuthorizationRequest(
+        frontendURL: URL,
+        clientID: String,
+        redirectURI: URL,
+    ) throws -> OAuthAuthorizationRequest {
+        OAuthAuthorizationRequest(
+            authorizationURL: frontendURL, clientID: clientID, redirectURI: redirectURI,
+            state: "state", codeVerifier: "verifier",
+        )
+    }
+
+    func loginWithOAuth(code _: String, request _: OAuthAuthorizationRequest) async throws -> AuthSession {
+        throw VikunjaError.unauthorized
+    }
+
     func logout() async {}
 }
