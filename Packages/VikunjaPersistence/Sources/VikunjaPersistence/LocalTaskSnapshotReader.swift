@@ -30,6 +30,16 @@ public struct LocalTaskSnapshotReader: Sendable {
         self.localStore = localStore
     }
 
+    func loadSummary(accountID: UUID) async throws -> InitialSnapshotSummary {
+        try await localStore.read { db in
+            // Remote IDs are unique per account. Virtual projects use negative IDs.
+            let account = Column("accountID") == accountID
+            let projectCount = try ProjectRecord.filter(account && Column("remoteID") > 0).fetchCount(db)
+            let taskCount = try TaskRecord.filter(account && Column("remoteID") > 0).fetchCount(db)
+            return InitialSnapshotSummary(projectCount: projectCount, taskCount: taskCount)
+        }
+    }
+
     /// - Parameter accountID: the active account, or `nil` when the widget
     ///   cannot reach the keychain. In the latter case the store is only
     ///   readable when it contains exactly one account's data.

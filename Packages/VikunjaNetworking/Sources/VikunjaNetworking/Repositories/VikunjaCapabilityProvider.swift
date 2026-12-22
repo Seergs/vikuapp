@@ -36,6 +36,10 @@ public actor VikunjaCapabilityProvider: CapabilityProvider {
         return info
     }
 
+    public func probeServerInfo() async throws -> VikunjaServerInfo {
+        try await fetchServerInfo()
+    }
+
     /// Tries v1 first, the one endpoint guaranteed to exist on every server
     /// version this app has ever supported, including one too old for v2 at
     /// all. Falls back to v2's `/info` only on a 404 from v1's, which can
@@ -57,6 +61,14 @@ public actor VikunjaCapabilityProvider: CapabilityProvider {
 
     public func supports(_ feature: VikunjaFeature) async -> Bool {
         guard let info = try? await serverInfo() else { return false }
+        return Self.supports(feature, in: info)
+    }
+
+    public nonisolated func supports(_ feature: VikunjaFeature, in info: VikunjaServerInfo) async -> Bool {
+        Self.supports(feature, in: info)
+    }
+
+    private static func supports(_ feature: VikunjaFeature, in info: VikunjaServerInfo) -> Bool {
         switch feature {
         case .caldav:
             return info.caldavEnabled
@@ -70,10 +82,10 @@ public actor VikunjaCapabilityProvider: CapabilityProvider {
             return !info.oidcProviders.isEmpty
         case .apiV2:
             guard let version = ServerVersion(info.version) else { return false }
-            return version >= Self.minimumAPIV2Version
+            return version >= minimumAPIV2Version
         case .oauthServer:
             guard let version = ServerVersion(info.version) else { return false }
-            return version >= Self.minimumOAuthServerVersion
+            return version >= minimumOAuthServerVersion
         }
     }
 }
