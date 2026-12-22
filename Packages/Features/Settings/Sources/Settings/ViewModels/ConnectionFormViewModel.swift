@@ -53,6 +53,7 @@ public final class ConnectionFormViewModel {
         toastPresenter: ToastPresenting,
         oidcAuthenticator: OIDCAuthenticating,
         oidcRedirectURI: URL,
+        oauthClient: OAuthClientConfiguration? = nil,
         onActiveAccountChanged: @escaping () -> Void,
         onCredentialsStored: @escaping (InstanceAccount) async -> Void = { _ in },
     ) {
@@ -74,6 +75,7 @@ public final class ConnectionFormViewModel {
             clientFactory: clientFactory,
             oidcAuthenticator: oidcAuthenticator,
             oidcRedirectURI: oidcRedirectURI,
+            oauthClient: oauthClient,
         )
         core.onStored = { [weak self] account in
             guard let self else { return }
@@ -146,12 +148,23 @@ public final class ConnectionFormViewModel {
         core.savedAccount
     }
 
-    public var localAuthAvailable: Bool {
-        core.localAuthAvailable
+    /// Whether to show the instance sign-in as the main way in. When `true`,
+    /// `offersPassword` and `offeredOIDCProviders` are off and the API token
+    /// is the only alternative.
+    public var offersOAuth: Bool {
+        core.offersOAuth
     }
 
-    public var oidcProviders: [OIDCProvider] {
-        core.oidcProviders
+    public var offersPassword: Bool {
+        core.offersPassword
+    }
+
+    public var offeredOIDCProviders: [OIDCProvider] {
+        core.offeredOIDCProviders
+    }
+
+    public var canSignInWithOAuth: Bool {
+        core.canSignInWithOAuth
     }
 
     public var awaitingTOTP: Bool {
@@ -228,6 +241,11 @@ public final class ConnectionFormViewModel {
     public func signInWithOIDC(_ provider: OIDCProvider) async {
         guard showsCredentials else { return }
         await core.signInWithOIDC(provider)
+    }
+
+    public func signInWithOAuth() async {
+        guard showsCredentials else { return }
+        await core.signInWithOAuth()
     }
 
     public func save() async {

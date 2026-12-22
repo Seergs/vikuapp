@@ -24,6 +24,10 @@ struct ConnectionFormView: View {
     @State private var loading = LoadingPresentation()
     @State private var authenticationTask: Task<Void, Never>?
     @State private var activeOIDCProviderKey: String?
+    @State private var isSigningInWithInstance = false
+    /// Reveals the API token field under the instance sign-in, the one
+    /// alternative kept when the instance has its own sign-in page.
+    @State private var isUsingAPIToken = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasLoaded = false
     @State private var hasSettled = false
@@ -200,21 +204,26 @@ struct ConnectionFormView: View {
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                if viewModel.showsCredentials {
+                if viewModel.showsCredentials, viewModel.offersOAuth {
+                    instanceSignInSection
+                        .transition(.opacity)
+                } else if viewModel.showsCredentials {
                     AuthMethodAccordion(
                         expanded: $viewModel.credentialMode,
-                        isPasswordEnabled: viewModel.localAuthAvailable,
-                        isOIDCEnabled: !viewModel.oidcProviders.isEmpty,
+                        isPasswordEnabled: viewModel.offersPassword,
+                        isOIDCEnabled: !viewModel.offeredOIDCProviders.isEmpty,
                         currentMethod: viewModel.currentMethod,
                         apiToken: { tokenField },
                         password: { passwordFields },
                         oidc: { oidcProvidersSection },
                     )
+                    .transition(.opacity)
                 }
             }
             .animation(.smooth(duration: 0.28), value: viewModel.urlUsesInsecureScheme)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: viewModel.offersOAuth)
 
-            if viewModel.showsCredentials, viewModel.credentialMode != .oidc {
+            if showsTestConnection {
                 testConnectionButton
             }
 
@@ -229,7 +238,7 @@ struct ConnectionFormView: View {
                 )
             }
 
-            if !viewModel.showsCredentials || viewModel.credentialMode != .oidc {
+            if showsSave {
                 saveButton
             }
 
@@ -239,6 +248,78 @@ struct ConnectionFormView: View {
         }
         .disabled(viewModel.isSaving || loading.isVisible)
         .animation(reduceMotion ? nil : .smooth, value: viewModel.showsCredentials)
+    }
+
+    /// Testing the connection is how the access-method cards learn what the
+    /// server offers; the instance sign-in checks the server itself.
+    private var showsTestConnection: Bool {
+        viewModel.showsCredentials && !viewModel.offersOAuth && viewModel.credentialMode != .oidc
+    }
+
+    /// Without credentials on screen, saving only renames the connection.
+    private var showsSave: Bool {
+        guard viewModel.showsCredentials else { return true }
+        return viewModel.offersOAuth ? isUsingAPIToken : viewModel.credentialMode != .oidc
+    }
+
+    /// The instance's own sign-in page, offered instead of the access-method
+    /// cards when the instance has one: it handles password, single sign-on
+    /// and two-factor itself. An API token stays one tap away.
+    private var instanceSignInSection: some View {
+        VStack(alignment: .leading, spacing: VikuSpacing.md) {
+            Button {
+                isSigningInWithInstance = true
+                authenticationTask = Task {
+                    await viewModel.signInWithOAuth()
+                    isSigningInWithInstance = false
+                }
+            } label: {
+                Text("Sign In", bundle: .module)
+                    .font(VikuFont.body)
+                    .fontWeight(.bold)
+                    .foregroundStyle(palette.brandForeground)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, VikuSpacing.md + VikuSpacing.xs)
+                    .contentShape(Rectangle())
+                    .background(
+                        palette.brand,
+                        in: RoundedRectangle(cornerRadius: VikuRadius.md, style: .continuous),
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(!viewModel.canSignInWithOAuth)
+            .overlay(alignment: .trailing) {
+                if loading.isVisible, isSigningInWithInstance {
+                    ProgressView()
+                        .tint(palette.brandForeground)
+                        .padding(.trailing, VikuSpacing.md)
+                }
+            }
+            .opacity(viewModel.canSignInWithOAuth ? 1 : 0.4)
+            .accessibilityIdentifier("connection.signIn")
+
+            Text("You'll finish signing in on your instance's own page.", bundle: .module)
+                .font(VikuFont.caption)
+                .foregroundStyle(palette.textSecondary)
+
+            Button {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) { isUsingAPIToken.toggle() }
+            } label: {
+                Text(isUsingAPIToken
+                    ? String(localized: "Hide API token", bundle: .module)
+                    : String(localized: "Use an API token instead", bundle: .module))
+                    .font(VikuFont.footnote)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(palette.brand)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("connection.useAPIToken")
+
+            if isUsingAPIToken {
+                tokenField
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
     }
 
     private var connectionIdentity: some View {
@@ -334,7 +415,7 @@ struct ConnectionFormView: View {
                 .font(VikuFont.caption)
                 .foregroundStyle(palette.textSecondary)
 
-            ForEach(viewModel.oidcProviders) { provider in
+            ForEach(viewModel.offeredOIDCProviders) { provider in
                 oidcProviderButton(provider)
             }
         }
