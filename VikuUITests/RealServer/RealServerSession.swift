@@ -60,7 +60,10 @@ final class RealServerSession {
     @discardableResult
     func signIn(file: StaticString = #filePath, line: UInt = #line) -> TodayPage {
         application.launchRealServer().connect(
-            name: "Real server", url: server.baseURL, username: account.username, password: account.password,
+            // The login session token stands in for an API token: both are
+            // bearer credentials for the same user, and a test outlives
+            // neither.
+            name: "Real server", url: server.baseURL, token: account.token,
             file: file, line: line,
         )
     }

@@ -1553,9 +1553,19 @@ use a `vikunja-` prefixed scheme (`vikunja-viku://oauth-callback`).
 The server backs an OAuth sign-in with an ordinary session, and its refresh
 token is accepted by `/user/token/refresh`. The result is therefore stored as
 the same `PasswordSessionCredential` and renewed by `PasswordSessionRefresher`
-unchanged; existing password and OIDC sessions keep working as they are.
-Sign-in needs a connection; older servers keep the password, OIDC and API
-token options.
+unchanged, under its own `InstanceAccount.AuthMethod.oauth`; existing
+password and OIDC sessions keep working as they are and move to `.oauth` the
+next time they sign in again through the instance. Sign-in needs a
+connection; older servers keep the password, OIDC and API token options.
+
+Which options a connection form offers is decided by `ConnectionEditorCore`,
+not by the views: when the instance has its own sign-in page (`offersOAuth`),
+it replaces username & password and OIDC (`offersPassword`,
+`offeredOIDCProviders`), since that page already offers them, and an API token
+stays available. `AppContainer` hands both forms an `OAuthClientConfiguration`
+(authorizer, client ID, redirect URI), from which the core builds the
+coordinator for whichever address is typed. A form redesign only renders those
+properties and calls `signInWithOAuth()`.
 
 ## Fixed connection identity
 

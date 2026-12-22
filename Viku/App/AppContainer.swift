@@ -155,16 +155,10 @@ final class AppContainer {
         return url
     }()
 
-    /// The OAuth sign-in for the instance at `baseURL`.
-    func makeOAuthLoginCoordinator(baseURL: URL) -> OAuthLoginCoordinator {
-        OAuthLoginCoordinator(
-            baseURL: baseURL,
-            authService: clientFactory.makeAuthService(baseURL: baseURL),
-            capabilityProvider: clientFactory.makeCapabilityProvider(baseURL: baseURL),
-            authorizer: oauthAuthenticator,
-            clientID: oauthClientID,
-            redirectURI: oauthRedirectURI,
-        )
+    /// Lets the connection forms sign in through an instance's own sign-in
+    /// page, for whichever address the person types.
+    var oauthClient: OAuthClientConfiguration {
+        OAuthClientConfiguration(authorizer: oauthAuthenticator, clientID: oauthClientID, redirectURI: oauthRedirectURI)
     }
 
     /// The app's single task sort preference store, read/written by project
@@ -469,6 +463,7 @@ final class AppContainer {
             clientFactory: clientFactory,
             oidcAuthenticator: oidcAuthCoordinator,
             oidcRedirectURI: oidcRedirectURI,
+            oauthClient: oauthClient,
         )
     }
 
@@ -925,6 +920,7 @@ final class AppContainer {
             toastPresenter: toastCenter,
             oidcAuthenticator: oidcAuthCoordinator,
             oidcRedirectURI: oidcRedirectURI,
+            oauthClient: oauthClient,
             onActiveAccountChanged: onActiveAccountChanged,
             onCredentialsStored: { [weak self] account in
                 guard let self else { return }
