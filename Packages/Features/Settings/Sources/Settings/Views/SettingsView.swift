@@ -23,8 +23,11 @@ struct SettingsView: View {
     let networkLoggingStore: NetworkRequestLoggingStoring
     let whatsNewSeenVersionStore: WhatsNewSeenVersionStoring
     let onPreviewOnboarding: () -> Void
+    let onRemoveAllConnections: () async -> Void
     let router: AppRouter
 
+    @State private var isConfirmingConnectionRemoval = false
+    @State private var isRemovingConnections = false
     @State private var isPresentingBadgeConsent = false
     @State private var isPresentingDefaultProjectPicker = false
     @State private var isPresentingHomeSelectionPicker = false
@@ -229,6 +232,38 @@ struct SettingsView: View {
                         subtitle: String(localized: "Show the sheet again on the next launch", bundle: .module),
                     ) {
                         whatsNewSeenVersionStore.setLastSeenReleaseVersion(nil)
+                    }
+
+                    SettingsNavigationRow(
+                        icon: "trash",
+                        title: String(localized: "Remove All Connections", bundle: .module),
+                        subtitle: String(localized: "Start over from the first launch", bundle: .module),
+                    ) {
+                        isConfirmingConnectionRemoval = true
+                    }
+                    .disabled(isRemovingConnections)
+                    .accessibilityIdentifier("settings.removeAllConnections")
+                    .confirmationDialog(
+                        Text(
+                            // swiftlint:disable:next line_length
+                            "This removes every connection and any unsynced changes from this device. Your tasks stay on the server.",
+                            bundle: .module,
+                        ),
+                        isPresented: $isConfirmingConnectionRemoval,
+                        titleVisibility: .visible,
+                    ) {
+                        Button(role: .destructive) {
+                            isRemovingConnections = true
+                            Task {
+                                await onRemoveAllConnections()
+                                isRemovingConnections = false
+                            }
+                        } label: {
+                            Text("Remove All Connections", bundle: .module)
+                        }
+                        Button(role: .cancel) {} label: {
+                            Text("Cancel", bundle: .module)
+                        }
                     }
                 } header: {
                     Text("Developer", bundle: .module)
