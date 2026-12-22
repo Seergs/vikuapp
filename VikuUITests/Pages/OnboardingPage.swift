@@ -12,11 +12,12 @@ struct OnboardingPage {
     }
 
     /// Fills the form like a person would: name and address, the insecure
-    /// toggle for `http://`, a connection test so the server's sign-in
-    /// methods are confirmed, then username and password.
+    /// toggle for `http://`, then the API token offered under the instance
+    /// sign-in. The instance's own sign-in page runs in a system browser
+    /// session that UI tests can't drive, so the token is the way in here.
     @discardableResult
     func connect(
-        name: String, url: URL, username: String, password: String,
+        name: String, url: URL, token: String,
         file: StaticString = #filePath, line: UInt = #line,
     ) -> TodayPage {
         assertVisible(file: file, line: line)
@@ -27,26 +28,15 @@ struct OnboardingPage {
             allowInsecureConnection(file: file, line: line)
         }
 
-        let testConnection = app.buttons["onboarding.testConnection"]
-        XCTAssertTrue(testConnection.waitForExistence(timeout: 5), file: file, line: line)
-        testConnection.tap()
+        let useAPIToken = app.buttons["onboarding.useAPIToken"]
+        XCTAssertTrue(
+            useAPIToken.waitForExistence(timeout: 15),
+            "The instance sign-in wasn't offered after typing the address", file: file, line: line,
+        )
+        useAPIToken.tap()
+        type(token, into: app.secureTextFields["onboarding.apiToken"], file: file, line: line)
+
         let status = app.staticTexts["onboarding.status"]
-        XCTAssertTrue(
-            status.waitForExistence(timeout: 15), "No connection test result was shown", file: file, line: line,
-        )
-        XCTAssertEqual(status.label, "Connection successful.", file: file, line: line)
-
-        let passwordMethod = app.buttons["authMethod.password"]
-        XCTAssertTrue(passwordMethod.waitForExistence(timeout: 5), file: file, line: line)
-        XCTAssertTrue(
-            wait(for: passwordMethod, matching: "isEnabled == true"),
-            "Username & Password stayed unavailable after a successful connection test", file: file, line: line,
-        )
-        passwordMethod.tap()
-
-        type(username, into: app.textFields["onboarding.username"], file: file, line: line)
-        type(password, into: app.secureTextFields["onboarding.password"], file: file, line: line)
-
         let save = app.buttons["onboarding.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 5), file: file, line: line)
         save.tap()
