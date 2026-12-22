@@ -65,7 +65,11 @@ extension AppContainer {
         )
         try startControlListener(process: process, launch: launch, conditions: conditions, factory: factory)
         return try AppContainer(
-            accountStore: UITestAccountStore(directory: launch.directory, seed: launch.seed),
+            accountStore: UITestAccountStore(
+                directory: launch.directory,
+                seed: launch.seed,
+                allowsAddingAccounts: process.arguments.contains("-UITestAllowAddingAccounts"),
+            ),
             clientFactory: factory,
             localStoreDirectory: launch.localStoreDirectory,
             defaults: defaults,

@@ -3,6 +3,7 @@ import Foundation
 /// Test-runner client for the opt-in loopback listener in the application.
 struct UITestControl: Sendable {
     enum Operation: String, Sendable {
+        case serverInfo
         case readTasks
         case createTask
         case updateTask
