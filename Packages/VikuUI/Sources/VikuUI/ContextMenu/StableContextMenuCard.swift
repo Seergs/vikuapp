@@ -248,10 +248,12 @@ public final class ContextMenuCardController: UIViewController,
                 if !item.isEnabled {
                     attributes.insert(.disabled)
                 }
-                return UIAction(
+                let action = UIAction(
                     title: item.title, image: image, identifier: UIAction.Identifier(item.id),
                     attributes: attributes, state: isSelected ? .on : .off,
                 ) { _ in perform() }
+                action.subtitle = item.subtitle
+                return action
             case let .submenu(children):
                 return UIMenu(
                     title: item.title,

@@ -276,6 +276,21 @@ struct StableContextMenuCardTests {
         #expect(actions.map(\.state) == [.on, .off, .off])
     }
 
+    @Test
+    func `native actions show the subtitle that explains a disabled action`() {
+        let controller = ContextMenuCardController(snapshot: .init(
+            identity: "task", dragValue: "remote:42", cornerRadius: 12,
+            items: [
+                .action("top", title: "Move to Top", subtitle: "Unavailable while sorted", isEnabled: false) {},
+                .action("open", title: "Open") {},
+            ],
+            content: AnyView(Color.clear),
+        ))
+        let actions = controller.menuForPresentation().menu.children.compactMap { $0 as? UIAction }
+        #expect(actions.map(\.subtitle) == ["Unavailable while sorted", nil])
+        #expect(actions.map { $0.attributes.contains(.disabled) } == [true, false])
+    }
+
     private func snapshot(
         done: Bool, height: CGFloat, dragPresentation: CardDragPresentation? = nil,
         perform: @escaping @MainActor () -> Void,

@@ -1063,6 +1063,21 @@ position, and refresh again. Failures retain the last snapshot; offline commands
 are not queued. The existing Pending Sync reader presents durable order commands
 as task updates, with its existing retry/conflict recovery behavior.
 
+## Kanban card sort
+
+Vikunja views have no sort field; the only server order for cards is the per-view
+position. Sorting a board is therefore a local display preference,
+`KanbanCardOrder` (`.manual` or `.sorted(TaskSort)`), stored per account and view
+by the app's `KanbanCardOrderStore` behind `KanbanCardOrderStoring`. It never
+writes positions, so other clients and collaborators keep the board as arranged.
+`.manual`, the default, shows the server order. `KanbanBoardViewModel` keeps the
+latest snapshot in server order and publishes `buckets` arranged by the active
+order, so changing it needs no reload. A sorted board rejects the edge ordering
+commands, since the sort would undo them; its menus still list them disabled, with a
+`ContextMenuItem` subtitle explaining why. Moving a card to another bucket still
+sends only the bucket change. The board shows the active sort as plain text. The project overview's Sort menu edits the
+board's order while Kanban is showing and the List's global `TaskSort` otherwise.
+
 ## Task actions in List and Kanban
 
 List and Kanban share the project overview's task menu and sheet presentations.
