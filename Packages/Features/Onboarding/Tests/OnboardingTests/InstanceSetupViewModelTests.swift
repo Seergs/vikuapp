@@ -15,7 +15,37 @@ struct InstanceSetupViewModelTests {
             clientFactory: clientFactory,
             oidcAuthenticator: oidcAuthenticator,
             oidcRedirectURI: URL(string: "viku://oidc-callback")!,
+            oauthClient: OAuthClientConfiguration(
+                authorizer: FakeOAuthAuthorizer(),
+                clientID: "viku-ios",
+                redirectURI: URL(string: "vikunja-viku://oauth-callback")!,
+            ),
         )
+    }
+
+    @Test
+    func `an instance with its own sign-in page signs in there and saves an oauth account`() async throws {
+        let accountStore = FakeAccountStore()
+        let clientFactory = FakeInstanceClientFactory()
+        clientFactory.supportsLocalAuth = true
+        clientFactory.supportsOAuth = true
+        clientFactory.authService.oauthResult = .success(
+            AuthSession(token: "oauth-blob", user: User(id: 1, username: "sergio")),
+        )
+        let viewModel = makeViewModel(accountStore: accountStore, clientFactory: clientFactory)
+        viewModel.displayName = "Home"
+        viewModel.urlText = "tasks.example.com"
+        await viewModel.checkLocalAuthAvailability()
+        #expect(viewModel.offersOAuth)
+        #expect(!viewModel.offersPassword)
+
+        await viewModel.signInWithOAuth()
+
+        let saved = try #require(viewModel.savedAccount)
+        #expect(saved.authMethod == .oauth)
+        #expect(accountStore.accounts == [saved])
+        #expect(viewModel.savedAccounts == [saved])
+        #expect(viewModel.displayName.isEmpty)
     }
 
     @Test
@@ -278,7 +308,7 @@ struct InstanceSetupViewModelTests {
 
         await viewModel.testConnection()
 
-        #expect(viewModel.localAuthAvailable == true)
+        #expect(viewModel.offersPassword == true)
     }
 
     @Test
@@ -290,7 +320,7 @@ struct InstanceSetupViewModelTests {
 
         await viewModel.checkLocalAuthAvailability()
 
-        #expect(viewModel.localAuthAvailable == true)
+        #expect(viewModel.offersPassword == true)
         #expect(viewModel.validationState == .idle)
     }
 
@@ -412,7 +442,7 @@ struct InstanceSetupViewModelTests {
 
         await viewModel.checkLocalAuthAvailability()
 
-        #expect(viewModel.oidcProviders == [Self.oidcProvider])
+        #expect(viewModel.offeredOIDCProviders == [Self.oidcProvider])
     }
 
     @Test
@@ -431,14 +461,14 @@ struct InstanceSetupViewModelTests {
         let viewModel = makeViewModel(clientFactory: clientFactory)
         viewModel.urlText = "tasks.example.com"
         await viewModel.checkLocalAuthAvailability()
-        #expect(viewModel.localAuthAvailable == true)
-        #expect(viewModel.oidcProviders == [Self.oidcProvider])
+        #expect(viewModel.offersPassword == true)
+        #expect(viewModel.offeredOIDCProviders == [Self.oidcProvider])
 
         viewModel.urlText = ""
         await viewModel.checkLocalAuthAvailability()
 
-        #expect(viewModel.localAuthAvailable == false)
-        #expect(viewModel.oidcProviders.isEmpty)
+        #expect(viewModel.offersPassword == false)
+        #expect(viewModel.offeredOIDCProviders.isEmpty)
     }
 
     @Test
@@ -457,14 +487,14 @@ struct InstanceSetupViewModelTests {
         let viewModel = makeViewModel(clientFactory: clientFactory)
         viewModel.urlText = "tasks.example.com"
         await viewModel.checkLocalAuthAvailability()
-        #expect(viewModel.oidcProviders == [Self.oidcProvider])
+        #expect(viewModel.offeredOIDCProviders == [Self.oidcProvider])
 
         clientFactory.result = .failure(.network("unreachable"))
         viewModel.urlText = "tasks.broken.example"
         await viewModel.checkLocalAuthAvailability()
 
-        #expect(viewModel.localAuthAvailable == false)
-        #expect(viewModel.oidcProviders.isEmpty)
+        #expect(viewModel.offersPassword == false)
+        #expect(viewModel.offeredOIDCProviders.isEmpty)
     }
 
     @Test
