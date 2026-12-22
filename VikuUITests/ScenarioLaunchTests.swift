@@ -6,7 +6,7 @@ final class ScenarioLaunchTests: XCTestCase {
         let application = UITestApp()
         defer { application.terminate() }
         application.launch(scenario: .unauthenticated)
-        XCTAssertTrue(application.app.staticTexts["Connect your instance"].waitForExistence(timeout: 10))
+        XCTAssertTrue(application.app.staticTexts["Welcome to Viku"].waitForExistence(timeout: 10))
         XCTAssertFalse(application.app.tabBars.buttons["Home"].exists)
     }
 

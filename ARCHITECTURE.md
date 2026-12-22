@@ -263,7 +263,7 @@ another feature's package.
 ## 2b. Top-level navigation: onboarding → floating tab bar
 
 `Viku/RootView.swift` is the only place that switches between the two
-top-level app states: no saved account (`InstanceSetupView`, from
+top-level app states: no saved account (`OnboardingFlowView`, from
 `Features/Onboarding`) and an active account (`MainTabView`). It holds this as
 plain `@State private var connectedAccount: InstanceAccount?` — two states don't
 need a dedicated enum. It re-reads the active account from
@@ -277,6 +277,22 @@ down and rebuilds it against the new account, since every tab's view models
 were constructed against the old account's `baseURL` and don't observe
 changes to it. Deleting the last saved account surfaces here too: the re-read
 comes back `nil` and `RootView` falls back to onboarding.
+
+Onboarding saves the account as soon as sign-in succeeds, but `RootView` only
+re-reads it when the person leaves the confirmation screen (`prepareApp`), so
+the flow isn't replaced under them. If the app is closed in between, the next
+launch opens with that account.
+
+Onboarding is a layer above the tab shell, both on the first run and when
+previewed from Settings, so the hand-off is one continuous movement.
+`prepareApp` mounts the shell underneath, `onLeave` starts the timeline in
+`RootView.revealApp()`, and the ready card grows into the background of the
+first screen before the layer fades and is removed. `RootView` publishes the
+progress as an `AppArrival` in the environment (`VikuDesignSystem`): `TodayView` turns it into a
+one-time `VikuCascade` of its rows, which waits for the tasks if they are still
+loading, and `MainTabView` brings in the tab bar and quick-add button last.
+Outside that hand-off the phase is always `.complete` and nothing animates.
+With Reduce Motion the layer only fades out.
 
 `MainTabView` (`Viku/Navigation/MainTabView.swift`) is the floating, Liquid
 Glass bottom tab bar — the default rendering for `TabView` built with the modern
@@ -1643,6 +1659,13 @@ stays available. `AppContainer` hands both forms an `OAuthClientConfiguration`
 (authorizer, client ID, redirect URI), from which the core builds the
 coordinator for whichever address is typed. A form redesign only renders those
 properties and calls `signInWithOAuth()`.
+
+`ConnectionEditorCore.returnedFromOAuth` marks the point where the person is
+back from the instance's page with a valid code. Forms use it to show that the
+connection is being finished, and to tell a failure after signing in from one
+before it. Vikunja has no consent step: its page issues the code as soon as
+the person is signed in and never reports a refusal, so the app can only see
+that the browser session was dismissed (`OAuthAuthError.canceled`).
 
 ## Fixed connection identity
 

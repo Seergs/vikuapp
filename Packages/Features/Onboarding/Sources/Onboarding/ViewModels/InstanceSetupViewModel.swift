@@ -2,29 +2,19 @@ import Foundation
 import Observation
 import VikunjaCore
 
-/// Drives the "add a connection" screen: the user names an instance, types its
-/// address (a bare domain or a full URL, either works) and connects either
-/// with an API token or, when the instance reports local auth is enabled,
-/// with a username and password (plus a TOTP code, if that account has
-/// two-factor enabled), or via one of the instance's OIDC providers. An
-/// instance with its own sign-in page (2.3.0+) replaces username & password
-/// and OIDC with that page; the core decides which options apply. On save,
-/// the address is normalized and probed with `GET /api/v1/info` to confirm
-/// it's really a Vikunja instance before the connection is persisted and made
-/// active.
+/// Holds the first-run connection from the moment the address screen finds a
+/// server until the person confirms the connection: which ways to sign in it
+/// offers, what the person typed, and the outcome.
 ///
-/// The fields, validation, and the probe/OIDC/password/save flows all live in
+/// The fields, validation, and the OAuth/OIDC/password/save flows all live in
 /// `VikunjaCore`'s `ConnectionEditorCore`, shared with `Settings`'
-/// `ConnectionFormViewModel`. This adds only what's specific to first-run
-/// onboarding: after a save, the form clears and the saved-account list
-/// reloads.
+/// `ConnectionFormViewModel`. What was typed is kept after saving, so the
+/// sign-in screens don't change while the confirmation slides in, and cleared
+/// by `clearConfirmedInputs()`.
 @MainActor
 @Observable
 public final class InstanceSetupViewModel {
     private let core: ConnectionEditorCore
-    private let accountStore: AccountStoreProtocol
-
-    public private(set) var savedAccounts: [InstanceAccount] = []
 
     public init(
         accountStore: AccountStoreProtocol,
@@ -33,7 +23,6 @@ public final class InstanceSetupViewModel {
         oidcRedirectURI: URL,
         oauthClient: OAuthClientConfiguration? = nil,
     ) {
-        self.accountStore = accountStore
         self.core = ConnectionEditorCore(
             editingAccount: nil,
             accountStore: accountStore,
@@ -42,10 +31,6 @@ public final class InstanceSetupViewModel {
             oidcRedirectURI: oidcRedirectURI,
             oauthClient: oauthClient,
         )
-        core.onStored = { [weak self] _ in
-            self?.core.resetInputs()
-            await self?.loadSavedAccounts()
-        }
     }
 
     /// Fills the form for a server the address screen already found.
@@ -115,18 +100,13 @@ public final class InstanceSetupViewModel {
     }
 
     /// Whether to show the instance sign-in as the main way in. When `true`,
-    /// `offersPassword` and `offeredOIDCProviders` are off and the API token
-    /// is the only alternative.
+    /// `offersPassword` is off and the API token is the only alternative.
     public var offersOAuth: Bool {
         core.offersOAuth
     }
 
     public var offersPassword: Bool {
         core.offersPassword
-    }
-
-    public var offeredOIDCProviders: [OIDCProvider] {
-        core.offeredOIDCProviders
     }
 
     public var canSignInWithOAuth: Bool {
@@ -163,28 +143,8 @@ public final class InstanceSetupViewModel {
         core.canSave
     }
 
-    public var canTestConnection: Bool {
-        core.canTestConnection
-    }
-
-    public var urlUsesInsecureScheme: Bool {
-        core.urlUsesInsecureScheme
-    }
-
     public var canSignInWithOIDC: Bool {
         core.canSignInWithOIDC
-    }
-
-    public func loadSavedAccounts() async {
-        savedAccounts = await (try? accountStore.fetchAccounts()) ?? []
-    }
-
-    public func checkLocalAuthAvailability() async {
-        await core.checkLocalAuthAvailability()
-    }
-
-    public func testConnection() async {
-        await core.testConnection()
     }
 
     public func signInWithOIDC(_ provider: OIDCProvider) async {
