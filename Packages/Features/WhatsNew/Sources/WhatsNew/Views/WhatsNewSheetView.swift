@@ -71,10 +71,9 @@ public struct WhatsNewSheetView: View {
 
 private extension View {
     /// Hides the system navigation bar so each screen's own hand-drawn
-    /// header (back chevron + title) is the only one shown — matches
-    /// `InstanceSetupView.hideNavigationBar()`'s same `#if os(iOS)` guard,
-    /// since this package also targets macOS for portability, and the
-    /// underlying API is iOS-only.
+    /// header (back chevron + title) is the only one shown. Guarded with
+    /// `#if os(iOS)` since this package also targets macOS for portability,
+    /// and the underlying API is iOS-only.
     @ViewBuilder
     func hideNavigationBar() -> some View {
         #if os(iOS)
