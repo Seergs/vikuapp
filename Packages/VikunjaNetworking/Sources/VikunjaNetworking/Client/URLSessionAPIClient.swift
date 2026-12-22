@@ -150,6 +150,8 @@ public actor URLSessionAPIClient: APIClient {
             statusCode: httpResponse.statusCode,
         )
 
+        try Self.checkPasswordLogin(path: endpoint.path, status: httpResponse.statusCode, data: data)
+
         switch httpResponse.statusCode {
         case 200 ... 299:
             return (data, httpResponse)
@@ -158,9 +160,7 @@ public actor URLSessionAPIClient: APIClient {
             throw VikunjaError.unauthorized
         case 404:
             throw VikunjaError.notFound
-        case 412 where ["/api/v1/login", "/api/v2/login"].contains(endpoint.path):
-            throw VikunjaError.totpRequired
-        case 412 where (try? JSONDecoder().decode(ProblemDetailDTO.self, from: data).code) == 10004:
+        case 412 where Self.errorCode(from: data) == 10004:
             throw VikunjaError.bucketFull
         default:
             let message = Self.errorMessage(data, response: httpResponse)
@@ -169,6 +169,24 @@ public actor URLSessionAPIClient: APIClient {
             guard RetryPolicy.isRetryable(statusCode: httpResponse.statusCode) else { throw error }
             throw RetryableFailure(underlying: error, retryAfter: Self.retryAfterSeconds(from: httpResponse))
         }
+    }
+
+    /// Throws the specific reason when the server rejected a password sign-in.
+    private static func checkPasswordLogin(path: String, status: Int, data: Data) throws {
+        guard ["/api/v1/login", "/api/v2/login"].contains(path), status == 403 || status == 412 else { return }
+        switch errorCode(from: data) {
+        case 1011: throw VikunjaError.unauthorized
+        case 1012: throw VikunjaError.emailConfirmationRequired
+        case 1017: throw VikunjaError.totpRequired
+        case 1020: throw VikunjaError.accountDisabled
+        // Older servers can send a two-factor challenge without a structured code.
+        case nil where status == 412: throw VikunjaError.totpRequired
+        default: return
+        }
+    }
+
+    private static func errorCode(from data: Data) -> Int? {
+        (try? JSONDecoder().decode(ProblemDetailDTO.self, from: data))?.code
     }
 
     private static func retryAfterSeconds(from response: HTTPURLResponse) -> TimeInterval? {
