@@ -417,6 +417,13 @@ the localized dialect examples shown only while the input is empty.
 Magic is an account-scoped Vikunja setting with durable offline writes, shared
 by Settings, Search, and related-task creation.
 
+The relation picker can create the other task instead of selecting one. Task
+details builds that Quick Add itself. Home and a project's List or Kanban can't
+import Tasks, so they push `AppRoute.createRelatedTask(RelatedTaskDraft)` once the
+picker is dismissed, and the tab shell presents the sheet. It starts in the
+original task's own project, and saving queues the relation through the offline
+repository, which waits until both tasks have synced.
+
 The tab shell owns one FAB and hides it on task details, in Settings, and
 during bulk selection. The sheet defaults its project from context.
 `AppContainer` owns a `QuickAddContext` (an
