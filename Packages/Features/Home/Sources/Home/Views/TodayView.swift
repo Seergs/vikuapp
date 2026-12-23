@@ -368,6 +368,7 @@ struct TodayView: View {
         VikuTaskRow(
             task: task,
             project: project,
+            showsDueTime: true,
             isSelected: viewModel.bulkSelection.isSelecting
                 ? viewModel.bulkSelection.selectedIDs.contains(task.id) : nil,
             onToggle: { Task { await viewModel.toggleDone(task) } },
