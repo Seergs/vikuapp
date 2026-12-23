@@ -38,6 +38,13 @@ public extension VikunjaError {
             String(localized: "This app needs Vikunja \(minimumRequired) or newer.", bundle: .module)
         case .totpRequired:
             String(localized: "This account needs a two-factor code.", bundle: .module)
+        case .emailConfirmationRequired:
+            String(
+                localized: "Confirm your email address using the link Vikunja sent you, then try again.",
+                bundle: .module,
+            )
+        case .accountDisabled:
+            String(localized: "This account is disabled. Contact your Vikunja server administrator.", bundle: .module)
         case .sessionExpired:
             String(localized: "Your session expired. Sign in again to continue.", bundle: .module)
         }
