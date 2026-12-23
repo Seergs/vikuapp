@@ -40,7 +40,7 @@ jobs:
           ios=false
           while IFS= read -r -d '' path; do
             case "$path" in
-              README.md|website/*) ;;
+              README.md) ;;
               *)
                 ios=true
                 break
@@ -171,7 +171,7 @@ jobs:
           fi
 
           if [[ "$IOS_CHANGED" == false ]]; then
-            echo "iOS validation was skipped because only README.md or website files changed."
+            echo "iOS validation was skipped because only README.md changed."
             exit 0
           fi
 
