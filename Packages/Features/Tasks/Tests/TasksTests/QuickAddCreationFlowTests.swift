@@ -86,4 +86,42 @@ struct QuickAddCreationFlowTests {
         #expect(created.dueDate == nil)
         #expect(viewModel.titleHighlights.spans.isEmpty)
     }
+
+    @Test func `creating a task plays the success haptic only once the save succeeds`() async {
+        let tasks = FakeTaskRepository()
+        let haptics = FakeHapticPresenter()
+        let viewModel = QuickAddTaskViewModel(
+            preselectedProjectID: 1,
+            taskRepository: tasks,
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: FakeToastPresenter(),
+            hapticPresenter: haptics,
+        )
+        viewModel.input = "Buy milk"
+
+        tasks.createError = .network("offline")
+        #expect(await viewModel.save() == nil)
+        #expect(haptics.played.isEmpty)
+
+        tasks.createError = nil
+        #expect(await viewModel.save() != nil)
+        #expect(haptics.played == [.success])
+    }
+
+    @Test(arguments: [true, false])
+    func `an inline task plays the success haptic only when it could be linked`(linked: Bool) async {
+        let haptics = FakeHapticPresenter()
+        let viewModel = QuickAddTaskViewModel(
+            preselectedProjectID: 1,
+            taskRepository: FakeTaskRepository(),
+            projectRepository: FakeProjectRepository(),
+            toastPresenter: FakeToastPresenter(),
+            hapticPresenter: haptics,
+            onTaskCreated: { _ in linked },
+        )
+        viewModel.input = "Buy milk"
+
+        #expect(await viewModel.save() != nil)
+        #expect(haptics.played == (linked ? [.success] : []))
+    }
 }

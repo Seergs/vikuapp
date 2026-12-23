@@ -784,6 +784,7 @@ final class AppContainer {
             taskRepository: offlineTaskRepository(for: account),
             projectRepository: offlineProjectRepository(for: account),
             toastPresenter: toastCenter,
+            hapticPresenter: hapticCenter,
             taskChangeBroadcaster: taskChangeCenter,
             syntaxStore: quickAddSyntaxStore(account: account),
             labelRepository: offlineLabelRepository(for: account),
