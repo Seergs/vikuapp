@@ -46,6 +46,7 @@ struct MainTabView: View {
     @State private var isTaskSelectionActive = false
     @State private var taskDetailPresentation: TaskDetailPresentation
     @State private var taskConflictPresentation: TaskConflictPresentation
+    @State private var relatedTaskPresentation: RelatedTaskPresentation
 
     /// Per-row pending-sync lookups for the whole shell. Kept as plain
     /// `@State` (not a shared store) because this shell is itself keyed by
@@ -106,8 +107,13 @@ struct MainTabView: View {
         _taskDetailPresentation = State(initialValue: presentation)
         let conflicts = TaskConflictPresentation()
         _taskConflictPresentation = State(initialValue: conflicts)
+        let relatedTasks = RelatedTaskPresentation { draft in
+            container.makeRelatedTaskViewModel(draft: draft, account: account)
+        }
+        _relatedTaskPresentation = State(initialValue: relatedTasks)
         let handleTabRoute = { (route: AppRoute) in
             presentation.handleTabRoute(route) || conflicts.handleTabRoute(route)
+                || relatedTasks.handleTabRoute(route)
         }
         _homeRouter = State(initialValue: AppRouter(handleAppRoute: handleTabRoute))
         _projectsRouter = State(initialValue: AppRouter(handleAppRoute: handleTabRoute))
@@ -123,6 +129,7 @@ struct MainTabView: View {
     var body: some View {
         @Bindable var taskDetailPresentation = taskDetailPresentation
         @Bindable var taskConflictPresentation = taskConflictPresentation
+        @Bindable var relatedTaskPresentation = relatedTaskPresentation
         TabView(selection: $selection) {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: .home) {
                 NavigationStack(path: $homeRouter.path) {
@@ -317,6 +324,10 @@ struct MainTabView: View {
             }
             .toastHost(container.toastCenter)
             .vikuNativeSheetAppearance()
+        }
+        .sheet(item: $relatedTaskPresentation.request) { request in
+            QuickAddSheetView(viewModel: request.viewModel)
+                .vikuNativeSheetAppearance()
         }
         .environment(\.pendingSyncStatuses, pendingSyncStatuses)
         .environment(\.vikuIsOnline, isOnline)

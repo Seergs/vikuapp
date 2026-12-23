@@ -24,6 +24,9 @@ struct TodayView: View {
     @State private var taskPendingDueDateEdit: VikunjaTask?
     @State private var taskPendingLabelEdit: VikunjaTask?
     @State private var relationEditStep: RelationEditStep?
+    /// Set by the relation picker's create row and handed to the app shell once
+    /// that picker is gone, so the two sheets never compete to be presented.
+    @State private var relatedTaskDraft: RelatedTaskDraft?
 
     var body: some View {
         content
@@ -142,10 +145,10 @@ struct TodayView: View {
                 )
                 .vikuNativeSheetAppearance()
             }
-            .sheet(item: $relationEditStep) { step in
+            .sheet(item: $relationEditStep, onDismiss: createRelatedTaskIfRequested) { step in
                 switch step {
                 case let .pickKind(task):
-                    RelationKindPickerSheet { kind in
+                    RelationKindPickerSheet(includesSubtask: true) { kind in
                         relationEditStep = .pickTask(task, kind)
                     }
                     .vikuNativeSheetAppearance()
@@ -169,10 +172,22 @@ struct TodayView: View {
                             Task { await viewModel.addRelation(relation, kind: kind, to: task) }
                             relationEditStep = nil
                         },
+                        onCreateNew: { title in
+                            relatedTaskDraft = RelatedTaskDraft(
+                                task: task, project: viewModel.projectsByID[task.projectID], kind: kind, title: title,
+                            )
+                            relationEditStep = nil
+                        },
                     )
                     .vikuNativeSheetAppearance()
                 }
             }
+    }
+
+    private func createRelatedTaskIfRequested() {
+        guard let draft = relatedTaskDraft else { return }
+        relatedTaskDraft = nil
+        router.push(.createRelatedTask(draft))
     }
 
     private var content: some View {
