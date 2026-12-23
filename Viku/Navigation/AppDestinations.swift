@@ -59,6 +59,30 @@ final class TaskConflictPresentation {
     }
 }
 
+/// Tab routers present Quick Add for a related task as a sheet above the
+/// screen whose task menu asked for it. The view model is built once, when the
+/// route arrives, so a re-invoked sheet closure can't replace it mid-edit.
+@Observable
+final class RelatedTaskPresentation {
+    struct Request: Identifiable {
+        let id = UUID()
+        let viewModel: QuickAddTaskViewModel
+    }
+
+    var request: Request?
+    private let makeViewModel: (RelatedTaskDraft) -> QuickAddTaskViewModel
+
+    init(makeViewModel: @escaping (RelatedTaskDraft) -> QuickAddTaskViewModel) {
+        self.makeViewModel = makeViewModel
+    }
+
+    func handleTabRoute(_ route: AppRoute) -> Bool {
+        guard case let .createRelatedTask(draft) = route else { return false }
+        request = Request(viewModel: makeViewModel(draft))
+        return true
+    }
+}
+
 /// Resolves cross-feature navigation in the tab stacks and task detail cover.
 extension View {
     func appDestinations(container: AppContainer, account: InstanceAccount) -> some View {
@@ -85,6 +109,23 @@ private func appDestination(_ route: AppRoute, container: AppContainer, account:
         TaskConflictResolutionView {
             container.makeTaskConflictResolutionViewModel(operationID: operationID, account: account)
         }
+    case let .createRelatedTask(draft):
+        // Tab routers present this as a sheet; a stack without that handler
+        // still shows the same composer.
+        RelatedTaskDestination(container: container, account: account, draft: draft)
+    }
+}
+
+/// Holds its view model in `@State` for the same reason as `TaskDetailDestination`.
+private struct RelatedTaskDestination: View {
+    @State private var viewModel: QuickAddTaskViewModel
+
+    init(container: AppContainer, account: InstanceAccount, draft: RelatedTaskDraft) {
+        _viewModel = State(initialValue: container.makeRelatedTaskViewModel(draft: draft, account: account))
+    }
+
+    var body: some View {
+        QuickAddSheetView(viewModel: viewModel)
     }
 }
 
