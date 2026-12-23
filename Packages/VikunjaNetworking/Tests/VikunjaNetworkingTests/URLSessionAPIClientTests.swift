@@ -27,6 +27,43 @@ struct URLSessionAPIClientTests {
         }
     }
 
+    @Test(arguments: [
+        ("/api/v1/login", "login-wrong-credentials", "application/json", 403),
+        ("/api/v1/login", "login-wrong-credentials", "application/json", 412),
+        ("/api/v2/login", "login-wrong-credentials-v2", "application/problem+json", 403),
+    ])
+    func `maps Vikunja error 1011 to rejected password credentials`(
+        path: String, fixtureName: String, contentType: String, statusCode: Int,
+    ) async throws {
+        let body = try Self.fixture(fixtureName)
+        let (session, _) = MockURLProtocol.makeSession(
+            statusCode: statusCode, body: body, headers: ["Content-Type": contentType],
+        )
+        let client = try URLSessionAPIClient(baseURL: #require(URL(string: "https://vikunja.example.com")), session: session)
+
+        await #expect(throws: VikunjaError.unauthorized) {
+            let _: AuthTokenDTO = try await client.send(Endpoint(path: path, method: .post))
+        }
+    }
+
+    @Test(arguments: [
+        ("/api/v1/login", "login-unconfirmed-email", "application/json", VikunjaError.emailConfirmationRequired),
+        ("/api/v2/login", "login-disabled-account-v2", "application/problem+json", VikunjaError.accountDisabled),
+    ])
+    func `account preconditions do not start a two-factor challenge`(
+        path: String, fixtureName: String, contentType: String, expectedError: VikunjaError,
+    ) async throws {
+        let body = try Self.fixture(fixtureName)
+        let (session, _) = MockURLProtocol.makeSession(
+            statusCode: 412, body: body, headers: ["Content-Type": contentType],
+        )
+        let client = try URLSessionAPIClient(baseURL: #require(URL(string: "https://vikunja.example.com")), session: session)
+
+        await #expect(throws: expectedError) {
+            let _: AuthTokenDTO = try await client.send(Endpoint(path: path, method: .post))
+        }
+    }
+
     @Test
     func `maps A timed out url error to domain timeout error`() async throws {
         let (session, _) = MockURLProtocol.makeSession(failingWith: URLError(.timedOut))

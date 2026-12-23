@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "This account is disabled. Contact your Vikunja server administrator." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta cuenta está desactivada. Contacta con quien administra tu servidor de Vikunja."
+          }
+        }
+      }
+    },
+    "Confirm your email address using the link Vikunja sent you, then try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirma tu correo con el enlace que te envió Vikunja y vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "Some changes need your review. Go to Pending Sync in Settings.": {
       "localizations": {
         "en": {
@@ -319,6 +339,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eso no parece una dirección de instancia válida."
+          }
+        }
+      }
+    },
+    "Incorrect username or password." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuario o contraseña incorrectos."
           }
         }
       }
