@@ -46,6 +46,10 @@ public final class ConnectionEditorCore {
     /// distinct from `phase == .success`, which `testConnection()` also
     /// reports on a successful probe. Drives post-save navigation.
     public private(set) var savedAccount: InstanceAccount?
+    public private(set) var savedUser: User?
+    public private(set) var rejectedPassword = false
+    /// The token was rejected by the authenticated user lookup, not by the initial server probe.
+    public private(set) var rejectedAPIToken = false
     public private(set) var didReplaceCredentials = false
     /// Whether the probed server reports local (username/password) login as
     /// enabled — known only after a probe has resolved (see
@@ -63,6 +67,10 @@ public final class ConnectionEditorCore {
     /// `localAuthAvailable`. A raw server fact: whether the form offers it is
     /// `offersOAuth`.
     public private(set) var oauthAvailable = false
+    /// Whether the latest `signInWithOAuth()` got past the instance's page.
+    /// While `isSaving`, the connection is being finished; after a failure,
+    /// it tells "signed in, but couldn't finish" from "never signed in".
+    public private(set) var returnedFromOAuth = false
     /// Set when a password login was rejected pending a TOTP code — the view
     /// reveals a code field and the save retries with it filled in.
     public private(set) var awaitingTOTP = false
@@ -178,6 +186,12 @@ public final class ConnectionEditorCore {
         offersOAuth && canSignInWithOIDC
     }
 
+    /// Records what a probe the caller already made reported, so the form
+    /// knows its sign-in options from the start instead of probing again.
+    public func applyProbe(_ info: VikunjaServerInfo, supportsOAuth: Bool) {
+        applyAvailability(localAuth: info.localAuthEnabled, providers: info.oidcProviders, oauth: supportsOAuth)
+    }
+
     /// Silently probes the typed address to learn whether it supports local
     /// auth, without touching `phase` — called as the user types the URL
     /// (debounced by the view) so the password option can enable itself before
@@ -237,7 +251,7 @@ public final class ConnectionEditorCore {
             let account = try await storeAccount(
                 baseURL: baseURL, authMethod: .oidc, session: session, snapshot: snapshot,
             )
-            await finish(account)
+            await finish(account, user: session.user)
         } catch OIDCAuthError.canceled {
             // The user dismissed the browser session — back to idle, no error
             // banner for what isn't really a failure.
@@ -260,15 +274,19 @@ public final class ConnectionEditorCore {
     /// moves the account to `.oauth`.
     public func signInWithOAuth() async {
         guard canSignInWithOAuth, let oauthClient else { return }
+        returnedFromOAuth = false
         phase = .validating
         do {
             let baseURL = try validatedBaseURL()
             let snapshot = try await sessionSnapshot()
-            let session = try await oauthClient.makeCoordinator(baseURL: baseURL, clientFactory: clientFactory).signIn()
+            let coordinator = oauthClient.makeCoordinator(baseURL: baseURL, clientFactory: clientFactory)
+            let session = try await coordinator.signIn { [weak self] in
+                self?.returnedFromOAuth = true
+            }
             let account = try await storeAccount(
                 baseURL: baseURL, authMethod: .oauth, session: session, snapshot: snapshot,
             )
-            await finish(account)
+            await finish(account, user: session.user)
         } catch OAuthAuthError.canceled {
             // Dismissing the sign-in page isn't a failure.
             phase = .idle
@@ -288,6 +306,8 @@ public final class ConnectionEditorCore {
     /// it goes through `signInWithOIDC(_:)`.
     public func save() async {
         guard canSave else { return }
+        rejectedPassword = false
+        rejectedAPIToken = false
         phase = .validating
 
         // Deliberately doesn't re-probe local-auth availability into
@@ -303,11 +323,17 @@ public final class ConnectionEditorCore {
 
             switch credentialMode {
             case .apiToken:
-                let session = try await clientFactory.makeAuthService(baseURL: baseURL).loginWithAPIToken(trimmedToken)
+                let session: AuthSession
+                do {
+                    session = try await clientFactory.makeAuthService(baseURL: baseURL).loginWithAPIToken(trimmedToken)
+                } catch VikunjaError.unauthorized {
+                    rejectedAPIToken = true
+                    throw VikunjaError.unauthorized
+                }
                 let account = try await storeAccount(
                     baseURL: baseURL, authMethod: .apiToken, session: session, snapshot: snapshot,
                 )
-                await finish(account)
+                await finish(account, user: session.user)
             case .password:
                 await savePasswordAccount(baseURL: baseURL, snapshot: snapshot)
             case .oidc, .oauth:
@@ -340,6 +366,14 @@ public final class ConnectionEditorCore {
         oauthAvailable = false
     }
 
+    public func cancelTOTPChallenge() {
+        guard awaitingTOTP else { return }
+        awaitingTOTP = false
+        totpPasscode = ""
+        rejectedPassword = false
+        phase = .idle
+    }
+
     private func savePasswordAccount(baseURL: URL, snapshot: SessionSnapshot?) async {
         let coordinator = PasswordLoginCoordinator(authService: clientFactory.makeAuthService(baseURL: baseURL))
         let state = if awaitingTOTP {
@@ -354,7 +388,7 @@ public final class ConnectionEditorCore {
                 let account = try await storeAccount(
                     baseURL: baseURL, authMethod: .password, session: session, snapshot: snapshot,
                 )
-                await finish(account)
+                await finish(account, user: session.user)
             } catch is CancellationError {
                 phase = .idle
             } catch let error as VikunjaError {
@@ -365,6 +399,9 @@ public final class ConnectionEditorCore {
         case .awaitingTOTP:
             awaitingTOTP = true
             phase = .idle
+        case .failure(.unauthorized):
+            rejectedPassword = true
+            phase = .failure(String(localized: "Incorrect username or password.", bundle: .module))
         case let .failure(error):
             phase = .failure(Self.message(for: error))
         case .idle, .authenticating:
@@ -444,10 +481,11 @@ public final class ConnectionEditorCore {
         return account
     }
 
-    private func finish(_ account: InstanceAccount) async {
+    private func finish(_ account: InstanceAccount, user: User? = nil) async {
         // Register shared recovery before a view can navigate to the saved connection.
         await onStored?(account)
         phase = .success
+        savedUser = user
         savedAccount = account
     }
 
