@@ -16,11 +16,20 @@ struct TiptapEditorState: Decodable, Equatable {
     let availableBlockStyles: Set<TiptapBlockStyle>
     let blockStyle: TiptapBlockStyle?
     let documentID: UUID
+    /// Set while the whole selection is inside one code block.
+    var codeBlock: CodeBlock?
     var editRevision: Int?
     var editedCaretTop: CGFloat?
 
+    struct CodeBlock: Decodable, Equatable {
+        /// A `TiptapCodeLanguage` raw value, any other language already in the
+        /// document, or `nil` for plain text.
+        let language: String?
+    }
+
     enum ToolbarMode {
         case base
+        case codeBlock
         case text
         case table
         case format
@@ -29,6 +38,10 @@ struct TiptapEditorState: Decodable, Equatable {
     var toolbarMode: ToolbarMode {
         if formatPanelOpen {
             return .format
+        }
+        // Text styles don't apply to code, even when some of it is selected.
+        if codeBlock != nil {
+            return .codeBlock
         }
         if hasTextSelection {
             return .text
@@ -61,6 +74,8 @@ enum TiptapBlockStyle: Int, Decodable {
 enum TiptapFormattingCommand: Equatable {
     case button(TiptapFormattingButton)
     case blockStyle(TiptapBlockStyle)
+    /// `nil` turns the block back into plain text without colors.
+    case codeLanguage(String?)
     case openFormatPanel
     case closeFormatPanel
     case beginLink

@@ -40,6 +40,14 @@ struct TiptapFormattingBar: View {
                 linkButton
                 insertMenu
                 Spacer(minLength: 0)
+            case .codeBlock:
+                formatButton
+                separator
+                TiptapCodeLanguageMenu(language: state.codeBlock?.language) {
+                    onCommand(.codeLanguage($0))
+                }
+                insertMenu
+                Spacer(minLength: 0)
             case .text:
                 ViewThatFits(in: .horizontal) {
                     textActions
@@ -392,6 +400,67 @@ struct TiptapFormattingBar: View {
                 }
             }
             .contentShape(.rect)
+    }
+}
+
+private struct TiptapCodeLanguageMenu: View {
+    let language: String?
+    let onSelect: @MainActor (String?) -> Void
+    @Environment(\.vikuPalette) private var palette
+
+    /// A language the editor doesn't offer, kept from another client.
+    private var unlistedLanguage: String? {
+        guard let language, TiptapCodeLanguage(rawValue: language) == nil else { return nil }
+        return language
+    }
+
+    private var title: Text {
+        guard let language else { return Text("Plain Text", bundle: .module) }
+        return Text(verbatim: TiptapCodeLanguage(rawValue: language)?.name ?? language)
+    }
+
+    var body: some View {
+        Menu {
+            Picker(selection: Binding(
+                get: { language },
+                set: { selected in
+                    if selected != language {
+                        onSelect(selected)
+                    }
+                },
+            )) {
+                Text("Plain Text", bundle: .module).tag(String?.none)
+                if let unlistedLanguage {
+                    Text(verbatim: unlistedLanguage).tag(String?.some(unlistedLanguage))
+                }
+                ForEach(TiptapCodeLanguage.allCases, id: \.self) { @Sendable language in
+                    Text(verbatim: language.name).tag(String?.some(language.rawValue))
+                }
+            } label: {
+                Text("Code Language", bundle: .module)
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: VikuSpacing.xs) {
+                title
+                    .font(VikuFont.footnote.weight(.semibold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(VikuFont.caption)
+            }
+            .padding(.horizontal, VikuSpacing.sm)
+            .frame(minHeight: VikuSpacing.xxl - VikuSpacing.sm)
+            .background(palette.brand.opacity(0.15), in: .capsule)
+            .padding(.horizontal, VikuSpacing.xs)
+            .frame(minHeight: VikuSpacing.xxl)
+            .contentShape(.rect)
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .foregroundStyle(palette.brand)
+        .accessibilityLabel(Text("Code Language", bundle: .module))
+        .accessibilityValue(title)
+        .accessibilityIdentifier("descriptionEditor.codeLanguage")
     }
 }
 
