@@ -4,7 +4,7 @@ import VikunjaCore
 /// The single owner of network synchronization for all saved accounts.
 /// Every trigger uses the same per-account worker. Overlapping refreshes await
 /// its result; writes arriving during a pass request a subsequent pass.
-public actor SyncCoordinator {
+public actor SyncCoordinator: InitialSnapshotSummaryProviding {
     private let localStore: LocalStore
     private let accountStore: AccountStoreProtocol
     private let clientFactory: InstanceClientFactoryProtocol
@@ -132,6 +132,11 @@ public actor SyncCoordinator {
         if try await !hasInitialSnapshot(accountID: accountID) {
             try await refresh(accountID: accountID, scope: .account)
         }
+    }
+
+    public func prepareInitialSummary(accountID: UUID) async throws -> InitialSnapshotSummary {
+        try await prepare(accountID: accountID)
+        return try await LocalTaskSnapshotReader(localStore: localStore).loadSummary(accountID: accountID)
     }
 
     public func refresh(

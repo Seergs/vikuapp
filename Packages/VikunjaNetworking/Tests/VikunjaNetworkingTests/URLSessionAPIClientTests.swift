@@ -277,6 +277,39 @@ struct URLSessionAPIClientTests {
     }
 
     @Test
+    func `probeServerInfo fetches fresh info without replacing the cached server info`() async throws {
+        let (session, capture) = MockURLProtocol.makeSession(responses: [
+            (200, #"{"version":"2.4.0"}"#),
+            (404, ""),
+            (200, #"{"version":"4.0.0"}"#),
+        ])
+        let client = try URLSessionAPIClient(baseURL: #require(URL(string: "https://vikunja.example.com")), session: session)
+        let provider = VikunjaCapabilityProvider(client: client)
+
+        #expect(try await provider.serverInfo().version == "2.4.0")
+        #expect(try await provider.probeServerInfo().version == "4.0.0")
+        #expect(try await provider.serverInfo().version == "2.4.0")
+        let paths = await capture.requests.map { $0.url?.path }
+        #expect(paths == ["/api/v1/info", "/api/v1/info", "/api/v2/info"])
+    }
+
+    @Test(arguments: [("2.2.9", false), ("2.3.0", true)])
+    func `capabilities of already probed info need no request`(version: String, supportsOAuth: Bool) async throws {
+        let (session, capture) = MockURLProtocol.makeSession(statusCode: 500, body: "")
+        let client = try URLSessionAPIClient(baseURL: #require(URL(string: "https://vikunja.example.com")), session: session)
+        let provider = VikunjaCapabilityProvider(client: client)
+        let info = VikunjaServerInfo(
+            version: version,
+            caldavEnabled: false,
+            totpEnabled: false,
+            registrationEnabled: false,
+        )
+
+        #expect(await provider.supports(.oauthServer, in: info) == supportsOAuth)
+        #expect(await capture.requests.isEmpty)
+    }
+
+    @Test
     func `serverInfo single flights concurrent first callers`() async throws {
         // Reproduces AccountTaskLoader firing one apiV2 check per project,
         // all at once via withTaskGroup, before any of them sees the cache

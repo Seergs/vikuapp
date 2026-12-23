@@ -338,6 +338,8 @@ struct ConnectionEditorCoreTests {
         #expect(account.username == "sergio")
         #expect(store.tokens[account.id] == "oauth-blob")
         #expect(core.savedAccount == account)
+        #expect(core.savedUser?.username == "sergio")
+        #expect(core.returnedFromOAuth)
         #expect(authorizer.callbackSchemes == ["vikunja-viku"])
     }
 
@@ -369,6 +371,32 @@ struct ConnectionEditorCoreTests {
         await core.signInWithOAuth()
 
         #expect(core.phase == .failure("Couldn't open your instance's sign-in page. Try again."))
+        #expect(!core.returnedFromOAuth)
+    }
+
+    @Test
+    func `a failure after the sign-in page is told apart from one before it`() async {
+        let store = FakeAccountStore()
+        let authorizer = FakeOAuthAuthorizer()
+        let factory = makeOAuthFactory()
+        factory.authService.oauthResult = .failure(.offline)
+        let core = makeCore(store: store, factory: factory, oauthAuthorizer: authorizer)
+        core.displayName = "Home"
+        core.urlText = "tasks.example.com"
+        await core.checkLocalAuthAvailability()
+
+        await core.signInWithOAuth()
+
+        #expect(core.phase == .failure(VikunjaError.offline.displayMessage))
+        #expect(core.returnedFromOAuth)
+        #expect(store.accounts.isEmpty)
+
+        // Trying again and closing the page starts from a clean state.
+        authorizer.error = .canceled
+        await core.signInWithOAuth()
+
+        #expect(core.phase == .idle)
+        #expect(!core.returnedFromOAuth)
     }
 
     @Test

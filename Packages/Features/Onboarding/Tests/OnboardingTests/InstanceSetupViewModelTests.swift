@@ -413,7 +413,7 @@ struct InstanceSetupViewModelTests {
 
         await viewModel.saveConnection()
 
-        #expect(viewModel.validationState == .failure("That server rejected the request."))
+        #expect(viewModel.validationState == .failure("Incorrect username or password."))
         #expect(viewModel.savedAccount == nil)
     }
 

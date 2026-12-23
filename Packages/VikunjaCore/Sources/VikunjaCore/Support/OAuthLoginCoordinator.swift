@@ -51,11 +51,15 @@ public final class OAuthLoginCoordinator: Sendable {
 
     /// Runs the whole flow and returns the new session without storing it.
     ///
+    /// - Parameter onAuthorized: Runs once the person is back from the
+    ///   instance's page with a valid code, before the code is redeemed.
+    ///   Anything thrown after it means they signed in but the connection
+    ///   couldn't be finished.
     /// - Throws: `OAuthAuthError` for browser and callback problems (check
     ///   `.canceled` first: it isn't a failure), the instance's
     ///   `VikunjaError` when it can't be reached or rejects the code, and
     ///   `CancellationError` when the calling task was cancelled.
-    public func signIn() async throws -> AuthSession {
+    public func signIn(onAuthorized: @MainActor @Sendable () -> Void = {}) async throws -> AuthSession {
         // Reading the info first keeps "offline" from turning into
         // `.unsupportedServer`: `supports(_:)` reports `false` on failure.
         let info = try await capabilityProvider.serverInfo()
@@ -71,6 +75,7 @@ public final class OAuthLoginCoordinator: Sendable {
         let callback = try await authorizer.authorize(url: request.authorizationURL, callbackScheme: callbackScheme)
         let code = try Self.authorizationCode(from: callback, for: request)
         try Task.checkCancellation()
+        await onAuthorized()
         return try await authService.loginWithOAuth(code: code, request: request)
     }
 
