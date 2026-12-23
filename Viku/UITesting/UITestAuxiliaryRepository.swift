@@ -12,6 +12,13 @@ actor UITestAuxiliaryRepository: AuthServiceProtocol, LabelRepositoryProtocol, U
     TaskRelationRepositoryProtocol,
     TaskCommentRepositoryProtocol, TaskAttachmentRepositoryProtocol, BucketRepositoryProtocol,
     FilterRepositoryProtocol, WebhookRepositoryProtocol {
+    /// Relations and board cards belong to the fixture's tasks. `nil` only for an unknown instance.
+    private let tasks: UITestTaskRepository?
+
+    init(tasks: UITestTaskRepository? = nil) {
+        self.tasks = tasks
+    }
+
     func login(_ credentials: LoginCredentials) async throws -> AuthSession {
         throw UITestFixtureError.unsupported("login")
     }
@@ -81,7 +88,8 @@ actor UITestAuxiliaryRepository: AuthServiceProtocol, LabelRepositoryProtocol, U
     }
 
     func addRelation(kind: RelationKind, otherTaskID: EntityID, toTask taskID: EntityID) async throws {
-        throw UITestFixtureError.unsupported("addRelation")
+        guard let tasks else { throw UITestFixtureError.unsupported("addRelation") }
+        try await tasks.addRelation(kind: kind, otherTaskID: otherTaskID, toTask: taskID)
     }
 
     func removeRelation(kind: RelationKind, otherTaskID: EntityID, fromTask taskID: EntityID) async throws {
@@ -163,7 +171,8 @@ actor UITestAuxiliaryRepository: AuthServiceProtocol, LabelRepositoryProtocol, U
     func downloadBoard(projectID: Int, viewID: Int?) async throws -> KanbanDownload {
         let board = viewID ?? (projectID == -2 ? 13 : 11)
         let column: KanbanBucket = switch (projectID, board) {
-        case (1, 11): KanbanBucket(id: 101, title: "Sprint queue")
+        case (1, 11):
+            try await KanbanBucket(id: 101, title: "Sprint queue", tasks: tasks?.fetchTasks(projectID: 1) ?? [])
         case (1, 12): KanbanBucket(id: 201, title: "Support inbox")
         case (-2, 13): KanbanBucket(id: 301, title: "Filter queue")
         default: throw VikunjaError.notFound
