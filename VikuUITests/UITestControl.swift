@@ -8,6 +8,7 @@ struct UITestControl: Sendable {
         case updateTask
         case deleteTask
         case bulkUpdateTasks
+        case addRelation
         case readProjects
         case createProject
         case updateProject
