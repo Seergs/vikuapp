@@ -75,9 +75,13 @@ struct FakeCapabilityProvider: CapabilityProvider {
     var result: Result<VikunjaServerInfo, VikunjaError>
     var supportsLocalAuth = false
     var supportsOAuth = false
+    var responseDelay: Duration = .zero
 
     func serverInfo() async throws -> VikunjaServerInfo {
-        try result.get()
+        if responseDelay > .zero {
+            try await Task.sleep(for: responseDelay)
+        }
+        return try result.get()
     }
 
     func supports(_ feature: VikunjaFeature) async -> Bool {
@@ -94,6 +98,7 @@ struct FakeCapabilityProvider: CapabilityProvider {
 
 final class FakeAuthService: AuthServiceProtocol, @unchecked Sendable {
     var loginResult: Result<AuthSession, VikunjaError> = .failure(.network("not configured"))
+    var apiTokenError: VikunjaError?
     private(set) var loginCredentials: [LoginCredentials] = []
 
     func login(_ credentials: LoginCredentials) async throws -> AuthSession {
@@ -102,7 +107,10 @@ final class FakeAuthService: AuthServiceProtocol, @unchecked Sendable {
     }
 
     func loginWithAPIToken(_ token: String) async throws -> AuthSession {
-        AuthSession(token: token, user: User(id: 1, username: "sergio"))
+        if let apiTokenError {
+            throw apiTokenError
+        }
+        return AuthSession(token: token, user: User(id: 1, username: "sergio"))
     }
 
     func loginWithOIDC(provider _: OIDCProvider, code _: String, redirectURI _: URL) async throws -> AuthSession {
@@ -160,13 +168,17 @@ final class FakeInstanceClientFactory: InstanceClientFactoryProtocol, @unchecked
     )
     var supportsLocalAuth = false
     var supportsOAuth = false
+    var responseDelay: Duration = .zero
     let authService = FakeAuthService()
     private(set) var requestedBaseURLs: [URL] = []
 
     func makeCapabilityProvider(baseURL: URL) -> CapabilityProvider {
         requestedBaseURLs.append(baseURL)
         return FakeCapabilityProvider(
-            result: result, supportsLocalAuth: supportsLocalAuth, supportsOAuth: supportsOAuth,
+            result: result,
+            supportsLocalAuth: supportsLocalAuth,
+            supportsOAuth: supportsOAuth,
+            responseDelay: responseDelay,
         )
     }
 
