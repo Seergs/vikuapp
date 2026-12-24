@@ -1257,6 +1257,25 @@ recovery entry. The recovery entry is excluded from upload and field-conflict
 resolution. Pending Sync can show and copy the saved text or discard that entry.
 This flow works with servers that do not have a task trash.
 
+## Project edit merging
+
+A queued project edit carries `baseFields`, the project's fields when the edit
+started. Later local edits and pulls keep that base. Before pushing, the drain
+fetches the server project and `ProjectEditableFields.applyingChanges` applies
+only the fields the person changed on top of it, so renaming a project never
+reverts a color changed elsewhere. If the server already holds the result,
+nothing is uploaded. The merged fields are written to the cached row, except
+those edited again while the request was in flight.
+
+Projects never raise a conflict for a person to resolve. When both sides change
+the same field, the queued local value wins: these fields are visible and quick
+to correct. `updated` is not used to detect project edits because the server
+also bumps it when one of the project's tasks changes. Only payloads queued
+before `baseFields` existed keep the timestamp check.
+
+The edit form follows the same rule: a field left untouched is saved with its
+current cached value, not the one shown when the form opened.
+
 ## Bulk task updates
 
 `TaskBulkUpdateRepositoryProtocol` is separate from full task replacement. Its

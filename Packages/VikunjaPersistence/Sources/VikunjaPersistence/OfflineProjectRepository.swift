@@ -112,25 +112,14 @@ public actor OfflineProjectRepository: ProjectRepositoryProtocol {
             let rowsByLocalID = Dictionary(uniqueKeysWithValues: rows.map { ($0.localID, $0) })
             var project = Self.project(from: row, rowsByLocalID: rowsByLocalID)
             change(&project)
+            let baseline = try Self.editBaseline(for: row, db: db)
             let parentLocalID = project.parentProjectID.flatMap { Self.resolveLocalID(matching: $0, in: rows) }
-            row.title = project.title
-            row.description = project.description
-            row.isArchived = project.isArchived
-            row.isFavorite = project.isFavorite
-            row.parentProjectLocalID = parentLocalID
-            row.position = project.position
-            row.hexColor = project.hexColor
+            let fields = ProjectEditableFields(project, parentProjectLocalID: parentLocalID)
+            row.apply(fields)
             try row.save(db)
 
             let payload = ProjectCreateOrUpdatePayload(
-                title: project.title,
-                description: project.description,
-                isArchived: project.isArchived,
-                isFavorite: project.isFavorite,
-                parentProjectLocalID: parentLocalID,
-                position: project.position,
-                hexColor: project.hexColor,
-                baseUpdatedAt: row.serverUpdatedAt,
+                fields, baseUpdatedAt: baseline.updatedAt, baseFields: baseline.fields,
             )
             // A row that's never synced still has its original `create`
             // pending - that's the mutation this edit must update in place,
@@ -141,11 +130,28 @@ public actor OfflineProjectRepository: ProjectRepositoryProtocol {
                 targetLocalID: row.localID,
                 accountID: self.accountID,
                 payload: payload,
-                baseUpdatedAt: row.serverUpdatedAt,
+                baseUpdatedAt: baseline.updatedAt,
             ), db: db)
         }
         await triggerDrainIfOnline()
         return try await readProject(id: id)
+    }
+
+    /// The server state an edit is relative to. An edit still queued keeps its
+    /// original baseline: the cached row already holds local values, and a
+    /// pull may have moved its timestamp since. A flagged conflict doesn't
+    /// count, because its row was reset to the server's version.
+    private static func editBaseline(
+        for row: ProjectRecord, db: Database,
+    ) throws -> (fields: ProjectEditableFields?, updatedAt: Date?) {
+        let queued = try MutationQueueRecord.fetchAll(db).first {
+            $0.accountID == row.accountID && $0.entityType == .project && $0.targetLocalID == row.localID
+                && ($0.operation == .create || $0.operation == .update) && !$0.needsConflictResolution
+        }
+        if let queued, let payload = try SyncEngine.decode(ProjectCreateOrUpdatePayload.self, from: queued.payload) {
+            return (payload.baseFields, payload.baseUpdatedAt)
+        }
+        return (row.remoteID == nil ? nil : ProjectEditableFields(row), row.serverUpdatedAt)
     }
 
     public func delete(id: EntityID) async throws {

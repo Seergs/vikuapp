@@ -110,11 +110,8 @@ extension SyncEngine {
     /// the server doesn't reflect yet, and overwriting that content would
     /// silently discard the edit until the next pull after the queue
     /// finally drains. Its `serverUpdatedAt` is still refreshed, though:
-    /// that's what `drainUpdate`'s conflict check compares the queued
-    /// mutation's own baseline against, and skipping it here would make
-    /// a real conflict (someone else edited this project in the meantime)
-    /// invisible until a pull happens to run again after the local edit
-    /// has already drained.
+    /// `drainUpdate` compares it against the baseline of edits queued before
+    /// field merging, which carry no `baseFields`.
     private static func upsertRows(
         for remoteProjects: [Project],
         accountID: UUID,
@@ -310,18 +307,11 @@ extension SyncEngine {
         guard payload.parentProjectLocalID == nil || resolvedParentID != nil else {
             return .deferred // The parent hasn't synced yet — retry this item on a later pass.
         }
-        let project = Project(
-            id: .local(item.targetLocalID),
-            title: payload.title,
-            description: payload.description,
-            isArchived: payload.isArchived,
-            isFavorite: payload.isFavorite,
-            parentProjectID: resolvedParentID.map(EntityID.remote),
-            position: payload.position,
-            hexColor: payload.hexColor,
+        let fields = ProjectEditableFields(payload)
+        let created = try await projectRepository.create(
+            fields.project(id: .local(item.targetLocalID), parentProjectID: resolvedParentID.map(EntityID.remote)),
         )
-        let created = try await projectRepository.create(project)
-        try await applyProjectPushResult(created, submittedPosition: payload.position, completing: item)
+        try await applyProjectPushResult(created, pushed: fields, sent: fields, completing: item)
         return .pushed
     }
 
@@ -337,6 +327,9 @@ extension SyncEngine {
         guard let currentRow, let remoteID = currentRow.remoteID else {
             return .skipped // Not synced yet — there's nothing server-side to update.
         }
+        if let baseFields = payload.baseFields {
+            return try await drainMergedUpdate(item, payload: payload, baseFields: baseFields, remoteID: remoteID)
+        }
         guard payload.parentProjectLocalID == nil || resolvedParentID != nil else {
             return .deferred // The new parent hasn't synced yet — retry this item on a later pass.
         }
@@ -345,18 +338,54 @@ extension SyncEngine {
             try await flagConflict(item)
             return .conflicted
         }
-        let project = Project(
-            id: .remote(remoteID),
-            title: payload.title,
-            description: payload.description,
-            isArchived: payload.isArchived,
-            isFavorite: payload.isFavorite,
-            parentProjectID: resolvedParentID.map(EntityID.remote),
-            position: payload.position,
-            hexColor: payload.hexColor,
+        let fields = ProjectEditableFields(payload)
+        let updated = try await projectRepository.update(
+            fields.project(id: .remote(remoteID), parentProjectID: resolvedParentID.map(EntityID.remote)),
         )
-        let updated = try await projectRepository.update(project)
-        try await applyProjectPushResult(updated, submittedPosition: payload.position, completing: item)
+        try await applyProjectPushResult(updated, pushed: fields, sent: fields, completing: item)
+        return .pushed
+    }
+
+    /// Applies only the fields the person changed on top of the server's
+    /// current project. Fetches it first because the update endpoint replaces
+    /// the whole object, and the pull doesn't cache content for a project
+    /// with queued work.
+    private func drainMergedUpdate(
+        _ item: MutationQueueRecord, payload: ProjectCreateOrUpdatePayload,
+        baseFields: ProjectEditableFields, remoteID: Int,
+    ) async throws -> DrainOutcome {
+        let edited = ProjectEditableFields(payload)
+        var parentRemoteID: Int?
+        let changesParent = edited.parentProjectLocalID != baseFields.parentProjectLocalID
+        if changesParent {
+            parentRemoteID = try await localStore.read { db in
+                try Self.resolveRemoteID(forLocalID: edited.parentProjectLocalID, db: db)
+            }
+            guard edited.parentProjectLocalID == nil || parentRemoteID != nil else {
+                return .deferred // The new parent hasn't synced yet — retry this item on a later pass.
+            }
+        }
+
+        let server = try await projectRepository.fetchProject(id: .remote(remoteID))
+        let serverParentLocalID = try await localStore.read { db in
+            try ProjectRecord.fetchAll(db).first {
+                $0.accountID == self.accountID && $0.remoteID != nil
+                    && $0.remoteID == server.parentProjectID?.remoteValue
+            }?.localID
+        }
+        let serverFields = ProjectEditableFields(server, parentProjectLocalID: serverParentLocalID)
+        let merged = serverFields.applyingChanges(from: baseFields, to: edited)
+        guard merged != serverFields else {
+            // The server already holds this result, so there's nothing to upload.
+            try await applyProjectPushResult(server, pushed: merged, sent: edited, completing: item)
+            return .pushed
+        }
+        // An untouched parent keeps the server's id even when it isn't cached here.
+        let parentID = changesParent ? parentRemoteID.map(EntityID.remote) : server.parentProjectID
+        let updated = try await projectRepository.update(
+            merged.project(id: .remote(remoteID), parentProjectID: parentID),
+        )
+        try await applyProjectPushResult(updated, pushed: merged, sent: edited, completing: item)
         return .pushed
     }
 
@@ -381,28 +410,32 @@ extension SyncEngine {
     /// removes the drained queue item. Shared because the two operations'
     /// post-success bookkeeping is otherwise identical — `create` is simply
     /// the case where `remoteID` was `nil` beforehand.
+    ///
+    /// `sent` is the local state the upload started from and `pushed` what the
+    /// server now holds. A field edited again during the request differs from
+    /// `sent` and keeps its newer local value.
     private func applyProjectPushResult(
-        _ project: Project, submittedPosition: Double, completing item: MutationQueueRecord,
+        _ project: Project, pushed: ProjectEditableFields, sent: ProjectEditableFields,
+        completing item: MutationQueueRecord,
     ) async throws {
         guard let remoteID = project.id.remoteValue else {
             preconditionFailure("SyncEngine: a pushed create/update's response must carry a resolved remote id")
         }
+        // The server can assign its own position.
+        var confirmed = pushed
+        confirmed.position = project.position
+        let confirmedFields = confirmed
         try await localStore.write { db in
-            var confirmedPosition: Double?
             if var row = try ProjectRecord.fetchOne(db, key: item.targetLocalID) {
                 row.remoteID = remoteID
                 row.serverUpdatedAt = project.updated
                 row.pendingOnlineCreationAt = nil
-                // An explicit move queued during the request owns the local position.
-                if row.position == submittedPosition {
-                    row.position = project.position
-                    confirmedPosition = project.position
-                }
+                row.apply(confirmedFields.applyingChanges(from: sent, to: ProjectEditableFields(row)))
                 try row.save(db)
             } else if item.operation == .create {
                 try Self.enqueueCompensatingDelete(item, remoteID: remoteID, db: db)
             }
-            try Self.completePush(item, updatedAt: project.updated, projectPosition: confirmedPosition, db: db)
+            try Self.completePush(item, updatedAt: project.updated, projectFields: confirmedFields, db: db)
         }
     }
 }

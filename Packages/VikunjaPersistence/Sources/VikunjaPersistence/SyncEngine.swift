@@ -134,7 +134,7 @@ public actor SyncEngine {
     /// own successful response; a completed create becomes an update.
     static func completePush(
         _ sent: MutationQueueRecord, updatedAt: Date?, task: VikunjaTask? = nil,
-        projectPosition: Double? = nil, db: Database,
+        projectFields: ProjectEditableFields? = nil, db: Database,
     ) throws {
         guard var current = try MutationQueueRecord.fetchOne(db, key: sent.id),
               current.taskUnavailable != true else { return }
@@ -146,12 +146,17 @@ public actor SyncEngine {
             current.operation = .update
         }
         if current.entityType == .project,
-           var payload = try decode(ProjectCreateOrUpdatePayload.self, from: current.payload) {
-            payload.baseUpdatedAt = updatedAt
-            if let projectPosition {
-                payload.position = projectPosition
-            }
-            current.payload = try encodePayload(payload)
+           let sentPayload = try decode(ProjectCreateOrUpdatePayload.self, from: sent.payload),
+           let payload = try decode(ProjectCreateOrUpdatePayload.self, from: current.payload),
+           let projectFields {
+            // Keep only what changed after the upload started, so server values
+            // merged by that upload aren't reverted by the newer edit.
+            let rebased = projectFields.applyingChanges(
+                from: ProjectEditableFields(sentPayload), to: ProjectEditableFields(payload),
+            )
+            current.payload = try encodePayload(ProjectCreateOrUpdatePayload(
+                rebased, baseUpdatedAt: updatedAt, baseFields: projectFields,
+            ))
         }
         if current.entityType == .task,
            var payload = try decode(TaskCreateOrUpdatePayload.self, from: current.payload) {
