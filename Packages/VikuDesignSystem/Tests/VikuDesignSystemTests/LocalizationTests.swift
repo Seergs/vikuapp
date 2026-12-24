@@ -53,6 +53,7 @@ struct LocalizationTests {
         ("High", "Alta"),
         ("Urgent", "Urgente"),
         ("Overdue", "Vencida"),
+        ("Overdue, %@", "Vencida, %@"),
         ("Pending sync", "Sincronización pendiente"),
         ("Sync failed", "Error de sincronización"),
         (

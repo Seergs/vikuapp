@@ -79,6 +79,7 @@ public struct ProjectsRootView: View {
                     kanbanViewModel: cachedKanbanBoardViewModel(for: node.project),
                     onSelectSubproject: { router.push(ProjectsRoute.projectOverview($0)) },
                     onSelectTask: { task in router.push(.taskDetail(task, overviewViewModel.taskProject(for: task))) },
+                    onCreateRelatedTask: { router.push(.createRelatedTask($0)) },
                     onEditProject: { editingProject = $0; editingProjectID = $0.id },
                     makeCreateProjectViewModel: makeCreateProjectViewModel,
                 )

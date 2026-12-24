@@ -1,6 +1,7 @@
 import Kanban
 import SwiftUI
 import VikuDesignSystem
+import VikuNavigation
 import VikunjaCore
 import VikuUI
 
@@ -24,6 +25,7 @@ struct ProjectOverviewView: View {
     let kanbanViewModel: KanbanBoardViewModel
     let onSelectSubproject: (ProjectNode) -> Void
     let onSelectTask: (VikunjaTask) -> Void
+    let onCreateRelatedTask: (RelatedTaskDraft) -> Void
     let onEditProject: (Project) -> Void
     /// Builds the "create subproject" sheet's view model, taking the parent
     /// project id — mirrors `ProjectsView`/`ProjectsRootView`'s own
@@ -40,6 +42,9 @@ struct ProjectOverviewView: View {
     @State private var taskPendingDueDateEdit: VikunjaTask?
     @State private var taskPendingLabelEdit: VikunjaTask?
     @State private var relationEditStep: RelationEditStep?
+    /// Set by the relation picker's create row and handed to the app shell once
+    /// that picker is gone, so the two sheets never compete to be presented.
+    @State private var relatedTaskDraft: RelatedTaskDraft?
     @State private var isShowingCreateSubproject = false
     @State private var isShowingDeleteProjectConfirmation = false
     @Environment(\.vikuPalette) private var palette
@@ -51,6 +56,7 @@ struct ProjectOverviewView: View {
         kanbanViewModel: KanbanBoardViewModel,
         onSelectSubproject: @escaping (ProjectNode) -> Void,
         onSelectTask: @escaping (VikunjaTask) -> Void,
+        onCreateRelatedTask: @escaping (RelatedTaskDraft) -> Void,
         onEditProject: @escaping (Project) -> Void,
         makeCreateProjectViewModel: @escaping (EntityID?) -> CreateProjectViewModel,
     ) {
@@ -58,6 +64,7 @@ struct ProjectOverviewView: View {
         self.kanbanViewModel = kanbanViewModel
         self.onSelectSubproject = onSelectSubproject
         self.onSelectTask = onSelectTask
+        self.onCreateRelatedTask = onCreateRelatedTask
         self.onEditProject = onEditProject
         self.makeCreateProjectViewModel = makeCreateProjectViewModel
         _projectView = State(initialValue: ProjectViewPresentation(selection: viewModel.rememberedView))
@@ -372,10 +379,10 @@ struct ProjectOverviewView: View {
                 )
                 .vikuNativeSheetAppearance()
             }
-            .sheet(item: $relationEditStep) { step in
+            .sheet(item: $relationEditStep, onDismiss: createRelatedTaskIfRequested) { step in
                 switch step {
                 case let .pickKind(task):
-                    RelationKindPickerSheet { kind in
+                    RelationKindPickerSheet(includesSubtask: true) { kind in
                         relationEditStep = .pickTask(task, kind)
                     }
                     .vikuNativeSheetAppearance()
@@ -399,10 +406,22 @@ struct ProjectOverviewView: View {
                             Task { await viewModel.addRelation(relation, kind: kind, to: task) }
                             relationEditStep = nil
                         },
+                        onCreateNew: { title in
+                            relatedTaskDraft = RelatedTaskDraft(
+                                task: task, project: viewModel.project(for: task), kind: kind, title: title,
+                            )
+                            relationEditStep = nil
+                        },
                     )
                     .vikuNativeSheetAppearance()
                 }
             }
+    }
+
+    private func createRelatedTaskIfRequested() {
+        guard let draft = relatedTaskDraft else { return }
+        relatedTaskDraft = nil
+        onCreateRelatedTask(draft)
     }
 
     private func kanbanOrderingActions(for task: VikunjaTask) -> [ContextMenuItem] {

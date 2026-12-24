@@ -776,6 +776,8 @@ final class AppContainer {
         preselectedProjectID: EntityID?,
         preselectedProject: Project?,
         account: InstanceAccount,
+        relationContext: QuickAddRelationContext? = nil,
+        onTaskCreated: (@MainActor (VikunjaTask) async -> Bool)? = nil,
     ) -> QuickAddTaskViewModel {
         QuickAddTaskViewModel(
             preselectedProjectID: preselectedProjectID,
@@ -784,6 +786,7 @@ final class AppContainer {
             taskRepository: offlineTaskRepository(for: account),
             projectRepository: offlineProjectRepository(for: account),
             toastPresenter: toastCenter,
+            hapticPresenter: hapticCenter,
             taskChangeBroadcaster: taskChangeCenter,
             syntaxStore: quickAddSyntaxStore(account: account),
             labelRepository: offlineLabelRepository(for: account),
@@ -795,7 +798,27 @@ final class AppContainer {
                 timeZone: .current,
                 languages: [.spanish, .english],
             ),
+            relationContext: relationContext,
+            onTaskCreated: onTaskCreated,
         )
+    }
+
+    /// Quick Add for a task created from the relation picker in Home, a
+    /// project's List, or its Kanban board. It starts in the related task's
+    /// project and links the new task once it is saved.
+    func makeRelatedTaskViewModel(draft: RelatedTaskDraft, account: InstanceAccount) -> QuickAddTaskViewModel {
+        let viewModel = makeQuickAddTaskViewModel(
+            preselectedProjectID: draft.task.projectID,
+            preselectedProject: draft.project,
+            account: account,
+            relationContext: QuickAddRelationContext(kind: draft.kind, parentTaskTitle: draft.task.title),
+            onTaskCreated: QuickAddRelationContext.linkCreatedTask(
+                to: draft.task.id, kind: draft.kind,
+                relationRepository: offlineTaskRelationRepository(for: account),
+            ),
+        )
+        viewModel.input = draft.title
+        return viewModel
     }
 
     struct SiriTaskCreation {

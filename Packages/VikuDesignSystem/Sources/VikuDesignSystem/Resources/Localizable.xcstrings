@@ -182,6 +182,16 @@
         }
       }
     },
+    "Overdue, %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vencida, %@"
+          }
+        }
+      }
+    },
     "Pending sync" : {
       "localizations" : {
         "es" : {
