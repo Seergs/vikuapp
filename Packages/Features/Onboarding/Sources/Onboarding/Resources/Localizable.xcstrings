@@ -11,6 +11,466 @@
         }
       }
     },
+    "Try again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reintentar"
+          }
+        }
+      }
+    },
+    "You’re not connected to the internet" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tienes conexión a internet"
+          }
+        }
+      }
+    },
+    "Check your Wi-Fi or cellular data." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa tu Wi-Fi o tus datos móviles."
+          }
+        }
+      }
+    },
+    "The server took too long to respond" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor tardó demasiado en responder"
+          }
+        }
+      }
+    },
+    "It may be busy, or your iPhone can’t reach it (same network or VPN)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puede estar ocupado, o tu iPhone no logra llegar a él (misma red o VPN)."
+          }
+        }
+      }
+    },
+    "That address isn’t a Vikunja server" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa dirección no es de un servidor de Vikunja"
+          }
+        }
+      }
+    },
+    "Something responded, but it isn’t Vikunja. Check the address." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algo respondió, pero no es Vikunja. Revisa la dirección."
+          }
+        }
+      }
+    },
+    "The server isn’t working right now" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no está funcionando en este momento"
+          }
+        }
+      }
+    },
+    "It responded with error %@. Try again in a few minutes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Respondió con el error %@. Inténtalo de nuevo en unos minutos."
+          }
+        }
+      }
+    },
+    "Continue in Vikunja" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar en Vikunja"
+          }
+        }
+      }
+    },
+    "You do it on your Vikunja page, not in Viku." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo haces en la página de tu Vikunja, no en Viku."
+          }
+        }
+      }
+    },
+    "Your server’s page opens" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se abre la página de tu servidor"
+          }
+        }
+      }
+    },
+    "You sign in as usual: password, Authentik, or two-step code" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entras como siempre: contraseña, Authentik o código de dos pasos"
+          }
+        }
+      }
+    },
+    "You authorize Viku and come back here" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorizas a Viku y regresas aquí"
+          }
+        }
+      }
+    },
+    "Viku never sees your password." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viku nunca ve tu contraseña."
+          }
+        }
+      }
+    },
+    "Finishing up…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminando de conectar…"
+          }
+        }
+      }
+    },
+    "We couldn’t finish connecting." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No pudimos terminar de conectar."
+          }
+        }
+      }
+    },
+    "You signed in fine, but %@ didn’t respond at the end. Try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciaste sesión bien, pero %@ no respondió al final. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Copy a six-digit code and try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia un código de seis dígitos y vuelve a intentarlo."
+          }
+        }
+      }
+    },
+    "A token’s permissions are set when you create it. If a Viku update needs more permissions, some features may stop working until you create a new token in Vikunja." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los permisos de un token se fijan al crearlo. Si una actualización de Viku necesita más permisos, algunas funciones pueden dejar de funcionar hasta que crees un token nuevo en Vikunja."
+          }
+        }
+      }
+    },
+    "Not the recommended option" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No es la opción recomendada"
+          }
+        }
+      }
+    },
+    "Create a new one in Vikunja." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea uno nuevo en Vikunja."
+          }
+        }
+      }
+    },
+    "This token is invalid or has expired." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este token no es válido o ya venció."
+          }
+        }
+      }
+    },
+    "Paste a token created in Vikunja, Settings, API Tokens." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pega un token creado en Vikunja, Ajustes, Tokens de API."
+          }
+        }
+      }
+    },
+    "Paste a token created in Vikunja %@ Settings %@ API Tokens." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pega un token creado en Vikunja %1$@ Ajustes %2$@ Tokens de API."
+          }
+        }
+      }
+    },
+    "This is how it appears in Settings and when you switch connections." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Así la verás en Ajustes y al cambiar de conexión."
+          }
+        }
+      }
+    },
+    "Main Server" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidor principal"
+          }
+        }
+      }
+    },
+    "Couldn’t save the connection name. Try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo guardar el nombre de la conexión. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Try a new code from your app." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prueba con uno nuevo de tu app."
+          }
+        }
+      }
+    },
+    "Incorrect code." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código incorrecto."
+          }
+        }
+      }
+    },
+    "Clear code" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar código"
+          }
+        }
+      }
+    },
+    "Verify" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar"
+          }
+        }
+      }
+    },
+    "Verifying…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificando…"
+          }
+        }
+      }
+    },
+    "Verification code" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código de verificación"
+          }
+        }
+      }
+    },
+    "Enter the six-digit code from your authenticator app." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe el código de seis dígitos de tu app de autenticación."
+          }
+        }
+      }
+    },
+    "Two-step verification" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificación en dos pasos"
+          }
+        }
+      }
+    },
+    "If you forgot your password, reset it on your Vikunja website." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si no recuerdas tu contraseña, restablécela desde la web de Vikunja."
+          }
+        }
+      }
+    },
+    "%@, %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %@"
+          }
+        }
+      }
+    },
+    "%lld projects" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld project"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld projects"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld proyecto"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld proyectos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld tasks" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tarea"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tareas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "API token" : {
       "localizations" : {
         "es" : {
@@ -41,6 +501,76 @@
         }
       }
     },
+    "Buy paint" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprar pintura"
+          }
+        }
+      }
+    },
+    "Call the dentist" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamar al dentista"
+          }
+        }
+      }
+    },
+    "Check the address and make sure your iPhone can reach the server (same network or VPN)." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa que esté bien escrita y que tu iPhone pueda llegar al servidor (misma red o VPN)."
+          }
+        }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar"
+          }
+        }
+      }
+    },
+    "Completed" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completada"
+          }
+        }
+      }
+    },
+    "Connect my server" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar mi servidor"
+          }
+        }
+      }
+    },
+    "Connected to %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectado a %@"
+          }
+        }
+      }
+    },
     "Connection name" : {
       "localizations" : {
         "es" : {
@@ -57,6 +587,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conexión exitosa."
+          }
+        }
+      }
+    },
+    "Connection protocol" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protocolo de conexión"
+          }
+        }
+      }
+    },
+    "Continue" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar"
           }
         }
       }
@@ -91,12 +641,132 @@
         }
       }
     },
+    "Create and edit tasks offline. They sync when you’re back online." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea y edita tareas sin conexión. Se sincronizan cuando vuelve la señal."
+          }
+        }
+      }
+    },
+    "Encrypted connection. Recommended." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexión cifrada. Recomendada."
+          }
+        }
+      }
+    },
+    "Enter your server address. We’ll look it up as you type." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe la dirección de tu servidor. La buscamos mientras escribes."
+          }
+        }
+      }
+    },
+    "Fetching your tasks…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trayendo tus tareas…"
+          }
+        }
+      }
+    },
+    "Get started" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar"
+          }
+        }
+      }
+    },
+    "Hello, %@!" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¡Hola, %@!"
+          }
+        }
+      }
+    },
+    "Sign in another way" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión de otra forma"
+          }
+        }
+      }
+    },
+    "Home" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Casa"
+          }
+        }
+      }
+    },
     "Instance URL" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "URL de la instancia"
+          }
+        }
+      }
+    },
+    "List and Kanban" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista y Kanban"
+          }
+        }
+      }
+    },
+    "Log in" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión"
+          }
+        }
+      }
+    },
+    "Looking for Vikunja at %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscando Vikunja en %@"
+          }
+        }
+      }
+    },
+    "Looking for your server…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscando tu servidor…"
           }
         }
       }
@@ -147,6 +817,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta app se conecta a tu propio servidor de Vikunja. Ingresa los datos de tu instancia para comenzar."
+          }
+        }
+      }
+    },
+    "Personal" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal"
+          }
+        }
+      }
+    },
+    "Review the budget" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisar presupuesto"
+          }
+        }
+      }
+    },
+    "Setup progress" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progreso de la configuración"
+          }
+        }
+      }
+    },
+    "Sign in" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión"
+          }
+        }
+      }
+    },
+    "Signing in…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrando…"
+          }
+        }
+      }
+    },
+    "Sync pending" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronización pendiente"
+          }
+        }
+      }
+    },
+    "The same projects and boards you already use on the web" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los mismos proyectos y tableros que ya usas en la web"
+          }
+        }
+      }
+    },
+    "Today" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoy"
+          }
+        }
+      }
+    },
+    "Today and upcoming" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoy y próximas"
+          }
+        }
+      }
+    },
+    "Tomorrow" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mañana"
           }
         }
       }
@@ -211,6 +981,192 @@
         }
       }
     },
+    "Unencrypted. Only for your local network." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin cifrar. Solo para tu red local."
+          }
+        }
+      }
+    },
+    "Use an API token" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar un token de API"
+          }
+        }
+      }
+    },
+    "Use the same account you use on the Vikunja website." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con la misma cuenta que usas en la web de Vikunja."
+          }
+        }
+      }
+    },
+    "Username or email" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuario o correo"
+          }
+        }
+      }
+    },
+    "Version %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versión %@"
+          }
+        }
+      }
+    },
+    "Vikunja found" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vikunja encontrado"
+          }
+        }
+      }
+    },
+    "We couldn’t find Vikunja at that address" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No encontramos Vikunja en esa dirección"
+          }
+        }
+      }
+    },
+    "Welcome to Viku" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bienvenido a Viku"
+          }
+        }
+      }
+    },
+    "Where is your Vikunja?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Dónde está tu Vikunja?"
+          }
+        }
+      }
+    },
+    "Work" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trabajo"
+          }
+        }
+      }
+    },
+    "Works offline" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funciona sin internet"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayer"
+          }
+        }
+      }
+    },
+    "You can get started and retry the sync from the app." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes empezar y reintentar la sincronización desde la app."
+          }
+        }
+      }
+    },
+    "You're all set" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo listo"
+          }
+        }
+      }
+    },
+    "Your tasks sorted by date, with a calendar view" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus tareas ordenadas por fecha, con vista de calendario"
+          }
+        }
+      }
+    },
+    "onboarding.welcome.introduction" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To get started, all you need is your server address and your account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para empezar solo necesitas la dirección de tu servidor y tu cuenta."
+          }
+        }
+      }
+    },
+    "or" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "o"
+          }
+        }
+      }
+    },
+    "tasks.example.com" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tasks.example.com"
+          }
+        }
+      }
+    },
     "vkj_..." : {
       "localizations" : {
         "es" : {
@@ -241,66 +1197,66 @@
         }
       }
     },
-    "Sign In": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign In"
+    "Sign In" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign In"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Iniciar sesión"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión"
           }
         }
       }
     },
-    "You'll finish signing in on your instance's own page.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You'll finish signing in on your instance's own page."
+    "You'll finish signing in on your instance's own page." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll finish signing in on your instance's own page."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminarás de iniciar sesión en la página de tu instancia."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminarás de iniciar sesión en la página de tu instancia."
           }
         }
       }
     },
-    "Use an API token instead": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use an API token instead"
+    "Use an API token instead" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use an API token instead"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usar un token de API"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar un token de API"
           }
         }
       }
     },
-    "Hide API token": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide API token"
+    "Hide API token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide API token"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ocultar token de API"
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar token de API"
           }
         }
       }
