@@ -31,12 +31,7 @@ public enum DueDateFormatter {
         default: break
         }
 
-        var style = Date.FormatStyle.dateTime
-        style.calendar = calendar
-        style.timeZone = calendar.timeZone
-        if let locale = calendar.locale {
-            style.locale = locale
-        }
+        let style = formatStyle(for: calendar)
         if abs(days) <= 6 {
             return date.formatted(style.weekday(.abbreviated))
         }
@@ -46,6 +41,35 @@ public enum DueDateFormatter {
         return sameYear
             ? date.formatted(style.month(.abbreviated).day())
             : date.formatted(style.year().month(.abbreviated).day())
+    }
+
+    /// `compact(_:)` followed by the time of day ("Today, 3:00 PM"), for lists
+    /// where the hour matters.
+    ///
+    /// 11:59:59 PM stands for "sometime that day" (see
+    /// `DueDateShortcut.resolvedDate`), so those dates show the day alone. A
+    /// time someone picked, including 11:59 PM, has no seconds.
+    public static func compactWithTime(
+        _ date: Date,
+        relativeTo reference: Date = Date(),
+        calendar: Calendar = .current,
+    ) -> String {
+        let day = compact(date, relativeTo: reference, calendar: calendar)
+        let clock = calendar.dateComponents([.hour, .minute, .second], from: date)
+        if clock.hour == 23, clock.minute == 59, clock.second == 59 {
+            return day
+        }
+        return "\(day), \(date.formatted(formatStyle(for: calendar).hour().minute()))"
+    }
+
+    private static func formatStyle(for calendar: Calendar) -> Date.FormatStyle {
+        var style = Date.FormatStyle.dateTime
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        if let locale = calendar.locale {
+            style.locale = locale
+        }
+        return style
     }
 
     /// Fuller due-date phrasing for a task's detail screen, where there's room

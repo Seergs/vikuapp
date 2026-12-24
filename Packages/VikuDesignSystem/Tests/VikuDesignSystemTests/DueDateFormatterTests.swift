@@ -57,6 +57,42 @@ struct DueDateFormatterTests {
         #expect(DueDateFormatter.compact(nextYear, relativeTo: reference) == expected)
     }
 
+    // MARK: - compactWithTime
+
+    @Test(arguments: [-1, 0, 1, 3, 60])
+    func `compactWithTime adds the time to the compact day`(dayOffset: Int) throws {
+        let date = try #require(calendar.date(byAdding: .day, value: dayOffset, to: noon))
+        let day = DueDateFormatter.compact(date, relativeTo: noon)
+        let time = date.formatted(.dateTime.hour().minute())
+
+        #expect(DueDateFormatter.compactWithTime(date, relativeTo: noon) == "\(day), \(time)")
+    }
+
+    @Test
+    func `compactWithTime omits the time for an end of day due date`() throws {
+        let endOfDay = try #require(calendar.date(bySettingHour: 23, minute: 59, second: 59, of: noon))
+
+        #expect(DueDateFormatter.compactWithTime(endOfDay, relativeTo: noon) == "Today")
+    }
+
+    @Test
+    func `compactWithTime keeps an explicitly chosen late time`() throws {
+        let late = try #require(calendar.date(bySettingHour: 23, minute: 59, second: 0, of: noon))
+        let time = late.formatted(.dateTime.hour().minute())
+
+        #expect(DueDateFormatter.compactWithTime(late, relativeTo: noon) == "Today, \(time)")
+    }
+
+    @Test
+    func `compactWithTime follows the calendar's time zone and locale`() throws {
+        var madrid = Calendar(identifier: .gregorian)
+        madrid.timeZone = try #require(TimeZone(identifier: "Europe/Madrid"))
+        madrid.locale = Locale(identifier: "es_ES")
+        let date = try #require(madrid.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 15, minute: 30)))
+
+        #expect(DueDateFormatter.compactWithTime(date, relativeTo: date, calendar: madrid) == "Today, 15:30")
+    }
+
     // MARK: - dueLabel
 
     /// Noon-anchored so adding hours in a test can't cross midnight (per CLAUDE.md).

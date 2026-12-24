@@ -313,6 +313,7 @@ public final class QuickAddTaskViewModel {
     private let taskRepository: TaskRepositoryProtocol
     private let projectRepository: ProjectRepositoryProtocol
     private let toastPresenter: ToastPresenting
+    private let hapticPresenter: HapticFeedbackPresenting
     /// Notified on a successful save so a project-scoped screen elsewhere
     /// (e.g. that project's overview) can refresh live instead of waiting for
     /// the next pull-to-refresh. Optional so tests and any caller that
@@ -456,6 +457,7 @@ public final class QuickAddTaskViewModel {
         taskRepository: TaskRepositoryProtocol,
         projectRepository: ProjectRepositoryProtocol,
         toastPresenter: ToastPresenting,
+        hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
         taskChangeBroadcaster: TaskChangeBroadcasting? = nil,
         syntaxStore: QuickAddSyntaxStore? = nil,
         labelRepository: LabelRepositoryProtocol? = nil,
@@ -474,6 +476,7 @@ public final class QuickAddTaskViewModel {
         self.taskRepository = taskRepository
         self.projectRepository = projectRepository
         self.toastPresenter = toastPresenter
+        self.hapticPresenter = hapticPresenter
         self.taskChangeBroadcaster = taskChangeBroadcaster
         self.syntaxStore = syntaxStore
         self.labelRepository = labelRepository
@@ -578,7 +581,7 @@ public final class QuickAddTaskViewModel {
             // that edge case rather than guessing at a `Project` value.
             let action = projects.first { $0.id == projectID }.map { ToastAction.taskDetail(created, $0) }
             let linked = await onTaskCreated?(created)
-            showCreationToast(
+            presentCreationFeedback(
                 projectTitle: projectTitle, linked: linked, failedAttachments: failedAttachments, action: action,
             )
             taskChangeBroadcaster?.taskCreated(projectID: projectID)
@@ -592,7 +595,9 @@ public final class QuickAddTaskViewModel {
         }
     }
 
-    private func showCreationToast(
+    /// Shows the outcome toast. The success haptic plays only when everything
+    /// was saved, so it never contradicts an error-styled toast.
+    private func presentCreationFeedback(
         projectTitle: String?, linked: Bool?, failedAttachments: Int, action: ToastAction?,
     ) {
         let message = switch (projectTitle, linked, failedAttachments == 0) {
@@ -615,6 +620,9 @@ public final class QuickAddTaskViewModel {
         }
         let hasError = linked == false || (linked == nil && failedAttachments > 0)
         toastPresenter.show(message, style: hasError ? .error : .success, action: action)
+        if !hasError {
+            hapticPresenter.play(.success)
+        }
     }
 
     private func createLabels(named names: [String]) async throws -> [EntityID] {
