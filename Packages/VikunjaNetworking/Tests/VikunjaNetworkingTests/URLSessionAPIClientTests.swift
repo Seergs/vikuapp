@@ -2559,6 +2559,94 @@ struct URLSessionAPIClientTests {
         #expect(await capture.requests.count == 2)
     }
 
+    // MARK: - Sign-out
+
+    @Test(arguments: [false, true])
+    func `logout posts the session's own bearer to the matching API version`(v2: Bool) async throws {
+        let (session, capture) = MockURLProtocol.makeSession(
+            statusCode: 200, body: #"{"message":"Successfully logged out."}"#,
+        )
+        let baseURL = try #require(URL(string: "https://vikunja.example.com"))
+        let client = URLSessionAPIClient(baseURL: baseURL, session: session)
+        let service: AuthServiceProtocol = v2
+            ? VikunjaAuthServiceV2(client: client, baseURL: baseURL)
+            : VikunjaAuthService(client: client, baseURL: baseURL)
+
+        try await service.logout(accessToken: "session-jwt")
+
+        let request = try #require(await capture.lastRequest)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == (v2 ? "/api/v2/logout" : "/api/v1/user/logout"))
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer session-jwt")
+    }
+
+    @Test
+    func `sign out uses a live access token with no network call`() async throws {
+        let (session, capture) = MockURLProtocol.makeSession(statusCode: 200, body: "{}")
+        let jwt = PasswordRefresherFixtures.makeJWT(exp: Date().addingTimeInterval(600).timeIntervalSince1970)
+        let stored = try PasswordSessionCredential(accessToken: jwt, refreshToken: "refresh").encodedForStorage()
+        let refresher = try await PasswordSessionRefresher(
+            accountStore: PasswordRefresherFixtures.makeEmptyAccountStore(), session: session,
+        )
+
+        let token = try await refresher.accessTokenForSignOut(
+            storedCredential: stored, baseURL: #require(URL(string: "https://vikunja.example.com")),
+        )
+
+        #expect(token == jwt)
+        #expect(await capture.requests.isEmpty)
+    }
+
+    @Test
+    func `sign out renews an expired access token after the account is gone`() async throws {
+        let (session, capture) = MockURLProtocol.makeSession(statusCode: 200, body: #"{"token":"renewed-jwt"}"#)
+        let jwt = PasswordRefresherFixtures.makeJWT(exp: Date().addingTimeInterval(-600).timeIntervalSince1970)
+        let stored = try PasswordSessionCredential(accessToken: jwt, refreshToken: "refresh").encodedForStorage()
+        let refresher = try await PasswordSessionRefresher(
+            accountStore: PasswordRefresherFixtures.makeEmptyAccountStore(), session: session,
+        )
+
+        let token = try await refresher.accessTokenForSignOut(
+            storedCredential: stored, baseURL: #require(URL(string: "https://vikunja.example.com")),
+        )
+
+        #expect(token == "renewed-jwt")
+        let request = try #require(await capture.lastRequest)
+        #expect(request.value(forHTTPHeaderField: "Cookie") == "vikunja_refresh_token=refresh")
+    }
+
+    @Test
+    func `sign out reports a rejected renewal only to its caller`() async throws {
+        let (session, _) = MockURLProtocol.makeSession(statusCode: 401, body: "{}")
+        let jwt = PasswordRefresherFixtures.makeJWT(exp: Date().addingTimeInterval(-600).timeIntervalSince1970)
+        let stored = try PasswordSessionCredential(accessToken: jwt, refreshToken: "refresh").encodedForStorage()
+        let reporter = PasswordRefresherFixtures.FakeSessionExpiryReporter()
+        let refresher = try await PasswordSessionRefresher(
+            accountStore: PasswordRefresherFixtures.makeEmptyAccountStore(),
+            session: session, sessionExpiryReporter: reporter,
+        )
+        let baseURL = try #require(URL(string: "https://vikunja.example.com"))
+
+        await #expect(throws: VikunjaError.unauthorized) {
+            try await refresher.accessTokenForSignOut(storedCredential: stored, baseURL: baseURL)
+        }
+        #expect(await reporter.reportedAccountIDs.isEmpty)
+    }
+
+    @Test
+    func `sign out finds no session behind an API token or a pre 2_0 login`() async throws {
+        let (session, capture) = MockURLProtocol.makeSession(statusCode: 200, body: "{}")
+        let refresher = try await PasswordSessionRefresher(
+            accountStore: PasswordRefresherFixtures.makeEmptyAccountStore(), session: session,
+        )
+        let baseURL = try #require(URL(string: "https://vikunja.example.com"))
+        let legacy = try PasswordSessionCredential(accessToken: "jwt", refreshToken: nil).encodedForStorage()
+
+        #expect(try await refresher.accessTokenForSignOut(storedCredential: "tk_abc123", baseURL: baseURL) == nil)
+        #expect(try await refresher.accessTokenForSignOut(storedCredential: legacy, baseURL: baseURL) == nil)
+        #expect(await capture.requests.isEmpty)
+    }
+
     // MARK: - Retry/backoff
 
     private func makeRetryClient(
@@ -2687,6 +2775,14 @@ private enum PasswordRefresherFixtures {
             authMethod: authMethod,
             needsReauthentication: needsReauthentication,
         )
+    }
+
+    /// The store as sign-out finds it: the account is already removed.
+    static func makeEmptyAccountStore() async throws -> FakeAccountStore {
+        let account = try makeAccount(authMethod: .password)
+        let store = FakeAccountStore(account: account, tokens: [:])
+        try await store.removeAccount(id: account.id)
+        return store
     }
 
     static func makeJWT(exp: Double) -> String {
