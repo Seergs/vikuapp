@@ -12,6 +12,12 @@ public struct Endpoint: Sendable {
     /// Disable for non-idempotent writes whose outcome may be ambiguous.
     public var allowsAutomaticRetry = true
 
+    /// The rejection that means this request's outcome already holds, such as
+    /// adding a label the task already has. The client treats it as success, so
+    /// replaying a queued write never fails on work that is already done. Only
+    /// for requests that ignore the response body.
+    private(set) var alreadyAppliedCode: VikunjaErrorCode?
+
     public let path: String
     public let method: Method
     public let queryItems: [URLQueryItem]
@@ -52,6 +58,12 @@ public struct Endpoint: Sendable {
         self.contentType = contentType
         self.additionalHeaders = additionalHeaders
         self.timeoutInterval = timeoutInterval
+    }
+
+    func succeeding(on code: VikunjaErrorCode) -> Endpoint {
+        var endpoint = self
+        endpoint.alreadyAppliedCode = code
+        return endpoint
     }
 
     static func encoding(

@@ -1195,6 +1195,22 @@ diagnostics stay local and disappear with the queued operation, rather than
 forming a sync history. The original server response can contain submitted
 content.
 
+## Replayed writes that already hold
+
+A queued write can reach a server that already has its outcome: another device
+made the same change, or an earlier attempt landed but its response was lost.
+`VikunjaNetworking` reports those as success, so the queue finishes them like
+any other push. Each endpoint names the one Vikunja error code that means its
+outcome holds (`Endpoint.succeeding(on:)`): the label is already on the task,
+the relation already exists, or the relation, comment, label or saved filter to
+delete is already gone. The HTTP status alone never counts, since a 404 can also
+mean the task is gone or a proxy answered.
+
+Removing a label from a task has no code of its own. The server answers 403 both
+when the label is already off the task and when the person can't edit it, so the
+label repository reads the task back and keeps the error only if the label is
+still there. Every other rejection stays visible in Pending Sync.
+
 ## Task edit conflicts
 
 A queued task edit carries `baseFields`, the server's editable fields when the
