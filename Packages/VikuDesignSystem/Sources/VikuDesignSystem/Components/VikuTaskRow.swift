@@ -22,6 +22,7 @@ public struct VikuTaskRow<Menu: View>: View {
     private let task: VikunjaTask
     private let project: Project?
     private let showsProjectBadge: Bool
+    private let showsDueTime: Bool
     private let inlineLabels: Bool
     private let allowsCompletionChanges: Bool
     private let isSelected: Bool?
@@ -45,6 +46,9 @@ public struct VikuTaskRow<Menu: View>: View {
     ///   - showsProjectBadge: whether to show the project dot + name in the
     ///     metadata row. A project's own overview passes `false` (the project
     ///     is already the screen title); everywhere else leaves it `true`.
+    ///   - showsDueTime: include the time of day in the due date. Overdue tasks
+    ///     then show when they were due, in the danger color, instead of the
+    ///     "Overdue" label. Today passes `true`.
     ///   - inlineLabels: show label pills on the metadata row, to the right
     ///     of the due date, instead of their own wrapped row below. Kanban's
     ///     narrow card passes `true`; every full-width list row leaves it
@@ -57,6 +61,7 @@ public struct VikuTaskRow<Menu: View>: View {
         task: VikunjaTask,
         project: Project?,
         showsProjectBadge: Bool = true,
+        showsDueTime: Bool = false,
         inlineLabels: Bool = false,
         allowsCompletionChanges: Bool = true,
         isSelected: Bool? = nil,
@@ -67,6 +72,7 @@ public struct VikuTaskRow<Menu: View>: View {
         self.task = task
         self.project = project
         self.showsProjectBadge = showsProjectBadge
+        self.showsDueTime = showsDueTime
         self.inlineLabels = inlineLabels
         self.allowsCompletionChanges = allowsCompletionChanges
         self.isSelected = isSelected
@@ -249,7 +255,9 @@ public struct VikuTaskRow<Menu: View>: View {
             // their natural width so a long project name is what truncates,
             // keeping the row to one line.
             Group {
-                if isOverdue {
+                if showsDueTime, let dueDate = task.dueDate {
+                    dueTimeLabel(for: dueDate)
+                } else if isOverdue {
                     Text("Overdue", bundle: .module)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(palette.semanticDangerText)
@@ -278,6 +286,14 @@ public struct VikuTaskRow<Menu: View>: View {
             }
         }
         .lineLimit(1)
+    }
+
+    private func dueTimeLabel(for dueDate: Date) -> some View {
+        let due = DueDateFormatter.compactWithTime(dueDate, relativeTo: now, calendar: calendar)
+        return Text(verbatim: due)
+            .font(.system(size: 12.5, weight: isOverdue ? .semibold : .regular))
+            .foregroundStyle(isOverdue ? palette.semanticDangerText : palette.textSecondary)
+            .accessibilityLabel(isOverdue ? Text("Overdue, \(due)", bundle: .module) : Text(verbatim: due))
     }
 
     private var linkGlyph: some View {
