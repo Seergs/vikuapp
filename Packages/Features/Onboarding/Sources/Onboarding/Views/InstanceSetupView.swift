@@ -115,7 +115,7 @@ public struct InstanceSetupView: View {
 
     private var fields: some View {
         VStack(spacing: VikuSpacing.md) {
-            OnboardingField(
+            InstanceSetupField(
                 label: String(localized: "Connection name", bundle: .module),
                 identifier: "onboarding.displayName",
                 text: $viewModel.displayName,
@@ -123,7 +123,7 @@ public struct InstanceSetupView: View {
             )
             .autocapitalized(.words)
 
-            OnboardingField(
+            InstanceSetupField(
                 label: String(localized: "Instance URL", bundle: .module),
                 identifier: "onboarding.url",
                 text: $viewModel.urlText,
@@ -272,7 +272,7 @@ public struct InstanceSetupView: View {
     }
 
     private var apiTokenField: some View {
-        OnboardingField(
+        InstanceSetupField(
             label: String(localized: "API token", bundle: .module),
             identifier: "onboarding.apiToken",
             text: $viewModel.apiToken,
@@ -288,7 +288,7 @@ public struct InstanceSetupView: View {
 
     private var passwordFields: some View {
         VStack(spacing: VikuSpacing.md) {
-            OnboardingField(
+            InstanceSetupField(
                 label: String(localized: "Username", bundle: .module),
                 identifier: "onboarding.username",
                 text: $viewModel.username,
@@ -297,7 +297,7 @@ public struct InstanceSetupView: View {
             .autocapitalized(.never)
             .autocorrectionDisabled()
 
-            OnboardingField(
+            InstanceSetupField(
                 label: String(localized: "Password", bundle: .module),
                 identifier: "onboarding.password",
                 text: $viewModel.password,
@@ -310,7 +310,7 @@ public struct InstanceSetupView: View {
             .autocorrectionDisabled()
 
             if viewModel.awaitingTOTP {
-                OnboardingField(
+                InstanceSetupField(
                     label: String(localized: "Two-factor code", bundle: .module),
                     identifier: "onboarding.totp",
                     text: $viewModel.totpPasscode,
@@ -404,7 +404,7 @@ public struct InstanceSetupView: View {
 /// A single labeled input row: label above a rounded field-background box,
 /// with an optional trailing icon button (e.g. show/hide the API token) and
 /// an optional hint line below.
-private struct OnboardingField: View {
+private struct InstanceSetupField: View {
     let label: String
     /// Stable UI-test handle for the input itself; not user-facing.
     let identifier: String

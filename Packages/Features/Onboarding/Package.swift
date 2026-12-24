@@ -9,12 +9,14 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../../VikunjaCore"),
+        .package(path: "../../VikuNavigation"),
         .package(path: "../../VikuDesignSystem"),
+        .package(path: "../../VikuUI"),
     ],
     targets: [
         .target(
             name: "Onboarding",
-            dependencies: ["VikunjaCore", "VikuDesignSystem"],
+            dependencies: ["VikunjaCore", "VikuDesignSystem", "VikuNavigation", "VikuUI"],
             resources: [.process("Resources")],
         ),
         .testTarget(name: "OnboardingTests", dependencies: ["Onboarding"]),

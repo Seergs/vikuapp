@@ -39,7 +39,7 @@ public enum VikuColor {
     public enum ConflictBanner {
         public static let background = Color.platformAppearance(light: 0xFCEDE3, dark: 0x090200)
         public static let border = Color.platformAppearance(light: 0xDA720D, dark: 0xDA720D, alpha: 0.3)
-        public static let icon = Color.platformAppearance(light: 0xB45600, dark: 0xECA851)
+        public static let icon = Semantic.warningText
         public static let title = Color.platformAppearance(light: 0x402712, dark: 0xF6D9B2)
         public static let message = Color.platformAppearance(light: 0x6D523B, dark: 0xC6AC8F)
         public static let actionGradient = LinearGradient(
@@ -135,6 +135,9 @@ public enum VikuColor {
     /// mode (see `Color+Platform.swift`) so it stays legible there.
     public enum Semantic {
         public static let dangerText = VikuPalette.standard.semanticDangerText
+        public static let warningText = Color.platformAppearance(light: 0xB45600, dark: 0xECA851)
+        public static let successBadge = Color(hex: 0x15945A)
+        public static let successBadgeForeground = Color.white
     }
 
     /// A small, theme-independent set of decorative accent colors that
