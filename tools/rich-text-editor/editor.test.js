@@ -305,6 +305,22 @@ test('the native bridge sends edits only and keeps selection, draft and undo sco
   assert.ok(!input.classList.contains('is-empty'))
   editor.commands.undo()
   assert.ok(input.classList.contains('is-empty'))
+  editor.commands.toggleTaskList()
+  assert.ok(!input.classList.contains('is-empty'), 'an empty checklist hides the placeholder')
+  assert.equal(messages.at(-1).isEmpty, false)
+  editor.commands.undo()
+  assert.ok(input.classList.contains('is-empty'))
+  for (const [html, label] of [
+    ['<ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p></p></li></ul>', 'checklist'],
+    ['<ul><li><p></p></li></ul>', 'bullet list'],
+    ['<h2></h2>', 'heading'],
+    ['<blockquote><p></p></blockquote>', 'quote'],
+  ]) {
+    bridge.loadDocument(html, label)
+    assert.ok(!input.classList.contains('is-empty'), `an empty ${label} hides the placeholder`)
+    assert.equal(messages.at(-1).isEmpty, false)
+  }
+  bridge.loadDocument('<p></p>', 'empty')
 
   bridge.loadDocument('<img src="#" data-src="/api/v1/tasks/2/attachments/1">', 'image')
   assert.ok(!input.classList.contains('is-empty'))
