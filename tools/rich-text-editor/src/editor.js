@@ -176,6 +176,14 @@ function listItemType(editor) {
   return editor.isActive('taskItem') ? 'taskItem' : 'listItem'
 }
 
+// Tiptap's isEmpty ignores structure, so an empty checklist, list, heading or
+// quote would still count as empty and the placeholder would overlap it.
+export function isEmptyDocument(doc) {
+  if (doc.childCount !== 1) return false
+  const block = doc.firstChild
+  return block.type.name === 'paragraph' && block.content.size === 0
+}
+
 function configurePlaceholder(input, placeholder = '') {
   input.dataset.placeholder = placeholder
   if (placeholder) input.setAttribute('aria-placeholder', placeholder)
@@ -527,7 +535,7 @@ export function mountEditor(configuration) {
   configurePlaceholder(input, configuration.placeholder)
 
   function updatePlaceholderVisibility() {
-    input.classList.toggle('is-empty', editor.isEmpty)
+    input.classList.toggle('is-empty', isEmptyDocument(editor.state.doc))
   }
 
   function cancelSnapshotTimers() {
@@ -582,7 +590,7 @@ export function mountEditor(configuration) {
       editingLink: link?.mark != null,
       focused: editor.isFocused,
       toolbarActive,
-      isEmpty: editor.isEmpty,
+      isEmpty: isEmptyDocument(editor.state.doc),
       formatPanelOpen,
       hasTextSelection,
       inTable,
@@ -677,7 +685,7 @@ export function mountEditor(configuration) {
     publish()
   }
   window.editorBridge.focusEmptyDocument = id => {
-    if (documentID !== id || !editor.isEditable || !editor.isEmpty) return
+    if (documentID !== id || !editor.isEditable || !isEmptyDocument(editor.state.doc)) return
     // Focus synchronously inside WebKit's native JavaScript call to show the iOS keyboard.
     input.focus()
   }
