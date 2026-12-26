@@ -1403,7 +1403,9 @@ private extension BundledEditorTests {
     editor.commands.setTextSelection(caretPosition);
     const startingScroll = reversesNativeScroll ? 40 : 0;
     window.scrollTo(0, startingScroll);
-    editor.view.dom.focus({preventScroll: true});
+    // Focusing the DOM node directly leaves the browser's caret at the start of the document.
+    // ProseMirror adopts that caret when a busy runner delivers `selectionchange` late.
+    editor.view.focus();
     const caret = editor.view.coordsAtPos(caretPosition);
     const viewportBottom = visualViewport.offsetTop + visualViewport.height;
     window.editorScrollRequests = 0;
