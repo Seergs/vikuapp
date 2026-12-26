@@ -1,3 +1,4 @@
+import hljs from 'highlight.js/lib/core'
 import { createLowlight } from 'lowlight'
 import bash from 'highlight.js/lib/languages/bash'
 import c from 'highlight.js/lib/languages/c'
@@ -24,10 +25,19 @@ import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 
-const lowlight = createLowlight({
+const grammars = {
   bash, c, cpp, csharp, css, diff, dockerfile, go, ini, java, javascript, json, kotlin,
   markdown, php, python, ruby, rust, shell, sql, swift, typescript, xml, yaml,
-})
+}
+const lowlight = createLowlight(grammars)
+
+const canonicalNames = new Map(Object.entries(grammars).flatMap(([name, grammar]) =>
+  [name, ...(grammar(hljs).aliases ?? [])].map(alias => [alias.toLowerCase(), name])))
+
+/** The bundled language that `language` names, such as `javascript` for `js`, or `null`. */
+export function canonicalLanguage(language) {
+  return canonicalNames.get(language?.toLowerCase()) ?? null
+}
 
 // Highlight.js has dozens of scopes. These are the kinds the app has colors
 // for, and must match `CodeTokenKind` in VikuDesignSystem. `plain` resets the
@@ -73,5 +83,3 @@ export function highlight(code, language) {
   visit(lowlight.highlight(language, code), 'plain')
   return runs
 }
-
-globalThis.vikuHighlight = highlight
