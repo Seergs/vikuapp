@@ -11,6 +11,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { AttachmentImage } from './attachment-image.js'
 import { CopyableCodeBlock } from './code-block.js'
+import { canonicalLanguage } from './code-highlighter.js'
 import { applyLink, linkContext } from './link.js'
 import { EditorTable, installTableControls, moveTableAxis } from './table.js'
 import {
@@ -144,6 +145,11 @@ const tableCommands = [
 
 function setBlockStyle(chain, style) {
   return style === 0 ? chain.setParagraph() : chain.setHeading({ level: style })
+}
+
+// The code block that holds the whole selection, if any.
+function selectedCodeBlock({ $from, $to }) {
+  return $from.parent.type.name === 'codeBlock' && $from.sameParent($to) ? $from.parent : null
 }
 
 function firstRowCells(selection) {
@@ -569,7 +575,9 @@ export function mountEditor(configuration) {
     const { selection } = editor.state
     const hasTextSelection = selection instanceof TextSelection && !selection.empty
     const inTable = editor.isActive('table')
+    const codeBlock = selectedCodeBlock(selection)
     const contextualCommands = formatPanelOpen ? panelCommands
+      : codeBlock ? baseCommands
       : hasTextSelection ? textCommands : inTable ? tableCommands : baseCommands
     const availableCommands = contextualCommands.filter(name => commands[name](editor.can().chain(), editor).run())
     const availableBlockStyles = formatPanelOpen
@@ -586,6 +594,10 @@ export function mountEditor(configuration) {
       formatPanelOpen,
       hasTextSelection,
       inTable,
+      codeBlock: codeBlock && {
+        // An unbundled language is kept, so show it as it was written.
+        language: canonicalLanguage(codeBlock.attrs.language) ?? (codeBlock.attrs.language || null),
+      },
       hasHeaderRow: inTable && isHeaderRow(firstRowCells(selection)),
       active: marksAndBlocks.filter(name => editor.isActive(name)),
       availableCommands,
@@ -753,7 +765,7 @@ export function mountEditor(configuration) {
     publish()
     return true
   }
-  window.editorBridge.execute = (name, id, blockStyle) => {
+  window.editorBridge.execute = (name, id, value) => {
     if (documentID === null || id !== documentID || !editor.isEditable) return false
     if (name === 'dismissKeyboard') {
       toolbarActive = false
@@ -780,8 +792,12 @@ export function mountEditor(configuration) {
     if (!formatPanelKey.getState(editor.state)) chain.focus()
     let result
     if (name === 'setBlockStyle') {
-      if (blockStyle !== 0 && !headingLevels.includes(blockStyle)) return false
-      result = setBlockStyle(chain, blockStyle).run()
+      if (value !== 0 && !headingLevels.includes(value)) return false
+      result = setBlockStyle(chain, value).run()
+    } else if (name === 'setCodeLanguage') {
+      if (value !== null && canonicalLanguage(value) !== value) return false
+      if (!selectedCodeBlock(editor.state.selection)) return false
+      result = chain.updateAttributes('codeBlock', { language: value }).run()
     } else {
       if (!Object.hasOwn(commands, name)) return false
       result = commands[name](chain, editor).run()

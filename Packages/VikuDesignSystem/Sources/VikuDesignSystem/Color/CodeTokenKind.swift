@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The kinds of code the app tells apart by color. Raw values match the names
-/// `tools/code-highlighter` returns.
-enum CodeTokenKind: String, CaseIterable {
+/// `tools/rich-text-editor/src/code-highlighter.js` returns.
+public enum CodeTokenKind: String, CaseIterable, Sendable {
     case plain
     case keyword
     case string
@@ -28,6 +28,12 @@ enum CodeTokenKind: String, CaseIterable {
         case .attribute: (0x0B5768, 0x86DCE8)
         case .deletion: (0x9A1524, 0xFFAAA5)
         }
+    }
+
+    /// For code on a surface that is dark in every appearance, like the
+    /// description editor's code blocks. `nil` keeps the text's own color.
+    public var colorOnDark: Color? {
+        appearance.map { Color(hex: $0.dark) }
     }
 }
 

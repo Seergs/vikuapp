@@ -29,6 +29,9 @@ struct TiptapConfiguration: Equatable {
             return "rgba(\(resolved.red * 255), \(resolved.green * 255), \(resolved.blue * 255), \(resolved.opacity))"
         }
 
+        let codeColors = CodeTokenKind.allCases.compactMap { kind in
+            kind.colorOnDark.map { ("code-\(kind.rawValue)", cssColor($0)) }
+        }
         self.theme = [
             "page": cssColor(palette.pageBackground), "card": cssColor(palette.cardBackground),
             "text": cssColor(palette.textPrimary), "secondary": cssColor(palette.textSecondary),
@@ -39,7 +42,7 @@ struct TiptapConfiguration: Equatable {
             "space-md": "\(VikuSpacing.md)px", "space-lg": "\(VikuSpacing.lg)px",
             "radius": "\(VikuRadius.md)px",
             "font-size": "\(bodySize)px", "heading-size": "\(headingSize)px",
-        ]
+        ].merging(codeColors) { current, _ in current }
     }
 
     var arguments: [String: Any] {
@@ -62,7 +65,8 @@ struct TiptapConfiguration: Equatable {
                     "copy": String(localized: "Copy", bundle: .module),
                     "copied": String(localized: "Copied", bundle: .module),
                     "failed": String(localized: "Couldn't copy code", bundle: .module),
-                ],
+                    "languages": TiptapCodeLanguage.names,
+                ] as [String: Any],
             ],
         ]
     }

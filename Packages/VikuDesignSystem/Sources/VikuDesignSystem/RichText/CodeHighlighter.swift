@@ -36,7 +36,7 @@ struct CodeHighlightRun: Equatable {
     let kind: CodeTokenKind
 }
 
-/// Colors code with the bundled Highlight.js build (`tools/code-highlighter`).
+/// Colors code with the bundled Highlight.js build (`tools/rich-text-editor`).
 ///
 /// An actor so the JavaScript engine always runs off the main thread, one block
 /// at a time. The engine loads on the first request, so people without code

@@ -870,6 +870,122 @@ test('formatting availability follows the selection and excludes marks in code b
   editor.destroy()
 })
 
+function codeEditor(content, id) {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({
+    language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {},
+    codeLabels: { copy: 'Copy', copied: 'Copied', failed: 'Failed', languages: { swift: 'Swift', javascript: 'JavaScript' } },
+  })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  editor.view.coordsAtPos = () => ({ top: 20, bottom: 40 })
+  bridge.loadDocument(content, id)
+  const tokens = () => [...editor.view.dom.querySelectorAll('[class^="code-token-"]')]
+    .map(element => [element.textContent, element.className.replace('code-token-', '')])
+  // The end of the last code block's text.
+  const codeEnd = () => {
+    let end
+    editor.state.doc.descendants((node, position) => {
+      if (node.type.name === 'codeBlock') end = position + node.nodeSize - 1
+    })
+    return end
+  }
+  return { bridge, editor, tokens, codeEnd, state: () => messages.at(-1) }
+}
+
+test('code colors follow edits, undo and block changes without reaching the saved HTML', () => {
+  const source = '<p>Intro</p><pre><code class="language-swift">let a = 1</code></pre><p></p>'
+  const { bridge, editor, tokens, codeEnd } = codeEditor(source, 'code-colors')
+  assert.deepEqual(tokens(), [['let', 'keyword'], ['1', 'number']])
+  assert.equal(editor.getHTML(), source)
+
+  // Edits elsewhere move the colors with their code.
+  editor.commands.insertContentAt(1, 'An ')
+  assert.deepEqual(tokens(), [['let', 'keyword'], ['1', 'number']])
+
+  const end = codeEnd()
+  editor.view.dispatch(editor.state.tr.insertText(' // one', end))
+  assert.deepEqual(tokens(), [['let', 'keyword'], ['1', 'number'], ['// one', 'comment']])
+  assert.doesNotMatch(editor.getHTML(), /code-token/)
+
+  editor.commands.setTextSelection(end)
+  assert.equal(bridge.execute('codeBlock', 'code-colors'), true)
+  assert.deepEqual(tokens(), [])
+  assert.equal(editor.commands.undo(), true)
+  assert.equal(parse(editor.getHTML()).querySelectorAll('pre').length, 1)
+  assert.equal(tokens()[0]?.[0], 'let')
+  editor.destroy()
+})
+
+test('the code language can be read, changed, removed and undone', () => {
+  const { bridge, editor, tokens, state } = codeEditor('<pre><code class="language-js">let a</code></pre><p>Text</p>', 'language')
+  const label = () => editor.view.dom.querySelector('.code-block-language').textContent
+  const stored = () => parse(editor.getHTML()).querySelector('code').className
+  const setLanguage = value => bridge.execute('setCodeLanguage', 'language', value)
+
+  editor.commands.setTextSelection(3)
+  assert.deepEqual(state().codeBlock, { language: 'javascript' })
+  assert.equal(label(), 'JavaScript')
+  assert.equal(stored(), 'language-js', 'an alias is not rewritten just by opening the document')
+
+  assert.equal(setLanguage('swift'), true)
+  assert.equal(stored(), 'language-swift')
+  assert.equal(label(), 'Swift')
+  assert.deepEqual(state().codeBlock, { language: 'swift' })
+  assert.equal(editor.state.selection.head, 3)
+
+  assert.equal(setLanguage(null), true)
+  assert.equal(stored(), '')
+  assert.equal(label(), '')
+  assert.deepEqual(state().codeBlock, { language: null })
+  assert.deepEqual(tokens(), [])
+
+  assert.equal(setLanguage('mermaid'), false)
+  editor.commands.setTextSelection(10)
+  assert.equal(state().codeBlock, null)
+  assert.equal(setLanguage('swift'), false, 'only the block being edited can change')
+  editor.destroy()
+})
+
+test('an unknown language is preserved, shown as written and left without colors', () => {
+  const source = '<pre><code class="language-mermaid">graph TD</code></pre><p></p>'
+  const { editor, tokens, state } = codeEditor(source, 'unknown-language')
+  editor.commands.setTextSelection(2)
+  assert.deepEqual(state().codeBlock, { language: 'mermaid' })
+  assert.equal(editor.view.dom.querySelector('.code-block-language').textContent, 'mermaid')
+  assert.deepEqual(tokens(), [])
+  assert.equal(editor.getHTML(), source)
+  editor.destroy()
+})
+
+test('long blocks and composed text get their colors on a pause', async () => {
+  const pause = () => new Promise(resolve => setTimeout(resolve, 300))
+  const { editor, tokens, codeEnd } = codeEditor(
+    `<pre><code class="language-swift">${'let a = 1\n'.repeat(450)}</code></pre><pre><code class="language-swift">a</code></pre>`,
+    'long-code',
+  )
+  const initial = tokens().length
+  assert.equal(initial, 900)
+  editor.view.dispatch(editor.state.tr.insertText('let b\n', 1))
+  assert.equal(tokens().length, initial)
+  await pause()
+  assert.equal(tokens().length, initial + 1)
+
+  editor.view.dispatch(editor.state.tr.insertText(' // b', codeEnd()).setMeta('composition', 1))
+  assert.equal(tokens().length, initial + 1)
+  await pause()
+  assert.equal(tokens().length, initial + 2)
+
+  // Past the shared limit a block stays plain.
+  editor.view.dispatch(editor.state.tr.insertText('let a = 1\n'.repeat(60), 1))
+  await pause()
+  assert.deepEqual(tokens(), [['// b', 'comment']])
+  editor.destroy()
+})
+
 test('table context distinguishes a caret from selected text and supports row and column edits', () => {
   const messages = []
   window.editorBridge.editor = null

@@ -279,6 +279,55 @@ struct BundledEditorTests {
         #expect(result == "verified")
     }
 
+    @Test
+    func `every offered code language is bundled and colors code with the native palette`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        var arguments = Self.configuration.arguments
+        arguments["languages"] = TiptapCodeLanguage.allCases.map(\.rawValue)
+        let result = try await host.run(#"""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        bridge.loadDocument('<pre><code>let a = "b"</code></pre><p></p>', 'languages');
+        const editor = bridge.editor;
+        editor.commands.setTextSelection(2);
+        const rejected = languages.filter(language => !bridge.execute('setCodeLanguage', 'languages', language));
+        bridge.execute('setCodeLanguage', 'languages', 'swift');
+        const root = editor.view.dom;
+        const plain = getComputedStyle(root.querySelector('pre code')).color;
+        const keyword = getComputedStyle(root.querySelector('.code-token-keyword')).color;
+        const string = getComputedStyle(root.querySelector('.code-token-string')).color;
+        const checks = {
+            rejected: rejected.length === 0,
+            distinctColors: new Set([plain, keyword, string]).size === 3,
+            label: root.querySelector('.code-block-language').textContent === 'Swift',
+            saved: editor.getHTML() === '<pre><code class="language-swift">let a = "b"</code></pre><p></p>',
+        };
+        return Object.values(checks).every(Boolean)
+            ? 'verified' : JSON.stringify({ checks, rejected, html: editor.getHTML() });
+        """#, arguments: arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `a code block takes over the toolbar except while the format panel is open`() throws {
+        func state(formatPanelOpen: Bool, codeBlock: String) throws -> TiptapEditorState {
+            let json = """
+            {"focused": true, "toolbarActive": true, "isEmpty": false, "formatPanelOpen": \(formatPanelOpen),
+             "hasTextSelection": true, "canLink": false, "editingLink": false, "inTable": true, "hasHeaderRow": false,
+             "active": [], "availableCommands": [], "availableBlockStyles": [], "blockStyle": null,
+             "documentID": "\(UUID().uuidString)", "codeBlock": \(codeBlock)}
+            """
+            return try JSONDecoder().decode(TiptapEditorState.self, from: Data(json.utf8))
+        }
+        let swift = try state(formatPanelOpen: false, codeBlock: #"{"language": "swift"}"#)
+        #expect(swift.toolbarMode == .codeBlock)
+        #expect(swift.codeBlock?.language == "swift")
+        #expect(try state(formatPanelOpen: false, codeBlock: #"{"language": null}"#).toolbarMode == .codeBlock)
+        #expect(try state(formatPanelOpen: true, codeBlock: #"{"language": null}"#).toolbarMode == .format)
+        #expect(try state(formatPanelOpen: false, codeBlock: "null").toolbarMode == .text)
+    }
+
     @Test(arguments: [false, true], [false, true])
     func `a viewport or floating toolbar change reveals a covered caret once per focus`(
         usesFloatingToolbar: Bool,
