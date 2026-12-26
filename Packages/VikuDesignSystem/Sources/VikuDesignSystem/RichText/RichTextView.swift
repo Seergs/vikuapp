@@ -169,8 +169,8 @@ private struct RichTextBlockView: View {
         case let .blockquote(inner):
             RichTextQuoteView(blocks: inner, baseFont: baseFont)
 
-        case let .codeBlock(text, _):
-            RichTextCodeBlockView(text: text)
+        case let .codeBlock(text, language):
+            RichTextCodeBlockView(text: text, language: language)
                 .modifier(RichTextEditGesture())
 
         case .thematicBreak:
@@ -358,27 +358,6 @@ private struct RichTextQuoteView: View {
     }
 }
 
-// MARK: - Code block
-
-private struct RichTextCodeBlockView: View {
-    let text: String
-
-    @Environment(\.vikuPalette) private var palette
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Text(text)
-                .font(.system(.footnote, design: .monospaced))
-                .foregroundStyle(Color.primary)
-                .padding(VikuSpacing.sm)
-        }
-        .background(
-            palette.fieldBackground,
-            in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous),
-        )
-    }
-}
-
 // MARK: - Table
 
 /// A bordered grid that scrolls sideways when it's wider than the screen,
@@ -555,7 +534,12 @@ enum RichTextInline {
           <li data-checked="false" data-type="taskItem"><div><p>Tag the build</p></div></li>
         </ul>
         <blockquote><p>Remember to notify the community first.</p></blockquote>
-        <pre><code class="language-swift">let version = "1.2.0"</code></pre>
+        <pre><code class="language-swift">// Bump before tagging
+        struct Release {
+            let version = "1.2.0"
+            func ship(after days: Int = 2) async throws {}
+        }</code></pre>
+        <pre><code>plain text, no language</code></pre>
         <hr>
         <p>Ping <code>@release-team</code> when done, it's <mark>blocking</mark>.</p>
         <table><tbody>

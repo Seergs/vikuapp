@@ -579,6 +579,12 @@ comment's body as its rich-text editor's HTML output — `CommentDTO.comment` is
 carried through as-is; rendering it as plain text is a `Features/Tasks`
 concern (`CommentTextFormatter`), not something this layer strips.
 
+Code blocks that declare a language are colored by `CodeHighlighter` (in
+`VikuDesignSystem`), an actor that runs a trimmed Highlight.js build in
+JavaScriptCore. `tools/code-highlighter` generates that build. The engine loads
+on the first such block, results are cached in memory, and blocks with no
+language or more than 500 lines stay plain.
+
 Images embedded in a description or comment follow the web editor's storage
 format: an uploaded image is an attachment of the task, stored as
 `<img data-src="{instance}/api/v1/tasks/{id}/attachments/{id}" src="#">`.
