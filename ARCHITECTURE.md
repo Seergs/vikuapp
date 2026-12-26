@@ -581,7 +581,8 @@ concern (`CommentTextFormatter`), not something this layer strips.
 
 Code blocks that declare a language are colored by `CodeHighlighter` (in
 `VikuDesignSystem`), an actor that runs a trimmed Highlight.js build in
-JavaScriptCore. `tools/code-highlighter` generates that build. The engine loads
+JavaScriptCore. `tools/rich-text-editor` generates that build and gives the
+description editor the same highlighter. The engine loads
 on the first such block, results are cached in memory, and blocks with no
 language or more than 500 lines stay plain.
 

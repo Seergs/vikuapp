@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { highlight } from './src/highlighter.js'
+import { canonicalLanguage, highlight } from './src/code-highlighter.js'
 
 function runs(code, language) {
   const flat = highlight(code, language)
@@ -45,4 +45,12 @@ test('counts UTF-16 units and keeps every character', () => {
 
 test('returns null for a language that is not bundled', () => {
   assert.equal(highlight('a', 'mermaid'), null)
+})
+
+test('resolves aliases to the language that is stored', () => {
+  assert.equal(canonicalLanguage('js'), 'javascript')
+  assert.equal(canonicalLanguage('HTML'), 'xml')
+  assert.equal(canonicalLanguage('swift'), 'swift')
+  assert.equal(canonicalLanguage('mermaid'), null)
+  assert.equal(canonicalLanguage(null), null)
 })
