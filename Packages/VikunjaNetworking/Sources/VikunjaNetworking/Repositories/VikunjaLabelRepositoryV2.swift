@@ -55,6 +55,9 @@ public final class VikunjaLabelRepositoryV2: LabelRepositoryProtocol {
         guard let labelID = labelID.remoteValue, let taskID = taskID.remoteValue else {
             preconditionFailure("VikunjaLabelRepositoryV2.removeLabel: both the label and task must be synced first")
         }
-        try await client.send(VikunjaEndpoints.removeLabelFromTaskV2(taskID: taskID, labelID: labelID))
+        try await client.removeLabel(
+            labelID, with: VikunjaEndpoints.removeLabelFromTaskV2(taskID: taskID, labelID: labelID),
+            checking: VikunjaEndpoints.taskV2(id: taskID),
+        )
     }
 }
