@@ -76,20 +76,31 @@ struct VikunjaAuthServiceSwitchTests {
     }
 
     @Test
-    func `API token verification routes to current server API while logout remains local`() async throws {
+    func `API token verification routes to the current server API`() async throws {
         let v1 = SpyAuthService(label: "v1")
         let v2 = SpyAuthService(label: "v2")
         let capabilityProvider = FakeAuthCapabilityProvider(supportsAPIV2: true)
         let service = VikunjaAuthServiceSwitch(v1: v1, v2: v2, capabilityProvider: capabilityProvider)
 
         let session = try await service.loginWithAPIToken("raw-token")
-        await service.logout()
 
         #expect(session.token == "raw-token")
         #expect(v1.loginWithAPITokenCallCount == 0)
-        #expect(v1.logoutCallCount == 0)
         #expect(v2.loginWithAPITokenCallCount == 1)
-        #expect(v2.logoutCallCount == 0)
+    }
+
+    @Test(arguments: [true, false])
+    func `delegates logout based on capability too`(supportsAPIV2: Bool) async throws {
+        let v1 = SpyAuthService(label: "v1")
+        let v2 = SpyAuthService(label: "v2")
+        let service = VikunjaAuthServiceSwitch(
+            v1: v1, v2: v2, capabilityProvider: FakeAuthCapabilityProvider(supportsAPIV2: supportsAPIV2),
+        )
+
+        try await service.logout(accessToken: "jwt")
+
+        #expect(v1.loggedOutTokens == (supportsAPIV2 ? [] : ["jwt"]))
+        #expect(v2.loggedOutTokens == (supportsAPIV2 ? ["jwt"] : []))
     }
 }
 
@@ -100,7 +111,7 @@ private final class SpyAuthService: AuthServiceProtocol, @unchecked Sendable {
     private(set) var loginWithOIDCCallCount = 0
     private(set) var makeOAuthRequestCallCount = 0
     private(set) var loginWithOAuthCallCount = 0
-    private(set) var logoutCallCount = 0
+    private(set) var loggedOutTokens: [String] = []
 
     init(label: String) {
         self.label = label
@@ -138,8 +149,8 @@ private final class SpyAuthService: AuthServiceProtocol, @unchecked Sendable {
         return AuthSession(token: label, user: User(id: 1, username: ""))
     }
 
-    func logout() async {
-        logoutCallCount += 1
+    func logout(accessToken: String) async throws {
+        loggedOutTokens.append(accessToken)
     }
 }
 

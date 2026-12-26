@@ -32,7 +32,12 @@ public protocol AuthServiceProtocol: Sendable {
     /// through the same refresh path: the server backs an OAuth sign-in with
     /// an ordinary session.
     func loginWithOAuth(code: String, request: OAuthAuthorizationRequest) async throws -> AuthSession
-    func logout() async
+    /// Ends the server session `accessToken` belongs to, so it leaves the
+    /// user's session list and its refresh token stops working. Takes the raw
+    /// JWT, not the opaque `AuthSession.token`: by the time this runs the
+    /// account may already be gone from this device. Never call it with an
+    /// API token, which has no session behind it.
+    func logout(accessToken: String) async throws
 }
 
 public struct AuthSession: Equatable, Sendable {

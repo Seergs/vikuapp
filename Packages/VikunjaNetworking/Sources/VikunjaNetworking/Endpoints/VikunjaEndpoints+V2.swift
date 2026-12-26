@@ -237,6 +237,15 @@ extension VikunjaEndpoints {
         )
     }
 
+    /// Same behavior as v1's `logout`, but v2 drops the `/user` prefix.
+    static func logoutV2(accessToken: String) -> Endpoint {
+        Endpoint(
+            path: "/api/v2/logout",
+            method: .post,
+            additionalHeaders: ["Authorization": "Bearer \(accessToken)"],
+        )
+    }
+
     /// Verified against a real instance's `/api/v2/openapi.json`: webhooks
     /// keep the exact same sub-paths as v1 (including `/user/settings/...`,
     /// not shortened to `/user/...` the way `currentUserV2()` was), just

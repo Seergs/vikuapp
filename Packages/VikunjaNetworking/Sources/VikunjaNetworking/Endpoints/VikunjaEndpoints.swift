@@ -60,6 +60,19 @@ enum VikunjaEndpoints {
         )
     }
 
+    /// Deletes the session `accessToken` belongs to (2.0+). The server reads
+    /// the session id from the JWT itself. On an OIDC session newer servers
+    /// also return the provider's logout URL, which this app ignores:
+    /// following it would sign the person out of the provider everywhere,
+    /// not just out of Viku.
+    static func logout(accessToken: String) -> Endpoint {
+        Endpoint(
+            path: "/api/v1/user/logout",
+            method: .post,
+            additionalHeaders: ["Authorization": "Bearer \(accessToken)"],
+        )
+    }
+
     static func tasks(projectID: Int, page: Int? = nil) -> Endpoint {
         Endpoint(
             path: "/api/v1/projects/\(projectID)/tasks",
