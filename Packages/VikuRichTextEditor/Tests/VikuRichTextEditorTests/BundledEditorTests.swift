@@ -1452,7 +1452,9 @@ private extension BundledEditorTests {
     editor.commands.setTextSelection(caretPosition);
     const startingScroll = reversesNativeScroll ? 40 : 0;
     window.scrollTo(0, startingScroll);
-    editor.view.dom.focus({preventScroll: true});
+    // Focusing the DOM node directly leaves the browser's caret at the start of the document.
+    // ProseMirror adopts that caret when a busy runner delivers `selectionchange` late.
+    editor.view.focus();
     const caret = editor.view.coordsAtPos(caretPosition);
     const viewportBottom = visualViewport.offsetTop + visualViewport.height;
     window.editorScrollRequests = 0;
@@ -1602,16 +1604,38 @@ private extension BundledEditorTests {
 /// busy CI runner can take well over 15 seconds to load one that works.
 private let webViewLoadTimeout = Duration.seconds(60)
 
+#if os(macOS)
+/// Reports itself as key without appearing on screen. WebKit only dispatches focus events
+/// to a page in a key window, and the test process is never the active app.
+private final class FocusedWindow: NSWindow {
+    override var isKeyWindow: Bool {
+        true
+    }
+}
+#endif
+
 @MainActor
 private final class WebViewTestHost: NSObject, WKNavigationDelegate {
     private let webView: WKWebView
+    #if os(macOS)
+    private let window: NSWindow
+    #endif
     private var loading: CheckedContinuation<Void, any Error>?
     private var timeout: Task<Void, Never>?
 
     init(webView: WKWebView? = nil) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        self.webView = webView ?? WKWebView(frame: .zero, configuration: configuration)
+        let webView = webView ?? WKWebView(frame: .zero, configuration: configuration)
+        self.webView = webView
+        #if os(macOS)
+        self.window = FocusedWindow(
+            contentRect: webView.frame, styleMask: .borderless, backing: .buffered, defer: false,
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(webView)
+        window.makeFirstResponder(webView)
+        #endif
         super.init()
     }
 
