@@ -67,7 +67,6 @@ public struct KanbanBoardView: View {
             .refreshable { await viewModel.refresh() }
         }
         .background(palette.pageBackground)
-        .modifier(KanbanTitleLoadingIndicator(isVisible: loadingPresentation.isVisible && !showsLoadingInContent))
         .onDisappear {
             dropTarget.reset()
             dragPresentation.reset()
@@ -128,7 +127,7 @@ public struct KanbanBoardView: View {
 
     private var content: some View {
         VStack(spacing: VikuSpacing.sm) {
-            HStack {
+            HStack(spacing: VikuSpacing.sm) {
                 if let catalog = viewModel.boardCatalog, catalog.count > 1 {
                     boardPicker(catalog)
                 }
@@ -137,6 +136,7 @@ public struct KanbanBoardView: View {
                     sortIndicator(sort)
                         .transition(.opacity)
                 }
+                refreshIndicator
             }
             .padding(.horizontal, VikuSpacing.md)
             if showsLoadingInContent {
@@ -146,6 +146,18 @@ public struct KanbanBoardView: View {
                 loadedContent
             }
         }
+    }
+
+    private var refreshIndicator: some View {
+        let isVisible = loadingPresentation.isVisible && !showsLoadingInContent
+        // Keep the indicator in the layout so a refresh leaves the cards in place.
+        return ProgressView()
+            .controlSize(.small)
+            .tint(palette.textSecondary)
+            .opacity(isVisible ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeInOut, value: isVisible)
+            .accessibilityHidden(!isVisible)
+            .accessibilityIdentifier("kanban.refreshIndicator")
     }
 
     private func boardPicker(_ catalog: [KanbanViewSummary]) -> some View {
@@ -321,51 +333,6 @@ public struct KanbanBoardView: View {
             .padding(VikuSpacing.md)
             .scrollTargetLayout()
             .frame(maxHeight: .infinity, alignment: .top)
-        }
-    }
-}
-
-/// A refresh of an already shown board, as a small spinner under the host
-/// screen's large title (iOS 26's `.largeSubtitle` toolbar placement). The
-/// toolbar item stays present while the board is on screen and only its
-/// content fades, so the title area never changes height mid-refresh and the
-/// board below it never jumps. Earlier systems show no indicator.
-private struct KanbanTitleLoadingIndicator: ViewModifier {
-    let isVisible: Bool
-
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        if #available(iOS 26, *) {
-            content.toolbar {
-                ToolbarItem(placement: .largeSubtitle) {
-                    Indicator(isVisible: isVisible)
-                }
-            }
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
-    }
-
-    private struct Indicator: View {
-        /// Starting scale of the pop-in; Reduce Motion fades only.
-        private static let hiddenScale = 0.6
-
-        let isVisible: Bool
-        @Environment(\.vikuPalette) private var palette
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-        var body: some View {
-            ProgressView()
-                .controlSize(.small)
-                .tint(palette.textSecondary)
-                .opacity(isVisible ? 1 : 0)
-                .scaleEffect(isVisible || reduceMotion ? 1 : Self.hiddenScale)
-                .animation(reduceMotion ? .easeInOut : .smooth, value: isVisible)
-                .accessibilityHidden(!isVisible)
-                .accessibilityIdentifier("kanban.titleLoadingIndicator")
         }
     }
 }
