@@ -109,11 +109,11 @@ public enum VikuColor {
         ]
 
         /// Preset swatches for creating a *label*: the same hues as
-        /// `swatches`, pre-muted to `Color.vikuMutedHex`'s saturation/
-        /// lightness (38%/46% HSL). A label chip re-mutes its color at
-        /// display time regardless of what's stored, so this doesn't change
-        /// how this app renders a label created from these swatches — it
-        /// keeps the *stored* hex already elegant for any other Vikunja
+        /// `swatches`, pre-muted to 38%/46% HSL saturation/lightness. These
+        /// are stored values: draw them with `Color(vikuMutedHex:)`, like any
+        /// label color, so a swatch matches the chip it produces. Keep them
+        /// stable so existing labels still match their swatch in the editor.
+        /// Pre-muting keeps the *stored* hex already elegant for any other Vikunja
         /// client (web, Android, ...) that draws a label's color at full
         /// saturation. Kept separate from `swatches` since project colors
         /// aren't muted.
