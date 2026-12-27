@@ -24,6 +24,99 @@ struct InstanceSetupViewModelTests {
     }
 
     @Test
+    func `a found server with its own sign-in page is ready to sign in and reaches confirmation`() async throws {
+        let accountStore = FakeAccountStore()
+        let clientFactory = FakeInstanceClientFactory()
+        clientFactory.supportsOAuth = true
+        let user = User(id: 1, username: "sergio")
+        clientFactory.authService.oauthResult = .success(AuthSession(token: "oauth-blob", user: user))
+        let viewModel = makeViewModel(accountStore: accountStore, clientFactory: clientFactory)
+
+        try viewModel.use(
+            .init(info: clientFactory.result.get(), supportsOAuth: true),
+            at: #require(URL(string: "https://tasks.example.com")),
+        )
+        #expect(viewModel.canSignInWithOAuth)
+        #expect(viewModel.credentialMode == .apiToken)
+        #expect(clientFactory.requestedBaseURLs.isEmpty)
+
+        await viewModel.signInWithOAuth()
+
+        let saved = try #require(viewModel.savedAccount)
+        #expect(saved.authMethod == .oauth)
+        #expect(accountStore.accounts == [saved])
+        #expect(viewModel.savedUser == user)
+    }
+
+    @Test
+    func `a found server without its own sign-in page keeps the password form`() throws {
+        let viewModel = makeViewModel()
+        let info = VikunjaServerInfo(
+            version: "2.2.0", caldavEnabled: false, totpEnabled: false, registrationEnabled: false,
+            localAuthEnabled: true,
+        )
+
+        try viewModel.use(
+            .init(info: info, supportsOAuth: false), at: #require(URL(string: "http://localhost:3456")),
+        )
+
+        #expect(!viewModel.offersOAuth)
+        #expect(viewModel.credentialMode == .password)
+        #expect(viewModel.allowInsecureConnection)
+        #expect(viewModel.displayName == "localhost")
+    }
+
+    @Test
+    func `only an unauthorized token lookup marks the API token as rejected`() async {
+        let clientFactory = FakeInstanceClientFactory()
+        let viewModel = makeViewModel(clientFactory: clientFactory)
+        viewModel.displayName = "Home"
+        viewModel.urlText = "tasks.example.com"
+        viewModel.apiToken = "fixture-token"
+        let serverInfo = clientFactory.result
+
+        clientFactory.authService.apiTokenError = .unauthorized
+        await viewModel.saveConnection()
+        #expect(viewModel.rejectedAPIToken)
+        #expect(viewModel.validationState == .failure("That server rejected the request."))
+
+        clientFactory.result = .failure(.unauthorized)
+        await viewModel.saveConnection()
+        #expect(!viewModel.rejectedAPIToken)
+        #expect(viewModel.validationState == .failure("That server rejected the request."))
+
+        clientFactory.result = serverInfo
+        clientFactory.authService.apiTokenError = .server(message: "Missing read permissions.", statusCode: 403)
+        await viewModel.saveConnection()
+        #expect(!viewModel.rejectedAPIToken)
+        #expect(viewModel.validationState == .failure("Missing read permissions."))
+        #expect(viewModel.savedAccount == nil)
+    }
+
+    @Test
+    func `leaving verification clears the code and keeps the password form ready to retry`() async {
+        let clientFactory = FakeInstanceClientFactory()
+        clientFactory.authService.loginResult = .failure(.totpRequired)
+        let viewModel = makeViewModel(clientFactory: clientFactory)
+        viewModel.displayName = "Home"
+        viewModel.urlText = "tasks.example.com"
+        viewModel.credentialMode = .password
+        viewModel.username = "sergio"
+        viewModel.password = "hunter2"
+        await viewModel.saveConnection()
+        viewModel.totpPasscode = "123456"
+
+        viewModel.cancelTOTPChallenge()
+
+        #expect(!viewModel.awaitingTOTP)
+        #expect(viewModel.totpPasscode.isEmpty)
+        #expect(viewModel.canSave)
+        await viewModel.saveConnection()
+        #expect(clientFactory.authService.loginCredentials.last?.totpPasscode == nil)
+        #expect(viewModel.awaitingTOTP)
+    }
+
+    @Test
     func `an instance with its own sign-in page signs in there and saves an oauth account`() async throws {
         let accountStore = FakeAccountStore()
         let clientFactory = FakeInstanceClientFactory()
