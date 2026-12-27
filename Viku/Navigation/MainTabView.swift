@@ -319,11 +319,7 @@ struct MainTabView: View {
             )
         }
         .sheet(item: $taskConflictPresentation.request) { request in
-            TaskConflictResolutionView {
-                container.makeTaskConflictResolutionViewModel(operationID: request.id, account: account)
-            }
-            .toastHost(container.toastCenter)
-            .vikuNativeSheetAppearance()
+            ConflictResolutionSheet(request: request, container: container, account: account)
         }
         .sheet(item: $relatedTaskPresentation.request) { request in
             QuickAddSheetView(viewModel: request.viewModel)

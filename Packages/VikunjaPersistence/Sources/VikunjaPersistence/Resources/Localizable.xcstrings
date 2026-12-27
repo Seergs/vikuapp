@@ -272,6 +272,22 @@
           }
         }
       }
+    },
+    "This comment was deleted on the server. Your text is saved on this device.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This comment was deleted on the server. Your text is saved on this device."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este comentario se eliminó en el servidor. Tu texto está guardado en este dispositivo."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

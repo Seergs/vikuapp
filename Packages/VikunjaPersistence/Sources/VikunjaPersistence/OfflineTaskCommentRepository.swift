@@ -92,14 +92,28 @@ public actor OfflineTaskCommentRepository: TaskCommentRepositoryProtocol {
         text: String,
         onTask taskID: EntityID,
     ) async throws -> TaskComment {
+        try await saveEdit(of: commentID, text: text, originalText: nil)
+    }
+
+    public func updateComment(
+        _ commentID: EntityID,
+        text: String,
+        replacing originalText: String,
+        onTask taskID: EntityID,
+    ) async throws -> TaskComment {
+        try await saveEdit(of: commentID, text: text, originalText: originalText)
+    }
+
+    private func saveEdit(
+        of commentID: EntityID, text: String, originalText: String?,
+    ) async throws -> TaskComment {
         try await localStore.write { db in
             let rows = try Self.accountRows(self.accountID, db: db)
             guard var row = Self.findRow(matching: commentID, in: rows) else { throw VikunjaError.notFound }
-            row.comment = text
-            row.updated = Date()
-            try row.save(db)
-
             if row.remoteID == nil {
+                row.comment = text
+                row.updated = Date()
+                try row.save(db)
                 // The comment's original create is still queued (or failed but
                 // retryable) — that is the mutation this edit has to update in
                 // place, since a bare `update` can't address a server row yet.
@@ -111,13 +125,7 @@ public actor OfflineTaskCommentRepository: TaskCommentRepositoryProtocol {
                     db: db,
                 )
             } else {
-                try Self.coalesce(
-                    operation: .update,
-                    targetLocalID: row.localID,
-                    accountID: self.accountID,
-                    payload: TaskCommentUpdatePayload(taskLocalID: row.taskLocalID, text: text),
-                    db: db,
-                )
+                try Self.queueUpdate(of: row, text: text, originalText: originalText, db: db)
             }
         }
         await triggerDrainIfOnline()
@@ -131,6 +139,9 @@ public actor OfflineTaskCommentRepository: TaskCommentRepositoryProtocol {
 
             // Any create/update still pending against this comment is moot
             // once it's being deleted.
+            let isDeletedOnServer = try Self.queuedUpdate(of: row, db: db)
+                .map { try KanbanLocalMutations.decode(TaskCommentUpdatePayload.self, item: $0) }?
+                .isDeletedOnServer == true
             try MutationQueueRecord.fetchAll(db)
                 .filter {
                     $0.accountID == self.accountID && $0.entityType == .comment
@@ -139,8 +150,8 @@ public actor OfflineTaskCommentRepository: TaskCommentRepositoryProtocol {
                 }
                 .forEach { try $0.delete(db) }
 
-            guard let remoteID = row.remoteID else {
-                // Never synced — nothing server-side to delete.
+            guard let remoteID = row.remoteID, !isDeletedOnServer else {
+                // Never synced, or already deleted there: nothing to send.
                 try row.delete(db)
                 return
             }
@@ -247,6 +258,54 @@ public actor OfflineTaskCommentRepository: TaskCommentRepositoryProtocol {
             needsConflictResolution: false,
         )
         try item.insert(db)
+    }
+
+    private static func queuedUpdate(of row: TaskCommentRecord, db: Database) throws -> MutationQueueRecord? {
+        try MutationQueueRecord.fetchAll(db).first {
+            $0.accountID == row.accountID && $0.entityType == .comment && $0.targetLocalID == row.localID
+                && ($0.status == .pending || $0.status == .failed) && $0.operation == .update
+        }
+    }
+
+    /// Queues an edit together with the server text it started from. An edit
+    /// that is still queued keeps its own starting text, because the row
+    /// already shows local text by then.
+    ///
+    /// Editing a conflicted comment settles the conflict only if the person
+    /// was looking at the server's text. An editor opened before the conflict,
+    /// or on a comment the server deleted, just updates the saved text.
+    private static func queueUpdate(
+        of row: TaskCommentRecord, text: String, originalText: String?, db: Database,
+    ) throws {
+        let queued = try queuedUpdate(of: row, db: db)
+        var payload = try queued.map { try KanbanLocalMutations.decode(TaskCommentUpdatePayload.self, item: $0) }
+            ?? TaskCommentUpdatePayload(
+                taskLocalID: row.taskLocalID, text: text, baseText: originalText ?? row.comment,
+            )
+        payload.text = text
+        if var queued, queued.isCommentEditConflict {
+            let isDeleted = payload.isDeletedOnServer == true
+            if isDeleted || (originalText ?? row.comment) != row.comment {
+                queued.payload = try encode(payload)
+                try queued.update(db)
+                if isDeleted {
+                    try show(text, in: row, db: db)
+                }
+                return
+            }
+            payload.baseText = row.comment
+        }
+        try show(text, in: row, db: db)
+        try coalesce(
+            operation: .update, targetLocalID: row.localID, accountID: row.accountID, payload: payload, db: db,
+        )
+    }
+
+    private static func show(_ text: String, in row: TaskCommentRecord, db: Database) throws {
+        var row = row
+        row.comment = text
+        row.updated = Date()
+        try row.save(db)
     }
 
     private static func coalesce(

@@ -646,6 +646,7 @@ final class AppContainer {
             syntaxStore: quickAddSyntaxStore(account: account),
             taskChangeBroadcaster: taskChangeCenter,
             conflictResolver: taskConflictResolver(for: account),
+            commentConflictResolver: commentConflictResolver(for: account),
             descriptionDraftRepository: repository,
             instanceURL: account.baseURL,
         )
@@ -874,6 +875,23 @@ final class AppContainer {
             operationID: operationID,
             resolver: taskConflictResolver(for: account),
             toastPresenter: toastCenter,
+        )
+    }
+
+    func makeCommentConflictResolutionViewModel(
+        operationID: Int64, account: InstanceAccount,
+    ) -> CommentConflictResolutionViewModel {
+        CommentConflictResolutionViewModel(
+            operationID: operationID,
+            resolver: commentConflictResolver(for: account),
+            toastPresenter: toastCenter,
+        )
+    }
+
+    private func commentConflictResolver(for account: InstanceAccount) -> OfflineTaskCommentConflictResolver {
+        OfflineTaskCommentConflictResolver(
+            localStore: localStore, accountID: account.id,
+            syncTrigger: accountSync(for: account), syncRequester: accountSync(for: account),
         )
     }
 

@@ -371,7 +371,7 @@ public struct TaskDetailView: View {
             .task(id: viewModel.task.id) { await viewModel.refreshDescriptionDraft() }
             .sheet(item: $commentPendingEdit) { session in
                 EditCommentSheet(session: session) { newText in
-                    Task { await viewModel.editComment(session.comment, newText: newText) }
+                    await viewModel.editComment(session.comment, newText: newText)
                 }
                 .vikuNativeSheetAppearance()
             }
@@ -643,6 +643,7 @@ public struct TaskDetailView: View {
             viewModel: viewModel,
             onEdit: { commentPendingEdit = CommentEditSession(comment: $0) },
             onDelete: { commentPendingDeletion = $0 },
+            onReviewConflict: { router.push(.commentConflict(operationID: $0.operationID)) },
             isComposerFocused: $isCommentComposerFocused,
         )
         .id(Self.commentsAnchorID)
@@ -742,6 +743,7 @@ private struct TaskDetailLoading: ViewModifier {
             .task { await viewModel.start() }
             .task { await viewModel.observeLocalChanges() }
             .task { await viewModel.observeConflict() }
+            .task { await viewModel.observeCommentConflicts() }
             .task { await viewModel.loadAttachments() }
     }
 }

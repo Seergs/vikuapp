@@ -27,8 +27,16 @@ enum PendingSyncOperationsReader {
                 let failure = StoredSyncFailure.decode(item.failureDetails)
                 let creationFailure = item.lastError.flatMap(KanbanCreationFailure.init(rawValue:))
                 let moveFailure = item.lastError.flatMap(KanbanMoveFailure.init(rawValue:))
+                let commentConflict = item.isCommentEditConflict
+                    ? try TaskCommentConflictStore.conflict(operationID: id, accountID: accountID, db: db) : nil
                 let hasFailure = item.status == .failed || item.needsConflictResolution
                 let message = creationFailure?.message ?? moveFailure?.message ?? failure?.displayMessage
+                    ?? (commentConflict?.server == .deleted
+                        ? String(
+                            localized: "This comment was deleted on the server. Your text is saved on this device.",
+                            bundle: .module,
+                        )
+                        : nil)
                     ?? (item.needsConflictResolution
                         ? String(
                             localized: "This change conflicts with a newer version on the server.",
@@ -51,6 +59,7 @@ enum PendingSyncOperationsReader {
                     canDiscardConflict: item.canDiscardConflict,
                     canResolveTaskConflict: item.isTaskEditConflict
                         && TaskConflictReader.conflict(operationID: id, accountID: accountID, db: db) != nil,
+                    canResolveCommentConflict: commentConflict != nil,
                     retryCount: item.retryCount,
                     diagnosticDetails: failure?.diagnosticDetails ?? item.lastError,
                 )

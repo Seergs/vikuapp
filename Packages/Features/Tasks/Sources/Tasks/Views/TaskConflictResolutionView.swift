@@ -74,7 +74,7 @@ public struct TaskConflictResolutionView: View {
                 Text("This task changed here and on the server. Choose which version to keep.", bundle: .module)
                     .font(VikuFont.subheadline)
                     .foregroundStyle(palette.textSecondary)
-                serverStatus
+                ConflictServerStatus(check: viewModel.serverCheck, showsProgress: checking.isVisible)
             }
             .listRowBackground(palette.cardBackground)
             ForEach(Array(conflict.conflictingFields.enumerated()), id: \.element) { index, field in
@@ -114,75 +114,16 @@ public struct TaskConflictResolutionView: View {
         .background(palette.pageBackground)
     }
 
-    @ViewBuilder
-    private var serverStatus: some View {
-        switch viewModel.serverCheck {
-        case .checking:
-            if checking.isVisible {
-                HStack(spacing: VikuSpacing.sm) {
-                    ProgressView()
-                    Text("Checking the server…", bundle: .module)
-                        .font(VikuFont.footnote)
-                        .foregroundStyle(palette.textSecondary)
-                }
-            }
-        case .current:
-            EmptyView()
-        case .offline:
-            note("wifi.slash", Text("You're offline. Showing the last known server version.", bundle: .module))
-        case .failed:
-            note(
-                "exclamationmark.icloud",
-                Text("Couldn't check the server. Showing the last known server version.", bundle: .module),
-            )
-        }
-    }
-
-    private func note(_ systemImage: String, _ text: Text) -> some View {
-        Label { text } icon: { Image(systemName: systemImage) }
-            .font(VikuFont.footnote)
-            .foregroundStyle(palette.textSecondary)
-    }
-
     private func option(_ side: TaskConflictSide, field: TaskConflictField, conflict: TaskConflict) -> some View {
-        let isSelected = viewModel.choices[field] == side
-        let values = side == .local ? conflict.local : conflict.server
-        let shape = RoundedRectangle(cornerRadius: VikuRadius.lg, style: .continuous)
-        return Button {
+        ConflictOptionCard(side: side, isSelected: viewModel.choices[field] == side) {
             viewModel.choose(side, for: field)
-        } label: {
-            HStack(alignment: .center, spacing: VikuSpacing.sm) {
-                VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                    HStack(spacing: VikuSpacing.xs) {
-                        Image(systemName: side == .local ? "iphone" : "cloud")
-                            .imageScale(.small)
-                            .accessibilityHidden(true)
-                        Text(side == .local ? "Your change" : "On the server", bundle: .module)
-                    }
-                    .font(VikuFont.caption)
-                    .foregroundStyle(palette.textSecondary)
-                    TaskConflictValueText(field: field, values: values, base: conflict.base)
-                        .font(VikuFont.body)
-                        .foregroundStyle(palette.textPrimary)
-                        .lineLimit(field == .description ? 6 : nil)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(VikuFont.title2)
-                    .foregroundStyle(isSelected ? palette.brand : palette.textTertiary)
-                    .accessibilityHidden(true)
-            }
-            .padding(VikuSpacing.md)
-            .background(palette.cardBackground, in: shape)
-            .overlay {
-                shape.strokeBorder(isSelected ? palette.brand : Color.clear, lineWidth: 2)
-            }
-            .contentShape(shape)
+        } value: {
+            TaskConflictValueText(
+                field: field, values: side == .local ? conflict.local : conflict.server, base: conflict.base,
+            )
+            .lineLimit(field == .description ? 6 : nil)
         }
-        .buttonStyle(.plain)
         .disabled(viewModel.isSaving)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("taskConflict.\(field.rawValue).\(side == .local ? "local" : "server")")
     }
 
