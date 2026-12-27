@@ -153,7 +153,6 @@ public final class TaskDetailViewModel {
     /// it to `RichTextView` through the environment; `nil` shows them as
     /// unavailable.
     public let inlineImageLoader: (any InlineImageLoading)?
-    private var cachedRelatedTaskIDs: Set<EntityID> = []
     /// Passed through to `makeQuickAddTaskViewModel`'s `QuickAddTaskViewModel`
     /// so an inline-created relation gets the same `#Project`/`p1` shortcut
     /// parsing and live project-screen refresh as the tab bar's own
@@ -254,7 +253,6 @@ public final class TaskDetailViewModel {
         self.conflictResolver = conflictResolver
         self.descriptionDraftRepository = descriptionDraftRepository
         self.instanceURL = instanceURL
-        updateRelatedTaskIDsCache()
     }
 
     public func load() async {
@@ -278,7 +276,6 @@ public final class TaskDetailViewModel {
                 project = fetchedProject
             }
             task = fetched
-            updateRelatedTaskIDsCache()
             loadState = .loaded
         } catch {
             guard token == taskWriteToken else { return }
@@ -380,7 +377,6 @@ public final class TaskDetailViewModel {
         )
         if token == taskWriteToken {
             task = updated
-            updateRelatedTaskIDsCache()
         }
     }
 
@@ -522,7 +518,7 @@ public final class TaskDetailViewModel {
         let previous = task
         taskWriteToken += 1
         let token = taskWriteToken
-        insertRelation(relation, kind: kind)
+        task.addRelation(relation, kind: kind)
         do {
             try await relationRepository.addRelation(kind: kind, otherTaskID: relation.id, toTask: task.id)
             if showsToast {
@@ -578,11 +574,9 @@ public final class TaskDetailViewModel {
     }
 
     /// Searches every task the account can see for the "add relation" task
-    /// picker, excluding the task itself and anything already related to it
-    /// (under any relation kind) so the same task can't be picked twice. An
-    /// empty or all-whitespace query falls back to `loadRelationSuggestions()`
-    /// rather than clearing the results, so the picker never shows a blank
-    /// list just because the user cleared their search. Failures leave
+    /// picker, excluding the task itself. An empty or all-whitespace query
+    /// falls back to `loadRelationSuggestions()` so clearing the search
+    /// restores suggestions. Failures leave
     /// `relationSearchResults` empty rather than surfacing an error — the
     /// sheet just shows no candidates.
     public func searchTasksForRelation(query: String) async {
@@ -590,20 +584,17 @@ public final class TaskDetailViewModel {
             await loadRelationSuggestions()
             return
         }
-        let excludedIDs = relatedTaskIDs.union([task.id])
         let results = await (try? repository.searchTasks(query: query)) ?? []
-        relationSearchResults = results.filter { !excludedIDs.contains($0.id) }
+        relationSearchResults = results.filter { $0.id != task.id }
     }
 
     /// Populates `relationSearchResults` with this task's own project's other
     /// tasks before the user has typed anything — most relations (subtasks,
     /// dependencies, blockers) are within the same project, so this saves a
-    /// search for the common case. Excludes the task itself and anything
-    /// already related to it, the same as `searchTasksForRelation(query:)`.
+    /// search for the common case. Excludes the task itself.
     public func loadRelationSuggestions() async {
-        let excludedIDs = relatedTaskIDs.union([task.id])
         let results = await (try? repository.fetchTasks(projectID: project.id)) ?? []
-        relationSearchResults = results.filter { !excludedIDs.contains($0.id) }
+        relationSearchResults = results.filter { $0.id != task.id }
     }
 
     /// Loads every project on the instance, for the "add relation" task
@@ -1159,33 +1150,9 @@ public final class TaskDetailViewModel {
         return allProjects.first { $0.id == id }?.title
     }
 
-    /// Every task id already related to this one, across `subtasks`,
-    /// `dependsOn`, `blocks`, and every kind in `otherRelations` — used to
-    /// exclude already-related tasks from the relation search results. Cached
-    /// on demand and updated whenever relations change.
-    private var relatedTaskIDs: Set<EntityID> {
-        cachedRelatedTaskIDs
-    }
-
-    private func updateRelatedTaskIDsCache() {
-        var ids = Set((task.subtasks + task.dependsOn + task.blocks).map(\.id))
-        for relations in task.otherRelations.values {
-            ids.formUnion(relations.map(\.id))
-        }
-        cachedRelatedTaskIDs = ids
-    }
-
-    /// Routes `relation` into whichever of `task`'s relation properties
-    /// `kind` corresponds to — the named `subtasks`/`dependsOn`/`blocks`
-    /// fields for those three kinds, `otherRelations` for everything else.
-    private func insertRelation(_ relation: TaskRelation, kind: RelationKind) {
-        task.addRelation(relation, kind: kind)
-        updateRelatedTaskIDsCache()
-    }
-
     /// Flips the matching `TaskRelation`'s `isDone` in whichever of `task`'s
-    /// relation properties `kind` corresponds to, mirroring `insertRelation`'s
-    /// routing. A no-op if `id` isn't present under `kind` (stale local state).
+    /// relation properties `kind` corresponds to. A no-op if `id` isn't
+    /// present under `kind` (stale local state).
     private func setRelationDone(_ isDone: Bool, id: EntityID, kind: RelationKind) {
         switch kind {
         case .subtask:
@@ -1218,7 +1185,6 @@ public final class TaskDetailViewModel {
                 task.otherRelations[kind] = nil
             }
         }
-        updateRelatedTaskIDsCache()
     }
 
     /// Persists the currently-staged `task` edit, rolling back to `previous`

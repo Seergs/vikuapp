@@ -53,8 +53,8 @@ extension SyncEngine {
 
     /// Same `protectedLocalIDs` skip as `upsertRows` - see its doc comment.
     /// Unlike projects, a label never refreshes anything on a protected row:
-    /// there's no `serverUpdatedAt` to keep current, since labels carry no
-    /// conflict-detection baseline at all (see `LabelCreateOrUpdatePayload`).
+    /// there's no `serverUpdatedAt` to keep current, and `drainLabelUpdate`
+    /// merges against the server's label itself.
     private static func upsertLabelRows(
         for remoteLabels: [Label],
         accountID: UUID,
@@ -92,9 +92,8 @@ extension SyncEngine {
     // MARK: - Draining label mutations
 
     /// Same shape as `drainProjectMutations()`, minus the conflict re-pull:
-    /// a label mutation never gets flagged `.conflicted` in the first place
-    /// (see `LabelCreateOrUpdatePayload`), so there's nothing here that
-    /// would ever need one.
+    /// a label mutation never gets flagged `.conflicted` in the first place,
+    /// so there's nothing here that would ever need one.
     public func drainLabelMutations() async throws {
         let items = try await localStore.read { db in
             try MutationQueueRecord.fetchAll(db)
@@ -104,17 +103,20 @@ extension SyncEngine {
                 }
                 .sorted { $0.createdAt < $1.createdAt }
         }
+        var serverLabels: [Label]?
         for item in items {
             try Task.checkCancellation()
-            try await drainLabel(item)
+            try await drainLabel(item, serverLabels: &serverLabels)
         }
     }
 
-    private func drainLabel(_ item: MutationQueueRecord) async throws {
+    /// `serverLabels` is loaded by the first update that needs it and shared
+    /// by the rest of the drain.
+    private func drainLabel(_ item: MutationQueueRecord, serverLabels: inout [Label]?) async throws {
         do {
             switch item.operation {
             case .create: try await drainLabelCreate(item)
-            case .update: try await drainLabelUpdate(item)
+            case .update: try await drainLabelUpdate(item, serverLabels: &serverLabels)
             case .delete: try await drainLabelDelete(item)
             case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
                  .setCompletion, .setDueDate:
@@ -131,12 +133,16 @@ extension SyncEngine {
         guard let payload: LabelCreateOrUpdatePayload = try decodePayload(item.payload) else {
             throw DrainError.invalidPayload
         }
-        let label = Label(id: .local(item.targetLocalID), title: payload.title, hexColor: payload.hexColor)
-        let created = try await labelRepository.create(label)
-        try await applyLabelPushResult(created, deleting: item)
+        let fields = LabelEditableFields(payload)
+        let created = try await labelRepository.create(fields.label(id: .local(item.targetLocalID)))
+        try await applyLabelPushResult(created, sent: fields, completing: item)
     }
 
-    private func drainLabelUpdate(_ item: MutationQueueRecord) async throws {
+    /// Applies only the fields the person changed on top of the server's
+    /// current label, because the update endpoint replaces the whole object.
+    /// Reads it from the label list, which needs no permission beyond the one
+    /// a pull already uses.
+    private func drainLabelUpdate(_ item: MutationQueueRecord, serverLabels: inout [Label]?) async throws {
         guard let payload: LabelCreateOrUpdatePayload = try decodePayload(item.payload) else {
             throw DrainError.invalidPayload
         }
@@ -144,9 +150,29 @@ extension SyncEngine {
         guard let currentRow, let remoteID = currentRow.remoteID else {
             return // Not synced yet — there's nothing server-side to update.
         }
-        let label = Label(id: .remote(remoteID), title: payload.title, hexColor: payload.hexColor)
+        let labels: [Label] = if let serverLabels {
+            serverLabels
+        } else {
+            try await labelRepository.fetchLabels()
+        }
+        serverLabels = labels
+        guard let server = labels.first(where: { $0.id == .remote(remoteID) }) else {
+            throw VikunjaError.notFound
+        }
+        let edited = LabelEditableFields(payload)
+        let serverFields = LabelEditableFields(server)
+        let merged = payload.baseFields.map { serverFields.applyingChanges(from: $0, to: edited) } ?? edited
+        guard merged != serverFields else {
+            // The server already holds this result, so there's nothing to upload.
+            try await applyLabelPushResult(server, sent: edited, completing: item)
+            return
+        }
+        // Editing the server's own label keeps its description.
+        var label = server
+        label.title = merged.title
+        label.hexColor = merged.hexColor
         let updated = try await labelRepository.update(label)
-        try await applyLabelPushResult(updated, deleting: item)
+        try await applyLabelPushResult(updated, sent: edited, completing: item)
     }
 
     private func drainLabelDelete(_ item: MutationQueueRecord) async throws {
@@ -162,18 +188,25 @@ extension SyncEngine {
         }
     }
 
-    private func applyLabelPushResult(_ label: Label, deleting item: MutationQueueRecord) async throws {
+    /// `sent` is the local state the upload started from and `label` what the
+    /// server now holds. A field edited again during the request differs from
+    /// `sent` and keeps its newer local value.
+    private func applyLabelPushResult(
+        _ label: Label, sent: LabelEditableFields, completing item: MutationQueueRecord,
+    ) async throws {
         guard let remoteID = label.id.remoteValue else {
             preconditionFailure("SyncEngine: a pushed label create/update's response must carry a resolved remote id")
         }
+        let confirmed = LabelEditableFields(label)
         try await localStore.write { db in
             if var row = try LabelRecord.fetchOne(db, key: item.targetLocalID) {
                 row.remoteID = remoteID
+                row.apply(confirmed.applyingChanges(from: sent, to: LabelEditableFields(row)))
                 try row.save(db)
             } else if item.operation == .create {
                 try Self.enqueueCompensatingDelete(item, remoteID: remoteID, db: db)
             }
-            try Self.completePush(item, updatedAt: nil, db: db)
+            try Self.completePush(item, updatedAt: nil, labelFields: confirmed, db: db)
         }
     }
 }

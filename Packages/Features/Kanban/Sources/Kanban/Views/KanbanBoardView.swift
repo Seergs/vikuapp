@@ -127,7 +127,7 @@ public struct KanbanBoardView: View {
 
     private var content: some View {
         VStack(spacing: VikuSpacing.sm) {
-            HStack {
+            HStack(spacing: VikuSpacing.sm) {
                 if let catalog = viewModel.boardCatalog, catalog.count > 1 {
                     boardPicker(catalog)
                 }
@@ -136,6 +136,7 @@ public struct KanbanBoardView: View {
                     sortIndicator(sort)
                         .transition(.opacity)
                 }
+                refreshIndicator
             }
             .padding(.horizontal, VikuSpacing.md)
             if showsLoadingInContent {
@@ -145,6 +146,18 @@ public struct KanbanBoardView: View {
                 loadedContent
             }
         }
+    }
+
+    private var refreshIndicator: some View {
+        let isVisible = loadingPresentation.isVisible && !showsLoadingInContent
+        // Keep the indicator in the layout so a refresh leaves the cards in place.
+        return ProgressView()
+            .controlSize(.small)
+            .tint(palette.textSecondary)
+            .opacity(isVisible ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeInOut, value: isVisible)
+            .accessibilityHidden(!isVisible)
+            .accessibilityIdentifier("kanban.refreshIndicator")
     }
 
     private func boardPicker(_ catalog: [KanbanViewSummary]) -> some View {

@@ -905,6 +905,22 @@
         }
       }
     },
+    "Already linked (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already linked (%@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya vinculada (%@)"
+          }
+        }
+      }
+    },
     "At %@": {
       "localizations": {
         "es": {
