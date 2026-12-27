@@ -10,6 +10,8 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# macOS jobs run on the MACOS_RUNNER repository variable, or on macos-26 (arm64)
+# when it is unset. Set it to macos-26-intel while arm64 capacity is constrained.
 env:
   XCODE_VERSION: "26.2"
   SCHEME: "Viku"
@@ -76,7 +78,7 @@ jobs:
 
   build:
     name: Build
-    runs-on: macos-26-intel
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     needs: lint
     steps:
       - uses: actions/checkout@v7
@@ -106,7 +108,7 @@ jobs:
 
   test:
     name: Test packages
-    runs-on: macos-26-intel
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     needs: build
     strategy:
       fail-fast: false
