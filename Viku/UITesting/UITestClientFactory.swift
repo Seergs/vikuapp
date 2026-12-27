@@ -20,9 +20,6 @@ nonisolated struct UITestClientFactory: InstanceClientFactoryProtocol {
     init(
         directory: URL, scenario: UITestScenario, resetsState: Bool, conditions: UITestServerConditions,
     ) throws {
-        let capabilities = UITestCapabilityProvider(
-            version: scenario.version, supportsAPIV2: scenario != .capabilityLimited,
-        )
         self.instanceURLs = scenario.instances.map(\.baseURL)
         self.instances = try Dictionary(uniqueKeysWithValues: scenario.instances.enumerated().map { index, account in
             let path = directory.appendingPathComponent("instance-\(index)", isDirectory: true)
@@ -41,8 +38,14 @@ nonisolated struct UITestClientFactory: InstanceClientFactoryProtocol {
                     includesFavorites: scenario == .todayFavorites,
                     conditions: conditions, baseURL: account.baseURL,
                 ),
-                auxiliary: UITestAuxiliaryRepository(tasks: tasks),
-                capabilities: capabilities,
+                auxiliary: UITestAuxiliaryRepository(tasks: tasks, allowsFixtureSignIn: true),
+                capabilities: UITestCapabilityProvider(
+                    version: scenario.version,
+                    supportsAPIV2: scenario != .capabilityLimited,
+                    localAuthEnabled: scenario != .oidcOnly,
+                    conditions: conditions,
+                    baseURL: account.baseURL,
+                ),
             ))
         })
     }
@@ -146,10 +149,23 @@ nonisolated struct UITestClientFactory: InstanceClientFactoryProtocol {
 nonisolated struct UITestCapabilityProvider: CapabilityProvider {
     let version: String?
     let supportsAPIV2: Bool
+    var localAuthEnabled = true
+    var conditions: UITestServerConditions?
+    var baseURL: URL?
 
     func serverInfo() async throws -> VikunjaServerInfo {
         guard let version else { throw UITestFixtureError.unsupported("Probing an unknown instance") }
-        return VikunjaServerInfo(version: version, caldavEnabled: false, totpEnabled: false, registrationEnabled: false)
+        if let conditions, let baseURL {
+            try await conditions.beforeRequest(.serverInfo, at: baseURL)
+        }
+        guard let authURL = URL(string: "https://auth.ui-testing.invalid/authorize") else {
+            throw UITestFixtureError.unsupported("Invalid OIDC fixture")
+        }
+        let provider = OIDCProvider(key: "test", name: "Test SSO", authURL: authURL, clientID: "test", scope: "openid")
+        return VikunjaServerInfo(
+            version: version, caldavEnabled: false, totpEnabled: true, registrationEnabled: false,
+            localAuthEnabled: localAuthEnabled, oidcProviders: [provider],
+        )
     }
 
     func supports(_ feature: VikunjaFeature) async -> Bool {

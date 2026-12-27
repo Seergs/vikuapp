@@ -13,6 +13,7 @@ nonisolated enum UITestScenario: String, Codable {
     case descriptionEditor
     case longDescriptionEditor
     case delayedDescriptionImage
+    case oidcOnly
 
     var instances: [InstanceAccount] {
         let primary = Self.account(number: 1, name: "UI Test Account", host: "ui-testing.invalid")

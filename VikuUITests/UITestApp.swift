@@ -14,6 +14,7 @@ final class UITestApp {
         case descriptionEditor
         case longDescriptionEditor
         case delayedDescriptionImage
+        case oidcOnly
     }
 
     struct Presentation {
