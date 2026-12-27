@@ -15,7 +15,7 @@ struct KanbanLoadingPresentation {
             if isVisible {
                 return nil
             }
-            let remaining = .milliseconds(500) - (now - (startedAt ?? now))
+            let remaining = .seconds(1) - (now - (startedAt ?? now))
             if remaining > .zero {
                 return remaining
             }
