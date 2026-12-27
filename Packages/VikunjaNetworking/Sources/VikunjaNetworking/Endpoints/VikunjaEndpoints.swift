@@ -60,6 +60,19 @@ enum VikunjaEndpoints {
         )
     }
 
+    /// Deletes the session `accessToken` belongs to (2.0+). The server reads
+    /// the session id from the JWT itself. On an OIDC session newer servers
+    /// also return the provider's logout URL, which this app ignores:
+    /// following it would sign the person out of the provider everywhere,
+    /// not just out of Viku.
+    static func logout(accessToken: String) -> Endpoint {
+        Endpoint(
+            path: "/api/v1/user/logout",
+            method: .post,
+            additionalHeaders: ["Authorization": "Bearer \(accessToken)"],
+        )
+    }
+
     static func tasks(projectID: Int, page: Int? = nil) -> Endpoint {
         Endpoint(
             path: "/api/v1/projects/\(projectID)/tasks",
@@ -140,6 +153,7 @@ enum VikunjaEndpoints {
 
     static func deleteLabel(id: Int) -> Endpoint {
         Endpoint(path: "/api/v1/labels/\(id)", method: .delete)
+            .succeeding(on: .labelDoesNotExist)
     }
 
     static func addLabelToTask(taskID: Int, labelID: Int) throws -> Endpoint {
@@ -148,6 +162,7 @@ enum VikunjaEndpoints {
             method: .put,
             body: TaskLabelDTO(labelId: labelID),
         )
+        .succeeding(on: .labelAlreadyOnTask)
     }
 
     static func removeLabelFromTask(taskID: Int, labelID: Int) -> Endpoint {
@@ -160,10 +175,12 @@ enum VikunjaEndpoints {
             method: .put,
             body: CreateTaskRelationDTO(relationKind: kind.rawValue, otherTaskId: otherTaskID),
         )
+        .succeeding(on: .relationAlreadyExists)
     }
 
     static func deleteTaskRelation(taskID: Int, kind: RelationKind, otherTaskID: Int) -> Endpoint {
         Endpoint(path: "/api/v1/tasks/\(taskID)/relations/\(kind.rawValue)/\(otherTaskID)", method: .delete)
+            .succeeding(on: .relationDoesNotExist)
     }
 
     static func comments(taskID: Int, page: Int? = nil) -> Endpoint {
@@ -191,6 +208,7 @@ enum VikunjaEndpoints {
 
     static func deleteComment(taskID: Int, commentID: Int) -> Endpoint {
         Endpoint(path: "/api/v1/tasks/\(taskID)/comments/\(commentID)", method: .delete)
+            .succeeding(on: .commentDoesNotExist)
     }
 
     static func taskAttachments(taskID: Int, page: Int? = nil) -> Endpoint {
@@ -291,5 +309,6 @@ enum VikunjaEndpoints {
 
     static func deleteFilter(id: Int) -> Endpoint {
         Endpoint(path: "/api/v1/filters/\(id)", method: .delete)
+            .succeeding(on: .savedFilterDoesNotExist)
     }
 }

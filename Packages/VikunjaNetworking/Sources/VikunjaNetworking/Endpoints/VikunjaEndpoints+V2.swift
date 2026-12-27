@@ -65,6 +65,7 @@ extension VikunjaEndpoints {
 
     static func deleteCommentV2(taskID: Int, commentID: Int) -> Endpoint {
         Endpoint(path: "/api/v2/tasks/\(taskID)/comments/\(commentID)", method: .delete)
+            .succeeding(on: .commentDoesNotExist)
     }
 
     static func labelsV2(page: Int? = nil) -> Endpoint {
@@ -84,6 +85,7 @@ extension VikunjaEndpoints {
 
     static func deleteLabelV2(id: Int) -> Endpoint {
         Endpoint(path: "/api/v2/labels/\(id)", method: .delete)
+            .succeeding(on: .labelDoesNotExist)
     }
 
     static func addLabelToTaskV2(taskID: Int, labelID: Int) throws -> Endpoint {
@@ -92,6 +94,7 @@ extension VikunjaEndpoints {
             method: .post,
             body: TaskLabelDTO(labelId: labelID),
         )
+        .succeeding(on: .labelAlreadyOnTask)
     }
 
     static func removeLabelFromTaskV2(taskID: Int, labelID: Int) -> Endpoint {
@@ -104,10 +107,12 @@ extension VikunjaEndpoints {
             method: .post,
             body: CreateTaskRelationDTO(relationKind: kind.rawValue, otherTaskId: otherTaskID),
         )
+        .succeeding(on: .relationAlreadyExists)
     }
 
     static func deleteTaskRelationV2(taskID: Int, kind: RelationKind, otherTaskID: Int) -> Endpoint {
         Endpoint(path: "/api/v2/tasks/\(taskID)/relations/\(kind.rawValue)/\(otherTaskID)", method: .delete)
+            .succeeding(on: .relationDoesNotExist)
     }
 
     static func currentUserV2() -> Endpoint {
@@ -237,6 +242,15 @@ extension VikunjaEndpoints {
         )
     }
 
+    /// Same behavior as v1's `logout`, but v2 drops the `/user` prefix.
+    static func logoutV2(accessToken: String) -> Endpoint {
+        Endpoint(
+            path: "/api/v2/logout",
+            method: .post,
+            additionalHeaders: ["Authorization": "Bearer \(accessToken)"],
+        )
+    }
+
     /// Verified against a real instance's `/api/v2/openapi.json`: webhooks
     /// keep the exact same sub-paths as v1 (including `/user/settings/...`,
     /// not shortened to `/user/...` the way `currentUserV2()` was), just
@@ -309,5 +323,6 @@ extension VikunjaEndpoints {
 
     static func deleteFilterV2(id: Int) -> Endpoint {
         Endpoint(path: "/api/v2/filters/\(id)", method: .delete)
+            .succeeding(on: .savedFilterDoesNotExist)
     }
 }

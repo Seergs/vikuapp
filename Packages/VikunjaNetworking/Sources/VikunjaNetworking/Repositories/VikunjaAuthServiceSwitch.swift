@@ -49,5 +49,7 @@ final class VikunjaAuthServiceSwitch: AuthServiceProtocol {
         try await resolve().loginWithOAuth(code: code, request: request)
     }
 
-    func logout() async {}
+    func logout(accessToken: String) async throws {
+        try await resolve().logout(accessToken: accessToken)
+    }
 }

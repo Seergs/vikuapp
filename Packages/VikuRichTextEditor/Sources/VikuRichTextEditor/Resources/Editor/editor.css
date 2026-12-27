@@ -107,6 +107,11 @@ h6 { font-size: 0.88em; }
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
+.code-block-language {
+  margin-inline-end: auto;
+  padding-inline-start: var(--space-xs);
+  color: color-mix(in srgb, currentColor 75%, transparent);
+}
 .code-copy-icon {
   position: relative;
   flex: none;
@@ -139,6 +144,15 @@ h6 { font-size: 0.88em; }
   padding: calc(var(--space-sm) + var(--space-xs));
   font-size: 0.9em;
 }
+.code-token-keyword { color: var(--code-keyword); }
+.code-token-string { color: var(--code-string); }
+.code-token-number { color: var(--code-number); }
+.code-token-comment { color: var(--code-comment); }
+.code-token-type { color: var(--code-type); }
+.code-token-function { color: var(--code-function); }
+.code-token-attribute { color: var(--code-attribute); }
+.code-token-addition { color: var(--code-addition); }
+.code-token-deletion { color: var(--code-deletion); }
 .tiptap hr {
   block-size: 1px;
   border: 0;
