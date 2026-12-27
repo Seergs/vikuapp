@@ -52,6 +52,14 @@ struct ColorHexTests {
         #expect(fromSaturated?.resolve(in: .init()) == fromMuted?.resolve(in: .init()))
     }
 
+    @Test(arguments: ["808080", "000000", "FFFFFF"])
+    func `viku muted hex keeps colors without a hue neutral`(hex: String) throws {
+        let muted = try #require(Color(vikuMutedHex: hex)).resolve(in: .init())
+        #expect(abs(muted.red - 0.46) < 0.01)
+        #expect(abs(muted.green - 0.46) < 0.01)
+        #expect(abs(muted.blue - 0.46) < 0.01)
+    }
+
     @Test
     func `viku muted hex returns nil for empty or malformed input`() {
         #expect(Color(vikuMutedHex: "") == nil)

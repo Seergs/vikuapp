@@ -21,6 +21,7 @@ public extension Color {
     /// Same parsing as `init?(vikuHex:)`, softened for use as a label accent:
     /// the hue is kept, but saturation/lightness are clamped to the app's
     /// muted-accent band instead of whatever they happened to be picked at.
+    /// Grays, black, and white have no meaningful hue, so they stay neutral.
     /// Vikunja labels carry an arbitrary hex chosen through Vikunja's own web
     /// client (or a previous, more saturated version of this app's own
     /// swatch palette), at any saturation — pinned everywhere a label's color
@@ -47,6 +48,13 @@ public extension Color {
 /// run its tests, where `UIColor` doesn't exist (see `Color+Platform.swift`).
 private struct Hue {
     let degrees: Double
+    /// Spread between the strongest and weakest RGB component, 0 for pure grays.
+    /// Unlike HSL saturation, it stays low for near-white and near-black colors.
+    let sourceChroma: Double
+
+    /// Colors at or above this chroma get the full muted saturation. Below it,
+    /// saturation fades out so grays stay gray instead of picking up a tint.
+    private static let fullSaturationChroma = 0.2
 
     init(rgbHex hex: UInt32) {
         let red = Double((hex >> 16) & 0xFF) / 255
@@ -56,6 +64,7 @@ private struct Hue {
         let maxComponent = max(red, green, blue)
         let minComponent = min(red, green, blue)
         let delta = maxComponent - minComponent
+        self.sourceChroma = delta
 
         guard delta > 0 else {
             self.degrees = 0
@@ -82,6 +91,7 @@ private struct Hue {
     /// strength near the middle of the lightness range, which is exactly
     /// where a muted accent sits.
     func mutedColor(saturation: Double = 0.38, lightness: Double = 0.46) -> Color {
+        let saturation = saturation * min(1, sourceChroma / Self.fullSaturationChroma)
         let chroma = (1 - abs(2 * lightness - 1)) * saturation
         let hPrime = degrees / 60
         let secondLargestComponent = chroma * (1 - abs(hPrime.truncatingRemainder(dividingBy: 2) - 1))
