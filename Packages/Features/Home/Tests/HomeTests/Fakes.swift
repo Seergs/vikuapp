@@ -45,6 +45,7 @@ final class FakeTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepository
     /// — for testing that one project's failure doesn't take down the whole
     /// Today screen.
     var failingProjectIDs: Set<Int> = []
+    var favoriteTaskIDs: Set<EntityID> = []
     var updateError: VikunjaError?
     var beforeUpdate: (@Sendable () async -> Void)?
 
@@ -83,6 +84,9 @@ final class FakeTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepository
         }
         if let remoteProjectID = projectID.remoteValue, failingProjectIDs.contains(remoteProjectID) {
             throw VikunjaError.network("offline")
+        }
+        if projectID == .remote(-1) {
+            return tasks.filter { favoriteTaskIDs.contains($0.id) }
         }
         return tasks.filter { $0.projectID == projectID }
     }

@@ -8,11 +8,24 @@ import VikunjaCore
 public struct HomeRootView: View {
     private let viewModel: TodayViewModel
 
-    public init(viewModel: TodayViewModel) {
+    private let taskSortStore: TaskSortStore
+    private let favoritesPreference: TodayFavoritesPreference
+
+    public init(
+        viewModel: TodayViewModel,
+        taskSortStore: TaskSortStore,
+        favoritesPreference: TodayFavoritesPreference,
+    ) {
         self.viewModel = viewModel
+        self.taskSortStore = taskSortStore
+        self.favoritesPreference = favoritesPreference
     }
 
     public var body: some View {
-        TodayView(viewModel: viewModel)
+        TodayView(
+            viewModel: viewModel,
+            taskSortStore: taskSortStore,
+            favoritesPreference: favoritesPreference,
+        )
     }
 }

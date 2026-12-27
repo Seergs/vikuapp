@@ -11,7 +11,7 @@ actor UITestProjectRepository: ProjectRepositoryProtocol {
     private let baseURL: URL
 
     init(
-        directory: URL, seed: Bool, secondInstance: Bool,
+        directory: URL, seed: Bool, secondInstance: Bool, includesFavorites: Bool,
         conditions: UITestServerConditions, baseURL: URL,
     ) throws {
         self.conditions = conditions
@@ -23,7 +23,8 @@ actor UITestProjectRepository: ProjectRepositoryProtocol {
             url: directory.appendingPathComponent("projects.json"),
         )
         let projects = seed ? Self.fixtures(
-            secondInstance: secondInstance, longList: arguments.contains("-UITestLongProjectList"), delayed: delayed,
+            secondInstance: secondInstance, longList: arguments.contains("-UITestLongProjectList"),
+            delayed: delayed, includesFavorites: includesFavorites,
         ) : nil
         let initialState = try projects.map { projects in
             try UITestServerCollection(records: projects.map { try ServerProject($0) })
@@ -32,7 +33,9 @@ actor UITestProjectRepository: ProjectRepositoryProtocol {
         self.file = file
     }
 
-    private static func fixtures(secondInstance: Bool, longList: Bool, delayed: Bool) -> [Project] {
+    private static func fixtures(
+        secondInstance: Bool, longList: Bool, delayed: Bool, includesFavorites: Bool,
+    ) -> [Project] {
         if secondInstance {
             return [Project(id: 1, title: "UI Test Second Project")]
         }
@@ -41,6 +44,9 @@ actor UITestProjectRepository: ProjectRepositoryProtocol {
             Project(id: 2, title: "UI Test Context Project"),
             UITestFixtures.savedFilterProject,
         ]
+        if includesFavorites {
+            projects.append(UITestFixtures.favoritesProject)
+        }
         if longList {
             projects += (3 ... 32).map {
                 Project(id: .remote($0), title: "UI Test Project \($0)", position: delayed ? Double($0) : 0)

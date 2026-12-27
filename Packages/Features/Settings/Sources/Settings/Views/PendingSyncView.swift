@@ -7,7 +7,7 @@ import VikuUI
 
 /// Lists the active account's queued mutations, oldest first, and updates
 /// live as the queue drains. Confirmed Kanban rejections expose recovery
-/// actions, and task edit conflicts open their field-by-field resolution;
+/// actions, and task and comment edit conflicts open their resolution;
 /// other conflicts keep their existing cleanup.
 struct PendingSyncView: View {
     @State private var viewModel: PendingSyncViewModel
@@ -255,9 +255,11 @@ struct PendingSyncView: View {
                                 .padding(.top, VikuSpacing.xxs)
                                 .disabled(viewModel.busyOperationIDs.contains(operation.id))
                             }
-                            if operation.canResolveTaskConflict {
+                            if operation.canResolveTaskConflict || operation.canResolveCommentConflict {
                                 Button {
-                                    appRouter.push(.taskConflict(operationID: operation.id))
+                                    appRouter.push(operation.canResolveCommentConflict
+                                        ? .commentConflict(operationID: operation.id)
+                                        : .taskConflict(operationID: operation.id))
                                 } label: {
                                     HStack(spacing: VikuSpacing.xxs) {
                                         Image(systemName: "arrow.triangle.branch")
@@ -274,7 +276,9 @@ struct PendingSyncView: View {
                         .listRowBackground(palette.cardBackground)
                         .transition(rowTransition)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            if operation.canDiscardConflict {
+                            // A comment's saved text is only dropped from its
+                            // resolution, where the person can see it.
+                            if operation.canDiscardConflict, !operation.canResolveCommentConflict {
                                 Button(
                                     String(localized: "Remove Conflict", bundle: .module),
                                     systemImage: "trash",

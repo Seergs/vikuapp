@@ -170,6 +170,7 @@ final class AppContainer {
     /// The app's single task sort preference store, read/written by project
     /// overview view models.
     let taskSortStore: TaskSortStore
+    let todayFavoritesPreference: TodayFavoritesPreference
 
     /// The shortcut dialect quick-add parses with, chosen in Settings.
     private var quickAddSyntaxStores: [UUID: QuickAddSyntaxCenter] = [:]
@@ -256,6 +257,7 @@ final class AppContainer {
         self.appIconBadgeCenter = AppIconBadgeCenter(defaults: defaults, sharedPreference: appIconBadgePreference)
         self.serverVersionStore = ServerVersionStore(defaults: defaults)
         self.taskSortStore = TaskSortCenter(defaults: defaults)
+        self.todayFavoritesPreference = TodayFavoritesSettings(defaults: defaults)
         self.whatsNewSeenVersionStore = WhatsNewSeenVersionStore(defaults: defaults)
         self.notificationSettingsStore = NotificationSettingsCenter(defaults: defaults)
         self.accountStore = accountStore
@@ -646,6 +648,7 @@ final class AppContainer {
             syntaxStore: quickAddSyntaxStore(account: account),
             taskChangeBroadcaster: taskChangeCenter,
             conflictResolver: taskConflictResolver(for: account),
+            commentConflictResolver: commentConflictResolver(for: account),
             descriptionDraftRepository: repository,
             instanceURL: account.baseURL,
         )
@@ -874,6 +877,23 @@ final class AppContainer {
             operationID: operationID,
             resolver: taskConflictResolver(for: account),
             toastPresenter: toastCenter,
+        )
+    }
+
+    func makeCommentConflictResolutionViewModel(
+        operationID: Int64, account: InstanceAccount,
+    ) -> CommentConflictResolutionViewModel {
+        CommentConflictResolutionViewModel(
+            operationID: operationID,
+            resolver: commentConflictResolver(for: account),
+            toastPresenter: toastCenter,
+        )
+    }
+
+    private func commentConflictResolver(for account: InstanceAccount) -> OfflineTaskCommentConflictResolver {
+        OfflineTaskCommentConflictResolver(
+            localStore: localStore, accountID: account.id,
+            syncTrigger: accountSync(for: account), syncRequester: accountSync(for: account),
         )
     }
 

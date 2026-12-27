@@ -32,7 +32,11 @@ final class HomeSnapshotTests: XCTestCase {
 
     private func home(_ viewModel: TodayViewModel) -> some View {
         NavigationStack {
-            HomeRootView(viewModel: viewModel)
+            HomeRootView(
+                viewModel: viewModel,
+                taskSortStore: SnapshotTaskSortStore(),
+                favoritesPreference: SnapshotTodayFavoritesPreference(),
+            )
         }
     }
 
@@ -77,6 +81,18 @@ final class HomeSnapshotTests: XCTestCase {
         }
         return viewModel
     }
+}
+
+private final class SnapshotTaskSortStore: TaskSortStore {
+    var taskSort = TaskSort.default
+
+    func setTaskSort(_ sort: TaskSort) {
+        taskSort = sort
+    }
+}
+
+private final class SnapshotTodayFavoritesPreference: TodayFavoritesPreference {
+    var showsFavoritesInToday = true
 }
 
 @MainActor
