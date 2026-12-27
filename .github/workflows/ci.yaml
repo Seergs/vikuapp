@@ -41,7 +41,7 @@ jobs:
           ios=false
           while IFS= read -r -d '' path; do
             case "$path" in
-              README.md|website/*) ;;
+              README.md) ;;
               *)
                 ios=true
                 break
@@ -148,7 +148,10 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Verify bundled assets match the source
-        run: git diff --exit-code -- ../../Packages/VikuRichTextEditor/Sources/VikuRichTextEditor/Resources/Editor
+        run: |
+          git diff --exit-code -- \
+            ../../Packages/VikuRichTextEditor/Sources/VikuRichTextEditor/Resources/Editor \
+            ../../Packages/VikuDesignSystem/Sources/VikuDesignSystem/Resources/CodeHighlighter
 
   required:
     name: Viku CI
@@ -172,7 +175,7 @@ jobs:
           fi
 
           if [[ "$IOS_CHANGED" == false ]]; then
-            echo "iOS validation was skipped because only README.md or website files changed."
+            echo "iOS validation was skipped because only README.md changed."
             exit 0
           fi
 

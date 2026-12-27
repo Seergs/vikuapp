@@ -746,6 +746,7 @@ public final class TaskDetailViewModel {
             taskRepository: repository,
             projectRepository: projectRepository,
             toastPresenter: toastPresenter,
+            hapticPresenter: hapticPresenter,
             taskChangeBroadcaster: taskChangeBroadcaster,
             syntaxStore: syntaxStore,
             labelRepository: labelRepository,

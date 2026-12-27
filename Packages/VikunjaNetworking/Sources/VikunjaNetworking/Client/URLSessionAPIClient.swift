@@ -158,6 +158,8 @@ public actor URLSessionAPIClient: APIClient {
         case 401:
             Self.logFailedResponse(data, statusCode: 401, endpoint: endpoint)
             throw VikunjaError.unauthorized
+        case 400 ... 499 where endpoint.alreadyAppliedCode?.matches(data) == true:
+            return (data, httpResponse)
         case 404:
             throw VikunjaError.notFound
         case 412 where Self.errorCode(from: data) == 10004:

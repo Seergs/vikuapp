@@ -575,6 +575,7 @@ final class AppContainer {
     /// Projects use durable boards; saved filters use an online source until cross-project storage is supported.
     func makeKanbanBoardViewModel(project: Project, account: InstanceAccount) -> KanbanBoardViewModel {
         let sync = accountSync(for: account)
+        let cardOrderStore = KanbanCardOrderStore(defaults: defaults, accountID: account.id)
         // Board source selection stays here: Features use the same snapshot/command contract.
         // Replace this adapter with a durable cross-project source when filters gain offline support.
         if project.kind == .savedFilter {
@@ -589,6 +590,7 @@ final class AppContainer {
             )
             return KanbanBoardViewModel(
                 project: project, repository: repository, orderingRepository: repository,
+                cardOrderStore: cardOrderStore,
                 syncTrigger: repository, localData: sync,
                 toastPresenter: toastCenter, hapticPresenter: hapticCenter,
             )
@@ -600,6 +602,7 @@ final class AppContainer {
             project: project,
             repository: repository,
             orderingRepository: repository,
+            cardOrderStore: cardOrderStore,
             syncTrigger: sync,
             localData: sync,
             toastPresenter: toastCenter,
@@ -768,6 +771,8 @@ final class AppContainer {
         preselectedProjectID: EntityID?,
         preselectedProject: Project?,
         account: InstanceAccount,
+        relationContext: QuickAddRelationContext? = nil,
+        onTaskCreated: (@MainActor (VikunjaTask) async -> Bool)? = nil,
     ) -> QuickAddTaskViewModel {
         QuickAddTaskViewModel(
             preselectedProjectID: preselectedProjectID,
@@ -776,6 +781,7 @@ final class AppContainer {
             taskRepository: offlineTaskRepository(for: account),
             projectRepository: offlineProjectRepository(for: account),
             toastPresenter: toastCenter,
+            hapticPresenter: hapticCenter,
             taskChangeBroadcaster: taskChangeCenter,
             syntaxStore: quickAddSyntaxStore(account: account),
             labelRepository: offlineLabelRepository(for: account),
@@ -787,7 +793,27 @@ final class AppContainer {
                 timeZone: .current,
                 languages: [.spanish, .english],
             ),
+            relationContext: relationContext,
+            onTaskCreated: onTaskCreated,
         )
+    }
+
+    /// Quick Add for a task created from the relation picker in Home, a
+    /// project's List, or its Kanban board. It starts in the related task's
+    /// project and links the new task once it is saved.
+    func makeRelatedTaskViewModel(draft: RelatedTaskDraft, account: InstanceAccount) -> QuickAddTaskViewModel {
+        let viewModel = makeQuickAddTaskViewModel(
+            preselectedProjectID: draft.task.projectID,
+            preselectedProject: draft.project,
+            account: account,
+            relationContext: QuickAddRelationContext(kind: draft.kind, parentTaskTitle: draft.task.title),
+            onTaskCreated: QuickAddRelationContext.linkCreatedTask(
+                to: draft.task.id, kind: draft.kind,
+                relationRepository: offlineTaskRelationRepository(for: account),
+            ),
+        )
+        viewModel.input = draft.title
+        return viewModel
     }
 
     struct SiriTaskCreation {

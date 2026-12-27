@@ -13,18 +13,21 @@ public struct ContextMenuItem: Identifiable {
 
     public let id: String
     public let title: String
+    /// Secondary line under the title, such as why a disabled action is unavailable.
+    public let subtitle: String?
     public let systemImage: String?
     public let isEnabled: Bool
     public let content: Content
 
     public static func action(
-        _ id: String, title: String, systemImage: String? = nil,
+        _ id: String, title: String, subtitle: String? = nil, systemImage: String? = nil,
         isSelected: Bool = false, isDestructive: Bool = false, isEnabled: Bool = true,
         perform: @escaping @MainActor () -> Void,
     ) -> Self {
         Self(
             id: id,
             title: title,
+            subtitle: subtitle,
             systemImage: systemImage,
             isEnabled: isEnabled,
             content: .action(isSelected: isSelected, isDestructive: isDestructive, perform: perform),
@@ -32,11 +35,11 @@ public struct ContextMenuItem: Identifiable {
     }
 
     public static func submenu(_ id: String, title: String, systemImage: String, items: [Self]) -> Self {
-        Self(id: id, title: title, systemImage: systemImage, isEnabled: true, content: .submenu(items))
+        Self(id: id, title: title, subtitle: nil, systemImage: systemImage, isEnabled: true, content: .submenu(items))
     }
 
     public static func group(_ id: String, items: [Self]) -> Self {
-        Self(id: id, title: "", systemImage: nil, isEnabled: true, content: .group(items))
+        Self(id: id, title: "", subtitle: nil, systemImage: nil, isEnabled: true, content: .group(items))
     }
 }
 
@@ -57,6 +60,9 @@ public struct ContextMenuItems: View {
                     HStack {
                         Label {
                             Text(verbatim: item.title)
+                            if let subtitle = item.subtitle {
+                                Text(verbatim: subtitle)
+                            }
                         } icon: {
                             if let image = item.systemImage {
                                 Image(systemName: image)

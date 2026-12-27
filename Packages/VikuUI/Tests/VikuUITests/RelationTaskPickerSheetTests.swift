@@ -22,4 +22,14 @@ struct RelationTaskPickerSheetTests {
 
         #expect(picker.orderedResults == [firstOpen, secondOpen, firstCompleted, secondCompleted])
     }
+
+    @Test
+    func `kind picker offers subtask only when the caller asks for it`() {
+        let details = RelationKindPickerSheet { _ in }
+        let taskMenu = RelationKindPickerSheet(includesSubtask: true) { _ in }
+
+        #expect(!details.kinds.contains(.subtask))
+        #expect(taskMenu.kinds == [.subtask] + details.kinds)
+        #expect(!taskMenu.kinds.contains(.parenttask))
+    }
 }

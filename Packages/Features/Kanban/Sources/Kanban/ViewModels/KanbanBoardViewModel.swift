@@ -8,7 +8,10 @@ import VikuUI
 @Observable
 public final class KanbanBoardViewModel {
     public let project: Project
+    /// Columns in display order: the server's manual order, or sorted by `cardOrder`.
     public private(set) var buckets: [KanbanBucket] = []
+    /// Local display preference for the current board. Never written to the server.
+    public private(set) var cardOrder: KanbanCardOrder = .manual
     public private(set) var loadState: ScreenLoadState<Void> = .idle
     public private(set) var hasSnapshot = false
     public private(set) var supportsWrites = false
@@ -28,6 +31,9 @@ public final class KanbanBoardViewModel {
     private var selectionVersion = 0
     private let repository: KanbanBoardRepositoryProtocol
     private let orderingRepository: KanbanTaskOrderingProtocol?
+    private let cardOrderStore: KanbanCardOrderStoring?
+    /// The latest snapshot in server order, kept so changing `cardOrder` never needs a reload.
+    private var serverBuckets: [KanbanBucket] = []
     private let trigger: SyncTriggering
     private let synchronization: LocalScreenSync
     private let toastPresenter: ToastPresenting
@@ -41,6 +47,7 @@ public final class KanbanBoardViewModel {
     public init(
         project: Project, repository: KanbanBoardRepositoryProtocol,
         orderingRepository: KanbanTaskOrderingProtocol? = nil,
+        cardOrderStore: KanbanCardOrderStoring? = nil,
         syncTrigger: SyncTriggering, localData: LocalDataObserving,
         toastPresenter: ToastPresenting,
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
@@ -48,6 +55,7 @@ public final class KanbanBoardViewModel {
         self.project = project
         self.repository = repository
         self.orderingRepository = orderingRepository
+        self.cardOrderStore = cardOrderStore
         self.trigger = syncTrigger
         self.synchronization = LocalScreenSync(
             trigger: syncTrigger, localData: localData, toastPresenter: toastPresenter,
@@ -63,7 +71,7 @@ public final class KanbanBoardViewModel {
             loadVersion += 1
             isRefreshing = false
             missingSnapshotState = nil
-            viewID = nil
+            setViewID(nil)
             clearSnapshot()
             loadState = .loading
         }
@@ -100,7 +108,7 @@ public final class KanbanBoardViewModel {
             switch snapshot {
             case .waitingForProject, .unavailable:
                 needsProjectSync = snapshot == .waitingForProject
-                viewID = requested
+                setViewID(requested)
                 clearSnapshot()
                 if needsProjectSync || catalog?.isEmpty == true {
                     loadState = .loaded
@@ -109,8 +117,9 @@ public final class KanbanBoardViewModel {
                 }
             case let .available(board):
                 needsProjectSync = false
-                viewID = board.viewID
-                buckets = board.buckets
+                setViewID(board.viewID)
+                serverBuckets = board.buckets
+                arrangeBuckets()
                 hasSnapshot = true
                 supportsWrites = board.supportsWrites
                 supportsTaskCreation = board.supportsTaskCreation
@@ -182,7 +191,31 @@ public final class KanbanBoardViewModel {
         supportsWrites = false
         supportsTaskCreation = false
         requiresConnection = false
+        serverBuckets = []
         buckets = []
+    }
+
+    /// Each board keeps its own order, so switching boards restores that board's choice.
+    private func setViewID(_ id: Int?) {
+        guard id != viewID else { return }
+        viewID = id
+        cardOrder = id.flatMap { cardOrderStore?.cardOrder(forViewID: $0) } ?? .manual
+    }
+
+    /// Changes only how this device draws the current board; no task position is written.
+    public func setCardOrder(_ order: KanbanCardOrder) {
+        guard let viewID, order != cardOrder else { return }
+        cardOrder = order
+        cardOrderStore?.setCardOrder(order, forViewID: viewID)
+        arrangeBuckets()
+    }
+
+    private func arrangeBuckets() {
+        buckets = serverBuckets.map { bucket in
+            var arranged = bucket
+            arranged.tasks = cardOrder.arranged(bucket.tasks)
+            return arranged
+        }
     }
 
     public func moveTask(_ task: VikunjaTask, to bucket: KanbanBucket) async {
@@ -251,10 +284,11 @@ public final class KanbanBoardViewModel {
     }
 
     /// Uses the complete bucket, including cards hidden by the board's search.
+    /// A sorted board offers no ordering: the sort would immediately undo the move.
     public func orderingOptions(for task: VikunjaTask) -> KanbanTaskOrderingOptions? {
-        guard supportsWrites, orderingRepository != nil, !isReordering, let viewID,
+        guard supportsWrites, orderingRepository != nil, !isReordering, cardOrder == .manual, let viewID,
               !pendingActions.contains(task.id),
-              let bucket = buckets.first(where: { $0.tasks.contains { $0.id == task.id } }) else { return nil }
+              let bucket = serverBuckets.first(where: { $0.tasks.contains { $0.id == task.id } }) else { return nil }
         var placements: [KanbanTaskPlacement] = []
         if bucket.tasks.first?.id != task.id {
             placements.append(.top)
@@ -265,10 +299,17 @@ public final class KanbanBoardViewModel {
         return KanbanTaskOrderingOptions(taskID: task.id, viewID: viewID, bucketID: bucket.id, placements: placements)
     }
 
+    /// True when ordering would be offered for `task` if the board used its manual order,
+    /// so menus can show the actions disabled and explain why.
+    public func isOrderingBlockedBySort(for task: VikunjaTask) -> Bool {
+        cardOrder != .manual && supportsWrites && orderingRepository != nil && viewID != nil
+            && serverBuckets.contains { bucket in bucket.tasks.count > 1 && bucket.tasks.contains { $0.id == task.id } }
+    }
+
     public func reorderTask(_ options: KanbanTaskOrderingOptions, to placement: KanbanTaskPlacement) async {
-        guard !Task.isCancelled, supportsWrites, !isReordering, let orderingRepository,
+        guard !Task.isCancelled, supportsWrites, !isReordering, cardOrder == .manual, let orderingRepository,
               viewID == options.viewID, options.placements.contains(placement),
-              let bucket = buckets.first(where: { $0.tasks.contains { $0.id == options.taskID } }),
+              let bucket = serverBuckets.first(where: { $0.tasks.contains { $0.id == options.taskID } }),
               bucket.id == options.bucketID, pendingActions.insert(options.taskID).inserted else { return }
         isReordering = true
         defer {

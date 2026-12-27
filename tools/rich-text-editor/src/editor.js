@@ -11,6 +11,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { AttachmentImage } from './attachment-image.js'
 import { CopyableCodeBlock } from './code-block.js'
+import { canonicalLanguage } from './code-highlighter.js'
 import { applyLink, linkContext } from './link.js'
 import { EditorTable, installTableControls, moveTableAxis } from './table.js'
 import {
@@ -146,6 +147,11 @@ function setBlockStyle(chain, style) {
   return style === 0 ? chain.setParagraph() : chain.setHeading({ level: style })
 }
 
+// The code block that holds the whole selection, if any.
+function selectedCodeBlock({ $from, $to }) {
+  return $from.parent.type.name === 'codeBlock' && $from.sameParent($to) ? $from.parent : null
+}
+
 function firstRowCells(selection) {
   const table = findTable(selection.$from)
   const cells = []
@@ -174,6 +180,14 @@ function toggleFirstRowHeader({ tr, dispatch }) {
 
 function listItemType(editor) {
   return editor.isActive('taskItem') ? 'taskItem' : 'listItem'
+}
+
+// Tiptap's isEmpty ignores structure, so an empty checklist, list, heading or
+// quote would still count as empty and the placeholder would overlap it.
+export function isEmptyDocument(doc) {
+  if (doc.childCount !== 1) return false
+  const block = doc.firstChild
+  return block.type.name === 'paragraph' && block.content.size === 0
 }
 
 function configurePlaceholder(input, placeholder = '') {
@@ -527,7 +541,7 @@ export function mountEditor(configuration) {
   configurePlaceholder(input, configuration.placeholder)
 
   function updatePlaceholderVisibility() {
-    input.classList.toggle('is-empty', editor.isEmpty)
+    input.classList.toggle('is-empty', isEmptyDocument(editor.state.doc))
   }
 
   function cancelSnapshotTimers() {
@@ -569,7 +583,9 @@ export function mountEditor(configuration) {
     const { selection } = editor.state
     const hasTextSelection = selection instanceof TextSelection && !selection.empty
     const inTable = editor.isActive('table')
+    const codeBlock = selectedCodeBlock(selection)
     const contextualCommands = formatPanelOpen ? panelCommands
+      : codeBlock ? baseCommands
       : hasTextSelection ? textCommands : inTable ? tableCommands : baseCommands
     const availableCommands = contextualCommands.filter(name => commands[name](editor.can().chain(), editor).run())
     const availableBlockStyles = formatPanelOpen
@@ -582,10 +598,14 @@ export function mountEditor(configuration) {
       editingLink: link?.mark != null,
       focused: editor.isFocused,
       toolbarActive,
-      isEmpty: editor.isEmpty,
+      isEmpty: isEmptyDocument(editor.state.doc),
       formatPanelOpen,
       hasTextSelection,
       inTable,
+      codeBlock: codeBlock && {
+        // An unbundled language is kept, so show it as it was written.
+        language: canonicalLanguage(codeBlock.attrs.language) ?? (codeBlock.attrs.language || null),
+      },
       hasHeaderRow: inTable && isHeaderRow(firstRowCells(selection)),
       active: marksAndBlocks.filter(name => editor.isActive(name)),
       availableCommands,
@@ -677,7 +697,7 @@ export function mountEditor(configuration) {
     publish()
   }
   window.editorBridge.focusEmptyDocument = id => {
-    if (documentID !== id || !editor.isEditable || !editor.isEmpty) return
+    if (documentID !== id || !editor.isEditable || !isEmptyDocument(editor.state.doc)) return
     // Focus synchronously inside WebKit's native JavaScript call to show the iOS keyboard.
     input.focus()
   }
@@ -753,7 +773,7 @@ export function mountEditor(configuration) {
     publish()
     return true
   }
-  window.editorBridge.execute = (name, id, blockStyle) => {
+  window.editorBridge.execute = (name, id, value) => {
     if (documentID === null || id !== documentID || !editor.isEditable) return false
     if (name === 'dismissKeyboard') {
       toolbarActive = false
@@ -780,8 +800,12 @@ export function mountEditor(configuration) {
     if (!formatPanelKey.getState(editor.state)) chain.focus()
     let result
     if (name === 'setBlockStyle') {
-      if (blockStyle !== 0 && !headingLevels.includes(blockStyle)) return false
-      result = setBlockStyle(chain, blockStyle).run()
+      if (value !== 0 && !headingLevels.includes(value)) return false
+      result = setBlockStyle(chain, value).run()
+    } else if (name === 'setCodeLanguage') {
+      if (value !== null && canonicalLanguage(value) !== value) return false
+      if (!selectedCodeBlock(editor.state.selection)) return false
+      result = chain.updateAttributes('codeBlock', { language: value }).run()
     } else {
       if (!Object.hasOwn(commands, name)) return false
       result = commands[name](chain, editor).run()

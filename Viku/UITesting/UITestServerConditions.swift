@@ -11,6 +11,7 @@ actor UITestServerConditions: ReachabilityMonitoring {
         case updateTask
         case deleteTask
         case bulkUpdateTasks
+        case addRelation
         case readProjects
         case createProject
         case updateProject

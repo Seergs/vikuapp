@@ -1,6 +1,11 @@
 import CodeBlock from '@tiptap/extension-code-block'
+import { codeHighlighting } from './code-highlighting.js'
+import { canonicalLanguage } from './code-highlighter.js'
 
 export const CopyableCodeBlock = CodeBlock.extend({
+  addProseMirrorPlugins() {
+    return [...(this.parent?.() ?? []), codeHighlighting(this.name)]
+  },
   addNodeView() {
     const { codeControls, languageClassPrefix } = this.options
     if (!codeControls) return null
@@ -12,6 +17,8 @@ export const CopyableCodeBlock = CodeBlock.extend({
       const toolbar = document.createElement('div')
       toolbar.className = 'code-block-toolbar'
       toolbar.contentEditable = 'false'
+      const language = document.createElement('span')
+      language.className = 'code-block-language'
       const button = document.createElement('button')
       button.type = 'button'
       const icon = document.createElement('span')
@@ -20,7 +27,7 @@ export const CopyableCodeBlock = CodeBlock.extend({
       button.append(icon, codeControls.labels.copy)
       const status = document.createElement('span')
       status.setAttribute('role', 'status')
-      toolbar.append(status, button)
+      toolbar.append(language, status, button)
 
       const pre = document.createElement('pre')
       const contentDOM = document.createElement('code')
@@ -32,6 +39,8 @@ export const CopyableCodeBlock = CodeBlock.extend({
         node = next
         contentDOM.className = node.attrs.language && languageClassPrefix
           ? languageClassPrefix + node.attrs.language : ''
+        language.textContent = codeControls.labels.languages?.[canonicalLanguage(node.attrs.language)] ??
+          node.attrs.language ?? ''
         return true
       }
       update(node)

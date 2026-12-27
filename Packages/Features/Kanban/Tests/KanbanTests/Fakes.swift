@@ -198,3 +198,16 @@ final class FakeHapticPresenter: HapticFeedbackPresenting, @unchecked Sendable {
         played.append(style)
     }
 }
+
+@MainActor
+final class FakeCardOrderStore: KanbanCardOrderStoring {
+    var orders: [Int: KanbanCardOrder] = [:]
+
+    func cardOrder(forViewID viewID: Int) -> KanbanCardOrder {
+        orders[viewID] ?? .manual
+    }
+
+    func setCardOrder(_ order: KanbanCardOrder, forViewID viewID: Int) {
+        orders[viewID] = order
+    }
+}

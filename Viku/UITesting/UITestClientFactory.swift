@@ -9,7 +9,7 @@ nonisolated struct UITestClientFactory: InstanceClientFactoryProtocol {
         let url: URL
         let tasks: UITestTaskRepository
         let projects: UITestProjectRepository
-        let auxiliary = UITestAuxiliaryRepository()
+        let auxiliary: UITestAuxiliaryRepository
         let capabilities: UITestCapabilityProvider
     }
 
@@ -29,16 +29,18 @@ nonisolated struct UITestClientFactory: InstanceClientFactoryProtocol {
             if resetsState {
                 try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
             }
+            let tasks = try UITestTaskRepository(
+                directory: path, seed: resetsState ? scenario : nil, secondInstance: index == 1,
+                conditions: conditions, baseURL: account.baseURL,
+            )
             return try (account.baseURL, Instance(
                 url: account.baseURL,
-                tasks: UITestTaskRepository(
-                    directory: path, seed: resetsState ? scenario : nil, secondInstance: index == 1,
-                    conditions: conditions, baseURL: account.baseURL,
-                ),
+                tasks: tasks,
                 projects: UITestProjectRepository(
                     directory: path, seed: resetsState, secondInstance: index == 1,
                     conditions: conditions, baseURL: account.baseURL,
                 ),
+                auxiliary: UITestAuxiliaryRepository(tasks: tasks),
                 capabilities: capabilities,
             ))
         })

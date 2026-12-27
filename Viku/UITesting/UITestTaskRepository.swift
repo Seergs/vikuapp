@@ -93,6 +93,20 @@ actor UITestTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepositoryProt
         }
     }
 
+    func addRelation(kind: RelationKind, otherTaskID: EntityID, toTask taskID: EntityID) async throws {
+        try await beginMutation(.addRelation)
+        guard let index = state.records.firstIndex(where: { $0.id == taskID.remoteValue }),
+              let other = state.records.first(where: { $0.id == otherTaskID.remoteValue })
+        else { throw VikunjaError.notFound }
+        let relation = try ServerRelation(TaskRelation(
+            id: .remote(other.id), title: other.title, isDone: other.isDone, projectID: .remote(other.projectID),
+        ))
+        try file.update(&state) {
+            $0.records[index].relations[kind, default: []].append(relation)
+            $0.recordApplied(.addRelation)
+        }
+    }
+
     private func beginMutation(_ operation: UITestServerConditions.Operation) async throws {
         try Task.checkCancellation()
         try file.update(&state) { $0.recordAttempt(operation) }
@@ -128,7 +142,7 @@ private nonisolated struct ServerTask: Codable, Sendable {
     var priority: Int
     let projectID: Int
     let labels: [ServerLabel]
-    let relations: [RelationKind: [ServerRelation]]
+    var relations: [RelationKind: [ServerRelation]]
     let reminders: [TaskReminder]
     var updated: Date?
 
