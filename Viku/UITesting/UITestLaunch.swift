@@ -9,10 +9,13 @@ extension AppContainer {
         let process = ProcessInfo.processInfo
         if process.arguments.contains("-UITesting") {
             do {
+                let launch = try UITestLaunchConfiguration(environment: process.environment)
+                try launch.prepareDirectory()
+                uiTestTipsDirectory = launch.directory.appendingPathComponent("Tips", isDirectory: true)
                 if process.arguments.contains("-UITestingRealServer") {
-                    return try makeRealServerUITestContainer(process: process)
+                    return try makeRealServerUITestContainer(process: process, launch: launch)
                 }
-                return try makeUITestContainer(process: process)
+                return try makeUITestContainer(process: process, launch: launch)
             } catch {
                 fatalError("Cannot prepare isolated UI testing state: \(error)")
             }
@@ -22,6 +25,7 @@ extension AppContainer {
     }
 
     #if DEBUG
+    private(set) static var uiTestTipsDirectory: URL?
     private static var uiTestControlListener: UITestControlListener?
 
     /// Talks to a disposable Vikunja server through the production networking
@@ -29,9 +33,9 @@ extension AppContainer {
     /// isolated run directory: never the user's Keychain, App Group or
     /// defaults. Credentials use the file-backed store because CI builds the
     /// app unsigned, where Keychain access groups are unavailable.
-    private static func makeRealServerUITestContainer(process: ProcessInfo) throws -> AppContainer {
-        let launch = try UITestLaunchConfiguration(environment: process.environment)
-        try launch.prepareDirectory()
+    private static func makeRealServerUITestContainer(
+        process: ProcessInfo, launch: UITestLaunchConfiguration,
+    ) throws -> AppContainer {
         let defaults = launch.makeDefaults()
         let conditions = UITestServerConditions(
             isReachable: !process.arguments.contains("-UITestOffline"),
@@ -51,9 +55,9 @@ extension AppContainer {
         )
     }
 
-    private static func makeUITestContainer(process: ProcessInfo) throws -> AppContainer {
-        let launch = try UITestLaunchConfiguration(environment: process.environment)
-        try launch.prepareDirectory()
+    private static func makeUITestContainer(
+        process: ProcessInfo, launch: UITestLaunchConfiguration,
+    ) throws -> AppContainer {
         let defaults = launch.makeDefaults()
         let conditions = UITestServerConditions(
             isReachable: !process.arguments.contains("-UITestOffline"),

@@ -19,4 +19,20 @@ public extension TaskDetailViewModel {
             conflict = nil
         }
     }
+
+    /// Follows this task's conflicted comment edits until the calling task
+    /// is cancelled.
+    func observeCommentConflicts() async {
+        guard let commentConflictResolver else { return }
+        do {
+            for try await references in await commentConflictResolver.observeConflicts(taskID: task.id) {
+                commentConflicts = Dictionary(
+                    references.map { ($0.conflict.commentID, $0) }, uniquingKeysWith: { first, _ in first },
+                )
+            }
+        } catch {
+            // The notice is a hint; Pending Sync still lists the conflict.
+            commentConflicts = [:]
+        }
+    }
 }

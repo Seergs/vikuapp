@@ -1,4 +1,5 @@
 import SwiftUI
+import TipKit
 import VikuDesignSystem
 import VikuNavigation
 import VikunjaCore
@@ -8,6 +9,8 @@ import VikuUI
 /// Overdue/Today/Upcoming. Upcoming covers the next seven calendar days.
 struct TodayView: View {
     @Bindable var viewModel: TodayViewModel
+    let taskSortStore: TaskSortStore
+    let favoritesPreference: TodayFavoritesPreference
     @Environment(AppRouter.self) private var router
     @Environment(\.vikuPalette) private var palette
     @Environment(\.vikuReferenceDate) private var referenceDate
@@ -17,6 +20,7 @@ struct TodayView: View {
     @State private var digestDate = Date()
     @State private var loadingPresentation = LoadingPresentation()
     @State private var filter: TodayFilter = .all
+    @State private var favoritesExpanded = false
     @State private var searchText = ""
     @State private var taskPendingDelete: VikunjaTask?
     @State private var taskPendingMove: VikunjaTask?
@@ -61,7 +65,13 @@ struct TodayView: View {
             }
             .onChange(of: filter) { _, _ in viewModel.bulkSelection.reset() }
             .onChange(of: searchText) { _, _ in viewModel.bulkSelection.reset() }
-            .onChange(of: viewModel.pinnedSelection?.id) { _, _ in viewModel.bulkSelection.reset() }
+            .onChange(of: viewModel.pinnedSelection?.id) { _, _ in
+                favoritesExpanded = false
+                viewModel.bulkSelection.reset()
+            }
+            .onChange(of: favoritesPreference.showsFavoritesInToday) { _, _ in
+                favoritesExpanded = false
+            }
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .active {
                     digestDate = Date()
@@ -227,13 +237,13 @@ struct TodayView: View {
         }
     }
 
-    /// The default "Today" screen: every project's tasks, bucketed by due
-    /// date (Overdue/Today/Upcoming) with a status filter row. Tasks with no
-    /// due date never appear — only inside their own project.
+    /// The default "Today" screen: status filters, Favorites, then tasks
+    /// bucketed by due date (Overdue/Today/Upcoming).
     @ViewBuilder
     private var todayDigestContent: some View {
+        let favorites = todayFavorites
         let digest = todayDigest
-        let pending = digest.pendingCount
+        let pending = favorites.excluding(from: digest).pendingCount + favorites.tasks.count
         // `.plain` list style (see `todayListStyle()`) so every row here is
         // flush with `.navigationTitle` by default — see `ProjectOverviewView`
         // for the same reasoning.
@@ -252,8 +262,12 @@ struct TodayView: View {
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
 
-        let visible = todaySections(from: digest)
-        if visible.isEmpty {
+        if !favorites.matchingTasks.isEmpty {
+            favoritesSection(favorites)
+        }
+
+        let visible = todaySections(from: digest, excluding: favorites)
+        if visible.isEmpty, favorites.matchingTasks.isEmpty {
             let nothingDue = digest.allTasks.isEmpty
             VikuStatusView(
                 systemImage: "checkmark.circle",
@@ -279,6 +293,64 @@ struct TodayView: View {
                     taskRow(task, index: index, count: section.tasks.count)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func favoritesSection(_ favorites: TodayFavorites) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if searchText.isEmpty, !viewModel.bulkSelection.isSelecting {
+                TipView(TodayFavoritesTip {
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        favoritesPreference.showsFavoritesInToday = false
+                    }
+                })
+                .tipViewStyle(TodayFavoritesTipStyle())
+                .tipBackground(Color.clear)
+                .padding(.horizontal, VikuSpacing.md)
+            }
+
+            sectionHeader(
+                String(localized: "Favorites", bundle: .module),
+                count: favorites.matchingTasks.count,
+                overdueTasks: nil,
+                showsFavoritesIcon: true,
+            )
+            .accessibilityAddTraits(.isHeader)
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+
+        ForEach(Array(favorites.visibleTasks.enumerated()), id: \.element.id) { index, task in
+            taskRow(task, index: index, count: favorites.visibleTasks.count)
+        }
+
+        if favorites.canExpand, searchText.isEmpty {
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy) {
+                    favoritesExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: VikuSpacing.xs) {
+                    if favoritesExpanded {
+                        Text("Show less", bundle: .module)
+                    } else {
+                        Text("Show \(favorites.hiddenCount) more", bundle: .module)
+                    }
+                    Image(systemName: favoritesExpanded ? "chevron.up" : "chevron.down")
+                        .accessibilityHidden(true)
+                }
+                .font(VikuFont.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("home.today.favorites.expansion")
+            .padding(.horizontal, VikuSpacing.md)
+            .padding(.vertical, VikuSpacing.sm)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -326,11 +398,21 @@ struct TodayView: View {
         TodayDigest(tasks: viewModel.tasks, now: referenceDate ?? digestDate, calendar: calendar)
     }
 
-    private func todaySections(from digest: TodayDigest) -> [TodaySection] {
+    private var todayFavorites: TodayFavorites {
+        TodayFavorites(
+            pendingTasks: favoritesPreference.showsFavoritesInToday ? viewModel.pendingFavorites : [],
+            sort: taskSortStore.taskSort,
+            now: now,
+            searchText: searchText,
+            isExpanded: favoritesExpanded,
+        )
+    }
+
+    private func todaySections(from digest: TodayDigest, excluding favorites: TodayFavorites) -> [TodaySection] {
         let matching = searchText.isEmpty ? digest : TodayDigest(
             tasks: filteredTasks, now: referenceDate ?? digestDate, calendar: calendar,
         )
-        return TodaySection.sections(from: matching, filter: filter)
+        return TodaySection.sections(from: favorites.excluding(from: matching), filter: filter)
     }
 
     private var pinnedSections: [PinnedTaskSection] {
@@ -338,24 +420,35 @@ struct TodayView: View {
     }
 
     private var visibleTasks: [VikunjaTask] {
-        if viewModel.pinnedSelection != nil {
-            pinnedSections.flatMap(\.tasks)
-        } else {
-            todaySections(from: todayDigest).flatMap(\.tasks)
-        }
+        guard viewModel.pinnedSelection == nil else { return pinnedSections.flatMap(\.tasks) }
+        let favorites = todayFavorites
+        return favorites.visibleTasks + todaySections(from: todayDigest, excluding: favorites).flatMap(\.tasks)
     }
 
     /// `overdueTasks` is non-nil only for an Overdue section, which then
     /// offers to reschedule those tasks.
-    private func sectionHeader(_ title: String, count: Int, overdueTasks: [VikunjaTask]?) -> some View {
+    private func sectionHeader(
+        _ title: String,
+        count: Int,
+        overdueTasks: [VikunjaTask]?,
+        showsFavoritesIcon: Bool = false,
+    ) -> some View {
         HStack(spacing: VikuSpacing.sm) {
             HStack(spacing: VikuSpacing.xs) {
-                Text(verbatim: title)
-                    .fontWeight(.bold)
-                Text(verbatim: "\(count)")
-                    .fontWeight(.regular)
+                if showsFavoritesIcon {
+                    Image(systemName: "star.fill")
+                        .font(VikuFont.caption)
+                        .foregroundStyle(VikuColor.ProjectBadge.favorite)
+                        .accessibilityHidden(true)
+                }
+                HStack(spacing: VikuSpacing.xs) {
+                    Text(verbatim: title)
+                        .fontWeight(.bold)
+                    Text(verbatim: "\(count)")
+                        .fontWeight(.regular)
+                }
+                .vikuSectionHeader()
             }
-            .vikuSectionHeader()
             if let overdueTasks, !viewModel.bulkSelection.isSelecting {
                 Spacer(minLength: 0)
                 RescheduleOverdueMenu { shortcut in

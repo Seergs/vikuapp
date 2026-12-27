@@ -29,6 +29,9 @@ actor UITestTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepositoryProt
 
     func fetchTasks(projectID: EntityID) async throws -> [VikunjaTask] {
         try await conditions.beforeRequest(.readTasks, at: baseURL)
+        if projectID == UITestFixtures.favoritesProject.id {
+            return state.records.filter { UITestFixtures.favoriteTaskIDs.contains($0.id) }.map(\.model)
+        }
         return state.records.filter { $0.projectID == projectID.remoteValue }.map(\.model)
     }
 

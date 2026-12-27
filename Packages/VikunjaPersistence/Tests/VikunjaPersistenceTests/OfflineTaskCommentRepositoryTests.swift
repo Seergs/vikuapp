@@ -333,6 +333,7 @@ struct OfflineTaskCommentRepositoryTests {
         #expect(try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) } == queueBefore)
         #expect(try await fixture.store.read { db in try TaskCommentRecord.fetchAll(db) } == rowsBefore)
         fixture.network.fetchError = nil
+        fixture.network.comments[0].comment = "Edited elsewhere"
         try await fixture.engine.pullComments(taskID: .remote(5))
         #expect(try await fixture.repository.fetchCommentSnapshot(taskID: .remote(5)).lastSuccessfulDownloadAt != nil)
         #expect(try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) } == queueBefore)

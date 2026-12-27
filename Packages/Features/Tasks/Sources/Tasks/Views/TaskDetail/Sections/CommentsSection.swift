@@ -12,11 +12,13 @@ struct CommentsSection: View {
     @Bindable var viewModel: TaskDetailViewModel
     let onEdit: (TaskComment) -> Void
     let onDelete: (TaskComment) -> Void
+    let onReviewConflict: (TaskCommentConflictReference) -> Void
     var isComposerFocused: FocusState<Bool>.Binding
     @State private var draft = ""
     @State private var isSubmitting = false
 
     @Environment(\.vikuPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let comments = viewModel.comments
@@ -40,8 +42,11 @@ struct CommentsSection: View {
                 }
 
                 ForEach(comments) { comment in
+                    let conflict = viewModel.commentConflicts[comment.id]
                     CommentRow(
                         comment: comment,
+                        conflict: conflict?.conflict,
+                        onReviewConflict: { conflict.map(onReviewConflict) },
                         onEdit: { onEdit(comment) },
                         onDelete: { onDelete(comment) },
                     )
@@ -55,6 +60,7 @@ struct CommentsSection: View {
                 )
             }
         }
+        .animation(reduceMotion ? nil : .default, value: viewModel.commentConflicts)
         .padding(.bottom, VikuSpacing.md)
     }
 
@@ -77,6 +83,8 @@ struct CommentsSection: View {
 
 private struct CommentRow: View {
     let comment: TaskComment
+    let conflict: TaskCommentConflict?
+    let onReviewConflict: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
 
@@ -122,6 +130,10 @@ private struct CommentRow: View {
                 }
                 RichTextView(html: comment.comment, baseFont: VikuFont.subheadline)
                     .foregroundStyle(palette.textSecondary)
+                if let conflict {
+                    CommentConflictNotice(conflict: conflict, onReview: onReviewConflict)
+                        .transition(.opacity)
+                }
             }
             .padding(.horizontal, VikuSpacing.sm + VikuSpacing.xxs)
             .padding(.vertical, VikuSpacing.xs + VikuSpacing.xxs)
@@ -130,7 +142,16 @@ private struct CommentRow: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            Button(String(localized: "Edit Comment", bundle: .module), systemImage: "pencil", action: onEdit)
+            if conflict == nil {
+                Button(String(localized: "Edit Comment", bundle: .module), systemImage: "pencil", action: onEdit)
+            } else {
+                // Editing now would replace the saved text unseen.
+                Button(
+                    String(localized: "Review", bundle: .module),
+                    systemImage: "arrow.triangle.branch",
+                    action: onReviewConflict,
+                )
+            }
             // `role: .destructive` alone renders blue here, not red: the tab
             // bar's brand tint leaks into the context menu, so an explicit
             // `.tint` is what forces the red, mirroring `ProjectTaskRow`'s
@@ -143,6 +164,39 @@ private struct CommentRow: View {
             )
             .tint(palette.semanticDanger)
         }
+    }
+}
+
+/// Says that a comment's local edit wasn't sent and where that text is.
+private struct CommentConflictNotice: View {
+    let conflict: TaskCommentConflict
+    let onReview: () -> Void
+
+    @Environment(\.vikuPalette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if conflict.server == .deleted {
+                    Text("Deleted on the server. Your text is saved.", bundle: .module)
+                } else {
+                    Text("Also changed on the server. Your text is saved.", bundle: .module)
+                }
+            }
+            .font(VikuFont.footnote)
+            .foregroundStyle(VikuColor.ConflictBanner.icon)
+            .fixedSize(horizontal: false, vertical: true)
+            Button(action: onReview) {
+                Text("Review", bundle: .module)
+                    .font(VikuFont.footnote.weight(.semibold))
+                    .foregroundStyle(palette.brand)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("taskDetail.reviewCommentConflict")
+        }
+        .padding(.top, VikuSpacing.xs)
     }
 }
 

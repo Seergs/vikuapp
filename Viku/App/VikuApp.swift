@@ -5,7 +5,9 @@
 //  Created by Sergio Suárez álvarez on 24/08/26.
 //
 
+import OSLog
 import SwiftUI
+import TipKit
 import VikunjaPersistence
 
 @main
@@ -26,6 +28,18 @@ struct VikuApp: App {
 
     init() {
         AppDelegate.container = container
+        do {
+            var datastore = Tips.ConfigurationOption.DatastoreLocation.applicationDefault
+            #if DEBUG
+            if let directory = AppContainer.uiTestTipsDirectory {
+                datastore = .url(directory)
+            }
+            #endif
+            try Tips.configure([.displayFrequency(.immediate), .datastoreLocation(datastore)])
+        } catch {
+            Logger(subsystem: Bundle.main.bundleIdentifier ?? "Viku", category: "TipKit")
+                .error("Could not configure tips: \(error.localizedDescription)")
+        }
     }
 
     var body: some Scene {

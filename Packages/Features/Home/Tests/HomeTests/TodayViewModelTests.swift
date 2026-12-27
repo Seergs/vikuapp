@@ -5,6 +5,49 @@ import VikunjaCore
 
 @MainActor
 struct TodayViewModelTests {
+    @Test
+    func `favorite membership follows local reloads and completion rolls back on failure`() async {
+        let task = VikunjaTask(id: 1, title: "Favorite", projectID: 1)
+        let repository = FakeTaskRepository()
+        repository.tasks = [task, VikunjaTask(id: 2, title: "Other task", projectID: 1)]
+        let projects = FakeProjectRepository()
+        projects.projects = [Project(id: 1, title: "Work"), Project(id: -1, title: "Favorites")]
+        let viewModel = TodayViewModel(
+            syncTrigger: TestScreenSync(), localData: TestScreenSync(),
+            taskRepository: repository, bulkUpdateRepository: repository,
+            projectRepository: projects,
+            labelRepository: FakeLabelRepository(),
+            relationRepository: FakeTaskRelationRepository(),
+            toastPresenter: FakeToastPresenter(),
+        )
+
+        await viewModel.load()
+        #expect(viewModel.pendingFavorites.isEmpty)
+
+        repository.favoriteTaskIDs = [task.id]
+        await viewModel.load()
+        #expect(viewModel.pendingFavorites == [task])
+        #expect(viewModel.tasks.count == 2)
+
+        repository.failingProjectIDs = [-1]
+        await viewModel.load()
+        #expect(viewModel.pendingFavorites == [task])
+
+        repository.updateError = VikunjaError.network("Offline")
+        await viewModel.toggleDone(task)
+        #expect(viewModel.pendingFavorites == [task])
+
+        repository.updateError = nil
+        await viewModel.toggleDone(task)
+        #expect(viewModel.pendingFavorites.isEmpty)
+        #expect(viewModel.tasks.first(where: { $0.id == task.id })?.isDone == true)
+
+        repository.failingProjectIDs = []
+        repository.favoriteTaskIDs = []
+        await viewModel.load()
+        #expect(viewModel.pendingFavorites.isEmpty)
+    }
+
     @Test func `bulk deletion removes accepted tasks retains failures and preserves hidden tasks`() async {
         let repository = FakeTaskRepository()
         repository.tasks = [

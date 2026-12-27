@@ -1849,7 +1849,7 @@ struct TaskDetailViewModelTests {
     }
 
     @Test
-    func `edit comment keeps the original and shows an error toast on failure`() async {
+    func `edit comment keeps the original and reports the failure to the editor`() async {
         let commentRepository = FakeTaskCommentRepository()
         commentRepository.updateError = .network("offline")
         let author = User(id: 1, username: "me")
@@ -1871,10 +1871,11 @@ struct TaskDetailViewModelTests {
         )
         await viewModel.loadComments()
 
-        await viewModel.editComment(viewModel.comments[0], newText: "Revised")
+        let failure = await viewModel.editComment(viewModel.comments[0], newText: "Revised")
 
         #expect(viewModel.comments.map(\.comment) == ["Original"])
-        #expect(toastPresenter.shownMessages.map(\.style) == [.error])
+        #expect(failure != nil)
+        #expect(toastPresenter.shownMessages.isEmpty)
     }
 
     @Test

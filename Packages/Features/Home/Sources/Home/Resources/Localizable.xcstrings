@@ -101,12 +101,42 @@
         }
       }
     },
+    "Dismiss tip" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar consejo"
+          }
+        }
+      }
+    },
     "Duplicate Task" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Duplicar tarea"
+          }
+        }
+      }
+    },
+    "Favorites" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favoritos"
+          }
+        }
+      }
+    },
+    "Hide from Today" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar de Hoy"
           }
         }
       }
@@ -251,6 +281,26 @@
         }
       }
     },
+    "Show %lld more" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar %lld más"
+          }
+        }
+      }
+    },
+    "Show less" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar menos"
+          }
+        }
+      }
+    },
     "This permanently deletes the task." : {
       "localizations" : {
         "es" : {
@@ -337,6 +387,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Buscar tareas"
+          }
+        }
+      }
+    },
+    "Your favorite tasks appear here" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus tareas favoritas aparecen aquí"
+          }
+        }
+      }
+    },
+    "Your pending favorites appear here, even without a due date." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus tareas favoritas pendientes aparecen aquí, aunque no tengan fecha de vencimiento."
           }
         }
       }
