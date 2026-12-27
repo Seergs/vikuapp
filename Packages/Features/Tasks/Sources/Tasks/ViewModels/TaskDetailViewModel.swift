@@ -163,6 +163,9 @@ public final class TaskDetailViewModel {
     let conflictResolver: TaskConflictResolving?
     /// A conflicted edit of this task that the resolution sheet can settle.
     public internal(set) var conflict: TaskConflictReference?
+    let commentConflictResolver: TaskCommentConflictResolving?
+    /// Conflicted edits of this task's comments, by comment.
+    var commentConflicts: [EntityID: TaskCommentConflictReference] = [:]
     private let instanceURL: URL?
     private let descriptionDraftRepository: TaskDescriptionDraftRepositoryProtocol?
 
@@ -229,6 +232,7 @@ public final class TaskDetailViewModel {
         syntaxStore: QuickAddSyntaxStore? = nil,
         taskChangeBroadcaster: TaskChangeBroadcasting? = nil,
         conflictResolver: TaskConflictResolving? = nil,
+        commentConflictResolver: TaskCommentConflictResolving? = nil,
         descriptionDraftRepository: TaskDescriptionDraftRepositoryProtocol? = nil,
         instanceURL: URL? = nil,
     ) {
@@ -251,6 +255,7 @@ public final class TaskDetailViewModel {
         self.syntaxStore = syntaxStore
         self.taskChangeBroadcaster = taskChangeBroadcaster
         self.conflictResolver = conflictResolver
+        self.commentConflictResolver = commentConflictResolver
         self.descriptionDraftRepository = descriptionDraftRepository
         self.instanceURL = instanceURL
     }
@@ -1094,27 +1099,35 @@ public final class TaskDetailViewModel {
         }
     }
 
-    /// Replaces `comment`'s body with `newText`, restoring the whole list if
-    /// the local write fails — mirrors `deleteComment(_:)`. The local-first
-    /// repository commits the edit immediately (and coalesces it into a
-    /// still-pending create when the comment hasn't synced yet), so the
-    /// returned `TaskComment` replaces the row in `comments`. No-ops on
-    /// blank text or an unknown comment id.
-    public func editComment(_ comment: TaskComment, newText: String) async {
+    /// Replaces `comment`'s body with `newText`. The local-first repository
+    /// commits the edit immediately (and coalesces it into a still-pending
+    /// create when the comment hasn't synced yet), so the returned
+    /// `TaskComment` replaces the row in `comments`. `comment` is the version
+    /// the person was editing, which may be older than the one listed now.
+    /// Returns why the edit couldn't be saved, so the editor can stay open
+    /// with its text, or `nil` when it was. No-ops on blank text.
+    @discardableResult
+    public func editComment(_ comment: TaskComment, newText: String) async -> String? {
         let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, comments.contains(where: { $0.id == comment.id }) else { return }
+        guard !trimmed.isEmpty else { return nil }
         commentsWriteToken += 1
         do {
-            let updated = try await commentRepository.updateComment(comment.id, text: trimmed, onTask: task.id)
-            // Re-resolve the index instead of reusing the one captured
-            // before the `await`: a concurrent `loadComments()` or
-            // `deleteComment(_:)` landing in between could have reshuffled
-            // or shrunk the array, making the earlier index stale (or
-            // out of bounds).
-            guard let index = comments.firstIndex(where: { $0.id == comment.id }) else { return }
-            comments[index] = updated
+            let updated = try await commentRepository.updateComment(
+                comment.id, text: trimmed, replacing: comment.comment, onTask: task.id,
+            )
+            // Resolve the index after the `await`: the list may have been
+            // reloaded meanwhile, and a comment created offline may have
+            // received its server id.
+            if let index = comments.firstIndex(where: { $0.id == comment.id || $0.id == updated.id }) {
+                comments[index] = updated
+            }
+            return nil
+        } catch VikunjaError.notFound {
+            return String(
+                localized: "This comment is no longer available. Copy your text before closing.", bundle: .module,
+            )
         } catch {
-            toastPresenter.show(String(localized: "Couldn't update comment", bundle: .module), style: .error)
+            return String(localized: "Couldn't update comment", bundle: .module)
         }
     }
 
