@@ -12,6 +12,7 @@ import VikunjaCore
 /// menu) can offer "add relation" without importing another feature.
 public struct RelationTaskPickerSheet: View {
     let kind: RelationKind
+    let linkedKindsByTaskID: [EntityID: [RelationKind]]
     let orderedResults: [VikunjaTask]
     let projectTitle: (VikunjaTask) -> String?
     let onAppear: () async -> Void
@@ -27,6 +28,7 @@ public struct RelationTaskPickerSheet: View {
 
     public init(
         kind: RelationKind,
+        sourceTask: VikunjaTask,
         results: [VikunjaTask],
         projectTitle: @escaping (VikunjaTask) -> String?,
         onAppear: @escaping () async -> Void,
@@ -35,12 +37,29 @@ public struct RelationTaskPickerSheet: View {
         onCreateNew: ((String) -> Void)? = nil,
     ) {
         self.kind = kind
+        self.linkedKindsByTaskID = Self.linkedKinds(for: sourceTask)
         self.orderedResults = results.filter { !$0.isDone } + results.filter(\.isDone)
         self.projectTitle = projectTitle
         self.onAppear = onAppear
         self.onSearch = onSearch
         self.onSelect = onSelect
         self.onCreateNew = onCreateNew
+    }
+
+    private static func linkedKinds(for task: VikunjaTask) -> [EntityID: [RelationKind]] {
+        var kindsByTaskID: [EntityID: [RelationKind]] = [:]
+        for kind in RelationKind.allCases {
+            let relations = switch kind {
+            case .subtask: task.subtasks
+            case .blocked: task.dependsOn
+            case .blocking: task.blocks
+            default: task.otherRelations[kind] ?? []
+            }
+            for id in Set(relations.map(\.id)) {
+                kindsByTaskID[id, default: []].append(kind)
+            }
+        }
+        return kindsByTaskID
     }
 
     private var trimmedQuery: String {
@@ -77,15 +96,20 @@ public struct RelationTaskPickerSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         List(orderedResults) { candidate in
+                            let linkedKinds = linkedKindsByTaskID[candidate.id] ?? []
+                            let isAlreadyLinked = linkedKinds.contains(kind)
                             Button {
                                 onSelect(candidate)
                             } label: {
                                 RelationCandidateRow(
                                     task: candidate,
                                     projectTitle: projectTitle(candidate),
+                                    linkedKinds: linkedKinds,
+                                    isAlreadyLinked: isAlreadyLinked,
                                 )
                             }
                             .buttonStyle(.plain)
+                            .disabled(isAlreadyLinked)
                             .accessibilityValue(candidate.isDone
                                 ? Text("Completed", bundle: .module)
                                 : Text(verbatim: ""))
@@ -145,6 +169,8 @@ public struct RelationTaskPickerSheet: View {
 private struct RelationCandidateRow: View {
     let task: VikunjaTask
     let projectTitle: String?
+    let linkedKinds: [RelationKind]
+    let isAlreadyLinked: Bool
 
     @Environment(\.vikuPalette) private var palette
 
@@ -175,11 +201,17 @@ private struct RelationCandidateRow: View {
                         .font(VikuFont.caption)
                         .foregroundStyle(palette.textTertiary)
                 }
+                if !linkedKinds.isEmpty {
+                    let kinds = linkedKinds.map(\.localizedDisplayName).formatted(.list(type: .and))
+                    Text("Already linked (\(kinds))", bundle: .module)
+                        .font(VikuFont.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
             }
             Spacer()
-            Image(systemName: "plus")
+            Image(systemName: isAlreadyLinked ? "link" : "plus")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(palette.brand)
+                .foregroundStyle(isAlreadyLinked ? palette.textSecondary : palette.brand)
                 .accessibilityHidden(true)
         }
     }

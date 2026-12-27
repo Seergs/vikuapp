@@ -536,32 +536,16 @@ public final class ProjectOverviewViewModel {
             await loadRelationSuggestions(for: task)
             return
         }
-        let excludedIDs = relatedTaskIDs(of: task)
         let results = await (try? repository.searchTasks(query: query)) ?? []
-        relationSearchResults = results.filter { !excludedIDs.contains($0.id) }
+        relationSearchResults = results.filter { $0.id != task.id }
     }
 
     /// Populates `relationSearchResults` with `task`'s own project's other
     /// tasks before the user has typed anything - mirrors
     /// `TaskDetailViewModel.loadRelationSuggestions()`.
     public func loadRelationSuggestions(for task: VikunjaTask) async {
-        let excludedIDs = relatedTaskIDs(of: task)
         let results = await (try? repository.fetchTasks(projectID: task.projectID)) ?? []
-        relationSearchResults = results.filter { !excludedIDs.contains($0.id) }
-    }
-
-    /// `task`'s own id plus every relation it already carries, excluded from
-    /// the "add relation" search so the same task can't be picked twice.
-    /// Best-effort rather than exhaustive: unlike `TaskDetailViewModel`, this
-    /// screen's tasks come from a list fetch, which doesn't always carry a
-    /// task's relations.
-    private func relatedTaskIDs(of task: VikunjaTask) -> Set<EntityID> {
-        var ids = Set(task.dependsOn.map(\.id) + task.blocks.map(\.id))
-        for relations in task.otherRelations.values {
-            ids.formUnion(relations.map(\.id))
-        }
-        ids.insert(task.id)
-        return ids
+        relationSearchResults = results.filter { $0.id != task.id }
     }
 
     /// Adds `relation` under `kind` to `task`, optimistically updating the
