@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Manual (same as Vikunja web)" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual (igual que en Vikunja web)"
+          }
+        }
+      }
+    },
     "Move to Top" : {
       "localizations" : {
         "en" : {
@@ -671,6 +681,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esto elimina la tarea de forma permanente."
+          }
+        }
+      }
+    },
+    "Unavailable while the board is sorted" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No disponible mientras el tablero está ordenado"
           }
         }
       }

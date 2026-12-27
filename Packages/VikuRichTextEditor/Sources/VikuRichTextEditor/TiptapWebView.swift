@@ -146,17 +146,17 @@ struct TiptapWebView {
             else { return }
             lastToolbarCommandID = command.id
             latestCommandID = command.id
-            var script = "return window.editorBridge.execute(command, documentID, blockStyle)"
-            var arguments: [String: Any] = [
-                "documentID": command.documentID.uuidString,
-                "blockStyle": NSNull(),
-            ]
+            var script = "return window.editorBridge.execute(command, documentID, value)"
+            var arguments: [String: Any] = ["documentID": command.documentID.uuidString, "value": NSNull()]
             switch command.command {
             case let .button(button):
                 arguments["command"] = button.rawValue
             case let .blockStyle(style):
                 arguments["command"] = "setBlockStyle"
-                arguments["blockStyle"] = style.rawValue
+                arguments["value"] = style.rawValue
+            case let .codeLanguage(language):
+                arguments["command"] = "setCodeLanguage"
+                arguments["value"] = language as Any? ?? NSNull()
             case .openFormatPanel:
                 arguments["command"] = "openFormatPanel"
             case .closeFormatPanel:

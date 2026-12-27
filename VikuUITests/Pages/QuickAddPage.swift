@@ -24,6 +24,15 @@ struct QuickAddPage {
         XCTAssertTrue(title.waitForExistence(timeout: 5), file: file, line: line)
     }
 
+    func assertTitle(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(title.value as? String, expected, file: file, line: line)
+    }
+
+    func cancel(file: StaticString = #filePath, line: UInt = #line) {
+        title.swipeDown(velocity: .fast)
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), file: file, line: line)
+    }
+
     func assertSelectedProject(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
         let matches = NSPredicate(format: "value == %@ AND enabled == true", expected)
         let expectation = XCTNSPredicateExpectation(predicate: matches, object: project)

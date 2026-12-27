@@ -1,6 +1,7 @@
 import Kanban
 import SwiftUI
 import VikuDesignSystem
+import VikuNavigation
 import VikunjaCore
 import VikuUI
 
@@ -24,6 +25,7 @@ struct ProjectOverviewView: View {
     let kanbanViewModel: KanbanBoardViewModel
     let onSelectSubproject: (ProjectNode) -> Void
     let onSelectTask: (VikunjaTask) -> Void
+    let onCreateRelatedTask: (RelatedTaskDraft) -> Void
     let onEditProject: (Project) -> Void
     /// Builds the "create subproject" sheet's view model, taking the parent
     /// project id — mirrors `ProjectsView`/`ProjectsRootView`'s own
@@ -40,6 +42,9 @@ struct ProjectOverviewView: View {
     @State private var taskPendingDueDateEdit: VikunjaTask?
     @State private var taskPendingLabelEdit: VikunjaTask?
     @State private var relationEditStep: RelationEditStep?
+    /// Set by the relation picker's create row and handed to the app shell once
+    /// that picker is gone, so the two sheets never compete to be presented.
+    @State private var relatedTaskDraft: RelatedTaskDraft?
     @State private var isShowingCreateSubproject = false
     @State private var isShowingDeleteProjectConfirmation = false
     @Environment(\.vikuPalette) private var palette
@@ -51,6 +56,7 @@ struct ProjectOverviewView: View {
         kanbanViewModel: KanbanBoardViewModel,
         onSelectSubproject: @escaping (ProjectNode) -> Void,
         onSelectTask: @escaping (VikunjaTask) -> Void,
+        onCreateRelatedTask: @escaping (RelatedTaskDraft) -> Void,
         onEditProject: @escaping (Project) -> Void,
         makeCreateProjectViewModel: @escaping (EntityID?) -> CreateProjectViewModel,
     ) {
@@ -58,6 +64,7 @@ struct ProjectOverviewView: View {
         self.kanbanViewModel = kanbanViewModel
         self.onSelectSubproject = onSelectSubproject
         self.onSelectTask = onSelectTask
+        self.onCreateRelatedTask = onCreateRelatedTask
         self.onEditProject = onEditProject
         self.makeCreateProjectViewModel = makeCreateProjectViewModel
         _projectView = State(initialValue: ProjectViewPresentation(selection: viewModel.rememberedView))
@@ -90,6 +97,16 @@ struct ProjectOverviewView: View {
         } else {
             projectView.showListWhenNoBoards()
         }
+    }
+
+    /// Kanban keeps its own per-board order; the List's sort never applies to cards.
+    private var kanbanCardOrder: Binding<KanbanCardOrder>? {
+        guard displayMode == .kanban else { return nil }
+        let kanbanViewModel = kanbanViewModel
+        let animation: Animation? = reduceMotion ? nil : .default
+        return Binding(get: { kanbanViewModel.cardOrder }, set: { order in
+            withAnimation(animation) { kanbanViewModel.setCardOrder(order) }
+        })
     }
 
     private var sort: TaskSort {
@@ -140,6 +157,8 @@ struct ProjectOverviewView: View {
                     ProjectOverviewMenuContent(
                         sortField: $viewModel.sortField,
                         sortDirection: $viewModel.sortDirection,
+                        kanbanCardOrder: kanbanCardOrder,
+                        isKanbanBoardReady: kanbanViewModel.viewID != nil && kanbanViewModel.hasSnapshot,
                         kind: viewModel.project.kind,
                         onEditProject: { onEditProject(viewModel.project) },
                         onAddSubproject: { isShowingCreateSubproject = true },
@@ -360,10 +379,10 @@ struct ProjectOverviewView: View {
                 )
                 .vikuNativeSheetAppearance()
             }
-            .sheet(item: $relationEditStep) { step in
+            .sheet(item: $relationEditStep, onDismiss: createRelatedTaskIfRequested) { step in
                 switch step {
                 case let .pickKind(task):
-                    RelationKindPickerSheet { kind in
+                    RelationKindPickerSheet(includesSubtask: true) { kind in
                         relationEditStep = .pickTask(task, kind)
                     }
                     .vikuNativeSheetAppearance()
@@ -387,25 +406,54 @@ struct ProjectOverviewView: View {
                             Task { await viewModel.addRelation(relation, kind: kind, to: task) }
                             relationEditStep = nil
                         },
+                        onCreateNew: { title in
+                            relatedTaskDraft = RelatedTaskDraft(
+                                task: task, project: viewModel.project(for: task), kind: kind, title: title,
+                            )
+                            relationEditStep = nil
+                        },
                     )
                     .vikuNativeSheetAppearance()
                 }
             }
     }
 
+    private func createRelatedTaskIfRequested() {
+        guard let draft = relatedTaskDraft else { return }
+        relatedTaskDraft = nil
+        onCreateRelatedTask(draft)
+    }
+
     private func kanbanOrderingActions(for task: VikunjaTask) -> [ContextMenuItem] {
+        if kanbanViewModel.isOrderingBlockedBySort(for: task) {
+            // Kept visible but disabled, so people learn why the actions are missing on a sorted board.
+            let reason = String(localized: "Unavailable while the board is sorted", bundle: .module)
+            return KanbanTaskPlacement.allCases.map { placement in
+                orderingAction(placement, subtitle: reason, isEnabled: false) {}
+            }
+        }
         guard let options = kanbanViewModel.orderingOptions(for: task) else { return [] }
         return options.placements.map { placement in
-            .action(
-                placement == .top ? "moveToTop" : "moveToBottom",
-                title: placement == .top
-                    ? String(localized: "Move to Top", bundle: .module)
-                    : String(localized: "Move to Bottom", bundle: .module),
-                systemImage: placement == .top ? "arrow.up.to.line" : "arrow.down.to.line",
-            ) {
+            orderingAction(placement) {
                 Task { await kanbanViewModel.reorderTask(options, to: placement) }
             }
         }
+    }
+
+    private func orderingAction(
+        _ placement: KanbanTaskPlacement, subtitle: String? = nil, isEnabled: Bool = true,
+        perform: @escaping @MainActor () -> Void,
+    ) -> ContextMenuItem {
+        .action(
+            placement == .top ? "moveToTop" : "moveToBottom",
+            title: placement == .top
+                ? String(localized: "Move to Top", bundle: .module)
+                : String(localized: "Move to Bottom", bundle: .module),
+            subtitle: subtitle,
+            systemImage: placement == .top ? "arrow.up.to.line" : "arrow.down.to.line",
+            isEnabled: isEnabled,
+            perform: perform,
+        )
     }
 
     private func kanbanMoveActions(for task: VikunjaTask) -> [ContextMenuItem] {
@@ -896,9 +944,6 @@ private struct SavedFilterQueryLine: View {
     }
 }
 
-/// Toolbar menu for choosing the task list's sort field and direction.
-/// Backed by `@AppStorage` in the host view, so the choice persists globally
-/// across projects and launches.
 /// The combined "..." overflow menu's contents: sort field, sort direction,
 /// then the project edit action — everything that used to be a separate
 /// sort-icon menu plus a standalone pencil button, freed up so the toolbar
@@ -906,6 +951,9 @@ private struct SavedFilterQueryLine: View {
 private struct ProjectOverviewMenuContent: View {
     @Binding var sortField: TaskSort.Field
     @Binding var sortDirection: TaskSort.Direction
+    /// Set while Kanban is showing: the menu then edits the board's card order instead of the List's sort.
+    let kanbanCardOrder: Binding<KanbanCardOrder>?
+    let isKanbanBoardReady: Bool
     let kind: ProjectKind
     let onEditProject: () -> Void
     let onAddSubproject: () -> Void
@@ -921,17 +969,18 @@ private struct ProjectOverviewMenuContent: View {
         // which does). A nested `Menu` always shows its own label, so this
         // sidesteps that rather than fighting it.
         Menu(String(localized: "Sort", bundle: .module), systemImage: "arrow.up.arrow.down") {
-            Picker(String(localized: "Sort By", bundle: .module), selection: $sortField) {
-                ForEach(TaskSort.Field.allCases, id: \.self) { field in
-                    Text(verbatim: field.menuTitle).tag(field)
+            if let kanbanCardOrder {
+                kanbanSortPickers(kanbanCardOrder)
+            } else {
+                Picker(String(localized: "Sort By", bundle: .module), selection: $sortField) {
+                    ForEach(TaskSort.Field.allCases, id: \.self) { field in
+                        Text(verbatim: field.menuTitle).tag(field)
+                    }
                 }
-            }
-            Picker(String(localized: "Order", bundle: .module), selection: $sortDirection) {
-                ForEach(TaskSort.Direction.allCases, id: \.self) { direction in
-                    Text(verbatim: direction.menuTitle).tag(direction)
-                }
+                directionPicker($sortDirection)
             }
         }
+        .disabled(kanbanCardOrder != nil && !isKanbanBoardReady)
         // Favorites is a fixed pseudo-list with no row of its own on the
         // server - nothing here applies to it, so the whole section is left
         // out rather than showing empty. A saved filter is a real
@@ -952,6 +1001,36 @@ private struct ProjectOverviewMenuContent: View {
                 // the per-task "Delete Task" button on this screen's rows.
                 Button(deleteTitle, systemImage: "trash", role: .destructive, action: onDeleteProject)
                     .tint(palette.semanticDanger)
+            }
+        }
+    }
+
+    /// "Manual" is the board's server order, the same one Vikunja web shows. Its title says so
+    /// (menu pickers drop subtitles), which also conveys that the other choices are app-only.
+    @ViewBuilder
+    private func kanbanSortPickers(_ order: Binding<KanbanCardOrder>) -> some View {
+        let field = Binding<TaskSort.Field?>(get: { order.wrappedValue.sort?.field }, set: { field in
+            guard field != order.wrappedValue.sort?.field else { return }
+            order.wrappedValue = .choosing(field)
+        })
+        Picker(String(localized: "Sort By", bundle: .module), selection: field) {
+            Text("Manual (same as Vikunja web)", bundle: .module)
+                .tag(TaskSort.Field?.none)
+            ForEach(TaskSort.Field.allCases, id: \.self) { field in
+                Text(verbatim: field.menuTitle).tag(TaskSort.Field?.some(field))
+            }
+        }
+        if let sort = order.wrappedValue.sort {
+            directionPicker(Binding(get: { sort.direction }, set: { direction in
+                order.wrappedValue = .sorted(TaskSort(field: sort.field, direction: direction))
+            }))
+        }
+    }
+
+    private func directionPicker(_ direction: Binding<TaskSort.Direction>) -> some View {
+        Picker(String(localized: "Order", bundle: .module), selection: direction) {
+            ForEach(TaskSort.Direction.allCases, id: \.self) { direction in
+                Text(verbatim: direction.menuTitle).tag(direction)
             }
         }
     }

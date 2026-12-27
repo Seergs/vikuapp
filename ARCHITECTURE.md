@@ -417,6 +417,13 @@ the localized dialect examples shown only while the input is empty.
 Magic is an account-scoped Vikunja setting with durable offline writes, shared
 by Settings, Search, and related-task creation.
 
+The relation picker can create the other task instead of selecting one. Task
+details builds that Quick Add itself. Home and a project's List or Kanban can't
+import Tasks, so they push `AppRoute.createRelatedTask(RelatedTaskDraft)` once the
+picker is dismissed, and the tab shell presents the sheet. It starts in the
+original task's own project, and saving queues the relation through the offline
+repository, which waits until both tasks have synced.
+
 The tab shell owns one FAB and hides it on task details, in Settings, and
 during bulk selection. The sheet defaults its project from context.
 `AppContainer` owns a `QuickAddContext` (an
@@ -571,6 +578,13 @@ again: their own endpoint (`/tasks/{id}/comments`) behind
 comment's body as its rich-text editor's HTML output — `CommentDTO.comment` is
 carried through as-is; rendering it as plain text is a `Features/Tasks`
 concern (`CommentTextFormatter`), not something this layer strips.
+
+Code blocks that declare a language are colored by `CodeHighlighter` (in
+`VikuDesignSystem`), an actor that runs a trimmed Highlight.js build in
+JavaScriptCore. `tools/rich-text-editor` generates that build and gives the
+description editor the same highlighter. The engine loads
+on the first such block, results are cached in memory, and blocks with no
+language or more than 500 lines stay plain.
 
 Images embedded in a description or comment follow the web editor's storage
 format: an uploaded image is an attachment of the task, stored as
@@ -1063,6 +1077,21 @@ position, and refresh again. Failures retain the last snapshot; offline commands
 are not queued. The existing Pending Sync reader presents durable order commands
 as task updates, with its existing retry/conflict recovery behavior.
 
+## Kanban card sort
+
+Vikunja views have no sort field; the only server order for cards is the per-view
+position. Sorting a board is therefore a local display preference,
+`KanbanCardOrder` (`.manual` or `.sorted(TaskSort)`), stored per account and view
+by the app's `KanbanCardOrderStore` behind `KanbanCardOrderStoring`. It never
+writes positions, so other clients and collaborators keep the board as arranged.
+`.manual`, the default, shows the server order. `KanbanBoardViewModel` keeps the
+latest snapshot in server order and publishes `buckets` arranged by the active
+order, so changing it needs no reload. A sorted board rejects the edge ordering
+commands, since the sort would undo them; its menus still list them disabled, with a
+`ContextMenuItem` subtitle explaining why. Moving a card to another bucket still
+sends only the bucket change. The board shows the active sort as plain text. The project overview's Sort menu edits the
+board's order while Kanban is showing and the List's global `TaskSort` otherwise.
+
 ## Task actions in List and Kanban
 
 List and Kanban share the project overview's task menu and sheet presentations.
@@ -1173,6 +1202,22 @@ diagnostics stay local and disappear with the queued operation, rather than
 forming a sync history. The original server response can contain submitted
 content.
 
+## Replayed writes that already hold
+
+A queued write can reach a server that already has its outcome: another device
+made the same change, or an earlier attempt landed but its response was lost.
+`VikunjaNetworking` reports those as success, so the queue finishes them like
+any other push. Each endpoint names the one Vikunja error code that means its
+outcome holds (`Endpoint.succeeding(on:)`): the label is already on the task,
+the relation already exists, or the relation, comment, label or saved filter to
+delete is already gone. The HTTP status alone never counts, since a 404 can also
+mean the task is gone or a proxy answered.
+
+Removing a label from a task has no code of its own. The server answers 403 both
+when the label is already off the task and when the person can't edit it, so the
+label repository reads the task back and keeps the error only if the label is
+still there. Every other rejection stays visible in Pending Sync.
+
 ## Task edit conflicts
 
 A queued task edit carries `baseFields`, the server's editable fields when the
@@ -1228,6 +1273,25 @@ completes, while edits and comment payloads are grouped in a single durable
 recovery entry. The recovery entry is excluded from upload and field-conflict
 resolution. Pending Sync can show and copy the saved text or discard that entry.
 This flow works with servers that do not have a task trash.
+
+## Project edit merging
+
+A queued project edit carries `baseFields`, the project's fields when the edit
+started. Later local edits and pulls keep that base. Before pushing, the drain
+fetches the server project and `ProjectEditableFields.applyingChanges` applies
+only the fields the person changed on top of it, so renaming a project never
+reverts a color changed elsewhere. If the server already holds the result,
+nothing is uploaded. The merged fields are written to the cached row, except
+those edited again while the request was in flight.
+
+Projects never raise a conflict for a person to resolve. When both sides change
+the same field, the queued local value wins: these fields are visible and quick
+to correct. `updated` is not used to detect project edits because the server
+also bumps it when one of the project's tasks changes. Only payloads queued
+before `baseFields` existed keep the timestamp check.
+
+The edit form follows the same rule: a field left untouched is saved with its
+current cached value, not the one shown when the form opened.
 
 ## Bulk task updates
 

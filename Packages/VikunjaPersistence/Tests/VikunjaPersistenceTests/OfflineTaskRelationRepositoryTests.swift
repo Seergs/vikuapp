@@ -13,6 +13,10 @@ private actor FakeReachabilityMonitor: ReachabilityMonitoring {
     func reachabilityRegained() async -> AsyncStream<Void> {
         AsyncStream { _ in }
     }
+
+    func setReachable(_ value: Bool) {
+        isReachable = value
+    }
 }
 
 struct OfflineTaskRelationRepositoryTests {
@@ -154,5 +158,60 @@ struct OfflineTaskRelationRepositoryTests {
         #expect(queued.count == 1)
         #expect(queued[0].operation == .addRelation)
         #expect(queued[0].status == .pending)
+    }
+
+    @Test
+    func `a related task created offline links once its failed creation is retried`() async throws {
+        let accountID = UUID()
+        let tasks = FakeTaskRepository()
+        let relations = FakeTaskRelationRepository()
+        let store = try LocalStore(directory: temporaryDirectory())
+        let engine = SyncEngine(
+            localStore: store, projectRepository: FakeProjectRepository(), labelRepository: FakeLabelRepository(),
+            taskRepository: tasks, relationRepository: relations, accountID: accountID,
+        )
+        let reachability = FakeReachabilityMonitor(isReachable: false)
+        let sync = TestSyncRequester(engine: engine, reachability: reachability)
+        let taskRepository = OfflineTaskRepository(localStore: store, accountID: accountID, syncRequester: sync)
+        let relationRepository = OfflineTaskRelationRepository(
+            localStore: store, accountID: accountID, syncRequester: sync,
+        )
+        let project = ProjectRecord(
+            localID: UUID(), accountID: accountID, remoteID: 1, title: "Groceries", description: nil,
+            isArchived: false, isFavorite: false, parentProjectLocalID: nil, position: 0, hexColor: "",
+            serverUpdatedAt: nil,
+        )
+        let parent = TaskRecord(
+            localID: UUID(), accountID: accountID, remoteID: 5, title: "Write report", description: nil,
+            isDone: false, dueDate: nil, priority: 0, projectLocalID: project.localID, serverUpdatedAt: nil,
+        )
+        try await store.write { db in
+            try project.insert(db)
+            try parent.insert(db)
+        }
+
+        let created = try await taskRepository.create(VikunjaTask(id: 0, title: "Outline", projectID: 1))
+        try await relationRepository.addRelation(kind: .subtask, otherTaskID: created.id, toTask: .remote(5))
+        #expect(try await taskRepository.fetchTask(id: .remote(5)).subtasks.map(\.title) == ["Outline"])
+
+        tasks.createError = VikunjaError.network("unavailable")
+        await reachability.setReachable(true)
+        await sync.requestSync()
+        #expect(relations.addedRelations.isEmpty)
+        #expect(try await taskRepository.fetchTask(id: .remote(5)).subtasks.map(\.title) == ["Outline"])
+
+        tasks.createError = nil
+        await sync.requestSync()
+
+        #expect(tasks.createdTasks.map(\.title) == ["Outline"])
+        let synced = try await store.read { db in
+            try TaskRecord.fetchAll(db).first { $0.title == "Outline" }
+        }
+        let remoteID = try #require(synced?.remoteID)
+        #expect(relations.addedRelations == [
+            .init(kind: .subtask, otherTaskID: .remote(remoteID), taskID: .remote(5)),
+        ])
+        let queued = try await store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(queued.isEmpty)
     }
 }

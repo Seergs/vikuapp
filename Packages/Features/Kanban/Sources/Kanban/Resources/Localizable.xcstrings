@@ -13,6 +13,24 @@
         "es": { "stringUnit": { "state": "translated", "value": "Tableros Kanban" } }
       }
     },
+    "Sorted alphabetically": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Sorted alphabetically" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ordenado alfabéticamente" } }
+      }
+    },
+    "Sorted by due date": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Sorted by due date" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ordenado por fecha de vencimiento" } }
+      }
+    },
+    "Sorted by priority": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Sorted by priority" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ordenado por prioridad" } }
+      }
+    },
     "Untitled board": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Untitled board" } },

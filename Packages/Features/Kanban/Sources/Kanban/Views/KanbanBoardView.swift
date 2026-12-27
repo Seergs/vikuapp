@@ -34,6 +34,7 @@ public struct KanbanBoardView: View {
     @State private var dropTarget = KanbanDropTarget()
     @State private var dragPresentation = CardDragPresentation()
     @Environment(\.vikuPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         viewModel: KanbanBoardViewModel,
@@ -131,6 +132,10 @@ public struct KanbanBoardView: View {
                     boardPicker(catalog)
                 }
                 Spacer()
+                if viewModel.hasSnapshot, let sort = viewModel.cardOrder.sort {
+                    sortIndicator(sort)
+                        .transition(.opacity)
+                }
             }
             .padding(.horizontal, VikuSpacing.md)
             if showsLoadingInContent {
@@ -177,6 +182,30 @@ public struct KanbanBoardView: View {
         .accessibilityLabel(Text("Kanban board", bundle: .module))
         .accessibilityValue(boardTitle(current))
         .accessibilityIdentifier("kanban.boardSelector")
+    }
+
+    /// Informational only: explains why cards differ from the web's order.
+    /// The order itself is changed from the screen's "..." menu.
+    private func sortIndicator(_ sort: TaskSort) -> some View {
+        HStack(spacing: VikuSpacing.xs) {
+            Image(systemName: sort.direction == .ascending ? "arrow.up" : "arrow.down")
+                .font(VikuFont.caption2.weight(.semibold))
+                .accessibilityHidden(true)
+            Text(verbatim: sortTitle(sort.field))
+                .lineLimit(1)
+        }
+        .font(VikuFont.footnote)
+        .foregroundStyle(palette.textSecondary)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("kanban.sortIndicator")
+    }
+
+    private func sortTitle(_ field: TaskSort.Field) -> String {
+        switch field {
+        case .dueDate: String(localized: "Sorted by due date", bundle: .module)
+        case .priority: String(localized: "Sorted by priority", bundle: .module)
+        case .title: String(localized: "Sorted alphabetically", bundle: .module)
+        }
     }
 
     private func boardTitle(_ view: KanbanViewSummary) -> Text {

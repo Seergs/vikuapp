@@ -25,4 +25,21 @@ public struct QuickAddRelationContext: Sendable {
             String(localized: "\(kind.localizedDisplayName): \(parentTaskTitle)", bundle: .module)
         }
     }
+
+    /// Builds `QuickAddTaskViewModel`'s `onTaskCreated` for callers without a
+    /// loaded task to update optimistically. It writes straight to the
+    /// repository, so the link survives even if the parent has since left the
+    /// list whose menu opened the picker.
+    public static func linkCreatedTask(
+        to taskID: EntityID, kind: RelationKind, relationRepository: TaskRelationRepositoryProtocol,
+    ) -> @MainActor (VikunjaTask) async -> Bool {
+        { created in
+            do {
+                try await relationRepository.addRelation(kind: kind, otherTaskID: created.id, toTask: taskID)
+                return true
+            } catch {
+                return false
+            }
+        }
+    }
 }

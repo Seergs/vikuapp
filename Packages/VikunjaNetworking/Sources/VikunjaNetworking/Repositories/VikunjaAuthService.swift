@@ -85,5 +85,7 @@ public final class VikunjaAuthService: AuthServiceProtocol {
         )
     }
 
-    public func logout() async {}
+    public func logout(accessToken: String) async throws {
+        try await client.send(VikunjaEndpoints.logout(accessToken: accessToken))
+    }
 }

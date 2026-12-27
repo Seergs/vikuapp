@@ -279,6 +279,55 @@ struct BundledEditorTests {
         #expect(result == "verified")
     }
 
+    @Test
+    func `every offered code language is bundled and colors code with the native palette`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        var arguments = Self.configuration.arguments
+        arguments["languages"] = TiptapCodeLanguage.allCases.map(\.rawValue)
+        let result = try await host.run(#"""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        bridge.loadDocument('<pre><code>let a = "b"</code></pre><p></p>', 'languages');
+        const editor = bridge.editor;
+        editor.commands.setTextSelection(2);
+        const rejected = languages.filter(language => !bridge.execute('setCodeLanguage', 'languages', language));
+        bridge.execute('setCodeLanguage', 'languages', 'swift');
+        const root = editor.view.dom;
+        const plain = getComputedStyle(root.querySelector('pre code')).color;
+        const keyword = getComputedStyle(root.querySelector('.code-token-keyword')).color;
+        const string = getComputedStyle(root.querySelector('.code-token-string')).color;
+        const checks = {
+            rejected: rejected.length === 0,
+            distinctColors: new Set([plain, keyword, string]).size === 3,
+            label: root.querySelector('.code-block-language').textContent === 'Swift',
+            saved: editor.getHTML() === '<pre><code class="language-swift">let a = "b"</code></pre><p></p>',
+        };
+        return Object.values(checks).every(Boolean)
+            ? 'verified' : JSON.stringify({ checks, rejected, html: editor.getHTML() });
+        """#, arguments: arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
+    func `a code block takes over the toolbar except while the format panel is open`() throws {
+        func state(formatPanelOpen: Bool, codeBlock: String) throws -> TiptapEditorState {
+            let json = """
+            {"focused": true, "toolbarActive": true, "isEmpty": false, "formatPanelOpen": \(formatPanelOpen),
+             "hasTextSelection": true, "canLink": false, "editingLink": false, "inTable": true, "hasHeaderRow": false,
+             "active": [], "availableCommands": [], "availableBlockStyles": [], "blockStyle": null,
+             "documentID": "\(UUID().uuidString)", "codeBlock": \(codeBlock)}
+            """
+            return try JSONDecoder().decode(TiptapEditorState.self, from: Data(json.utf8))
+        }
+        let swift = try state(formatPanelOpen: false, codeBlock: #"{"language": "swift"}"#)
+        #expect(swift.toolbarMode == .codeBlock)
+        #expect(swift.codeBlock?.language == "swift")
+        #expect(try state(formatPanelOpen: false, codeBlock: #"{"language": null}"#).toolbarMode == .codeBlock)
+        #expect(try state(formatPanelOpen: true, codeBlock: #"{"language": null}"#).toolbarMode == .format)
+        #expect(try state(formatPanelOpen: false, codeBlock: "null").toolbarMode == .text)
+    }
+
     @Test(arguments: [false, true], [false, true])
     func `a viewport or floating toolbar change reveals a covered caret once per focus`(
         usesFloatingToolbar: Bool,
@@ -1403,7 +1452,9 @@ private extension BundledEditorTests {
     editor.commands.setTextSelection(caretPosition);
     const startingScroll = reversesNativeScroll ? 40 : 0;
     window.scrollTo(0, startingScroll);
-    editor.view.dom.focus({preventScroll: true});
+    // Focusing the DOM node directly leaves the browser's caret at the start of the document.
+    // ProseMirror adopts that caret when a busy runner delivers `selectionchange` late.
+    editor.view.focus();
     const caret = editor.view.coordsAtPos(caretPosition);
     const viewportBottom = visualViewport.offsetTop + visualViewport.height;
     window.editorScrollRequests = 0;
@@ -1553,16 +1604,38 @@ private extension BundledEditorTests {
 /// busy CI runner can take well over 15 seconds to load one that works.
 private let webViewLoadTimeout = Duration.seconds(60)
 
+#if os(macOS)
+/// Reports itself as key without appearing on screen. WebKit only dispatches focus events
+/// to a page in a key window, and the test process is never the active app.
+private final class FocusedWindow: NSWindow {
+    override var isKeyWindow: Bool {
+        true
+    }
+}
+#endif
+
 @MainActor
 private final class WebViewTestHost: NSObject, WKNavigationDelegate {
     private let webView: WKWebView
+    #if os(macOS)
+    private let window: NSWindow
+    #endif
     private var loading: CheckedContinuation<Void, any Error>?
     private var timeout: Task<Void, Never>?
 
     init(webView: WKWebView? = nil) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
-        self.webView = webView ?? WKWebView(frame: .zero, configuration: configuration)
+        let webView = webView ?? WKWebView(frame: .zero, configuration: configuration)
+        self.webView = webView
+        #if os(macOS)
+        self.window = FocusedWindow(
+            contentRect: webView.frame, styleMask: .borderless, backing: .buffered, defer: false,
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView?.addSubview(webView)
+        window.makeFirstResponder(webView)
+        #endif
         super.init()
     }
 
