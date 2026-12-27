@@ -1193,22 +1193,10 @@ private struct ProjectTaskSection: Identifiable {
         filter: ProjectTaskFilter,
         sort: TaskSort,
     ) -> [ProjectTaskSection] {
-        let now = Date()
-        func isOverdue(_ task: VikunjaTask) -> Bool {
-            guard let dueDate = task.dueDate, !task.isDone else { return false }
-            return dueDate < now
-        }
-
-        let filtered: [VikunjaTask] = switch filter {
-        case .all: tasks
-        case .pending: tasks.filter { !$0.isDone }
-        case .overdue: tasks.filter(isOverdue)
-        case .completed: tasks.filter(\.isDone)
-        }
-
-        let overdue = filtered.filter(isOverdue)
-        let pending = filtered.filter { !$0.isDone && !isOverdue($0) }
-        let completed = filtered.filter(\.isDone)
+        let groups = sort.pendingGroups(from: tasks, now: Date())
+        let overdue = filter == .completed ? [] : groups.overdue
+        let pending = filter == .all || filter == .pending ? groups.pending : []
+        let completed = filter == .all || filter == .completed ? sort.sorted(tasks.filter(\.isDone)) : []
 
         let overdueTitle = String(localized: "Overdue", bundle: .module)
         let pendingTitle = String(localized: "Pending", bundle: .module)
@@ -1216,10 +1204,10 @@ private struct ProjectTaskSection: Identifiable {
 
         return [
             overdue.isEmpty ? nil : ProjectTaskSection(
-                title: overdueTitle, tasks: sort.sorted(overdue), isOverdue: true,
+                title: overdueTitle, tasks: overdue, isOverdue: true,
             ),
-            pending.isEmpty ? nil : ProjectTaskSection(title: pendingTitle, tasks: sort.sorted(pending)),
-            completed.isEmpty ? nil : ProjectTaskSection(title: completedTitle, tasks: sort.sorted(completed)),
+            pending.isEmpty ? nil : ProjectTaskSection(title: pendingTitle, tasks: pending),
+            completed.isEmpty ? nil : ProjectTaskSection(title: completedTitle, tasks: completed),
         ].compactMap(\.self)
     }
 }

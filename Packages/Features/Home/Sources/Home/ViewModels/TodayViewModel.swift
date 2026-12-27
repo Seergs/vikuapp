@@ -15,6 +15,12 @@ public final class TodayViewModel {
     public let bulkSelection: TaskBulkSelection
     public let overdueRescheduler: OverdueRescheduler
     public private(set) var tasks: [VikunjaTask] = []
+    private var favoriteTaskIDs: Set<EntityID> = []
+
+    var pendingFavorites: [VikunjaTask] {
+        tasks.filter { !$0.isDone && favoriteTaskIDs.contains($0.id) }
+    }
+
     /// Looked up per row for the project color dot + name, since a task only
     /// carries its `projectID`.
     public private(set) var projectsByID: [EntityID: Project] = [:]
@@ -165,11 +171,33 @@ public final class TodayViewModel {
 
     private func loadDigest(version: Int) async throws {
         let result = try await taskLoader.loadAllTasks()
+        let favorites = try await loadFavorites(in: result.projectsByID)
         await loadRequestedLabels()
         try Task.checkCancellation()
         guard version == loadVersion else { return }
         projectsByID = result.projectsByID
-        tasks = completionState.applying(to: result.tasks)
+        var digestTasks = result.tasks
+        if let favorites {
+            favoriteTaskIDs = Set(favorites.map(\.id))
+            // The main copy carries any optimistic edits. Favorites can also
+            // supply a task if reading its owning project's list failed.
+            var loadedIDs = Set(digestTasks.map(\.id))
+            digestTasks.append(contentsOf: favorites.filter { loadedIDs.insert($0.id).inserted })
+        }
+        tasks = completionState.applying(to: digestTasks)
+    }
+
+    private func loadFavorites(in projects: [EntityID: Project]) async throws -> [VikunjaTask]? {
+        guard let favorites = projects.values.first(where: { $0.kind == .favorites }) else { return [] }
+        do {
+            return try await taskRepository.fetchTasks(projectID: favorites.id)
+        } catch {
+            if error is CancellationError || Task.isCancelled {
+                throw CancellationError()
+            }
+            // A failed read is not evidence that the user removed all favorites.
+            return nil
+        }
     }
 
     /// Loads `pinned`'s own tasks via `fetchTasks(projectID:)`, verified to
@@ -217,6 +245,7 @@ public final class TodayViewModel {
             homeSelectionCache.setCachedHomeSelection(refreshed)
         }
         pinnedSelection = refreshed
+        favoriteTaskIDs = []
         // Keep local projects available for task navigation and presentation.
         projectsByID = Dictionary(
             uniqueKeysWithValues: projects.map { ($0.id, $0) },
@@ -228,8 +257,8 @@ public final class TodayViewModel {
     /// local flip back if the server rejects it — so a failed request never
     /// leaves the row showing a state the server doesn't actually have.
     public func toggleDone(_ task: VikunjaTask) async {
-        guard !bulkSelection.isSelecting, !bulkSelection.isPerformingAction else { return }
-        guard let index = tasks.firstIndex(where: { $0.id == task.id }),
+        guard !bulkSelection.isSelecting, !bulkSelection.isPerformingAction,
+              let index = tasks.firstIndex(where: { $0.id == task.id }),
               tasks[index].isDone == task.isDone else { return }
         let original = tasks[index]
         guard let flipped = completionState.begin(original) else { return }

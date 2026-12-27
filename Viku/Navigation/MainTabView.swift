@@ -133,8 +133,12 @@ struct MainTabView: View {
         TabView(selection: $selection) {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: .home) {
                 NavigationStack(path: $homeRouter.path) {
-                    HomeRootView(viewModel: todayViewModel)
-                        .appDestinations(container: container, account: account)
+                    HomeRootView(
+                        viewModel: todayViewModel,
+                        taskSortStore: container.taskSortStore,
+                        favoritesPreference: container.todayFavoritesPreference,
+                    )
+                    .appDestinations(container: container, account: account)
                 }
                 .environment(homeRouter)
             }
@@ -178,6 +182,7 @@ struct MainTabView: View {
                         router: settingsRouter,
                         account: account,
                         themeStore: container.themeCenter,
+                        todayFavoritesPreference: container.todayFavoritesPreference,
                         quickAddSyntaxStore: container.quickAddSyntaxStore(account: account),
                         isDevBuild: BuildConfig.isDevBuild,
                         devBadgeStore: container.devToolsCenter,

@@ -8,6 +8,7 @@ public struct SettingsRootView: View {
     private let router: AppRouter
     private let account: InstanceAccount
     private let themeStore: AppThemeStoring
+    private let todayFavoritesPreference: TodayFavoritesPreference
     private let quickAddSyntaxStore: QuickAddSyntaxStore
     private let isDevBuild: Bool
     private let devBadgeStore: DevBadgeVisibilityStoring
@@ -47,6 +48,7 @@ public struct SettingsRootView: View {
         router: AppRouter,
         account: InstanceAccount,
         themeStore: AppThemeStoring,
+        todayFavoritesPreference: TodayFavoritesPreference,
         quickAddSyntaxStore: QuickAddSyntaxStore,
         isDevBuild: Bool,
         devBadgeStore: DevBadgeVisibilityStoring,
@@ -65,6 +67,7 @@ public struct SettingsRootView: View {
         self.router = router
         self.account = account
         self.themeStore = themeStore
+        self.todayFavoritesPreference = todayFavoritesPreference
         self.quickAddSyntaxStore = quickAddSyntaxStore
         self.isDevBuild = isDevBuild
         self.devBadgeStore = devBadgeStore
@@ -97,6 +100,7 @@ public struct SettingsRootView: View {
             activeAccountName: account.displayName,
             activeAccountHost: account.displayHost,
             themeStore: themeStore,
+            todayFavoritesPreference: todayFavoritesPreference,
             quickAddSyntaxStore: quickAddSyntaxStore,
             badgeViewModel: badgeViewModel,
             defaultProjectViewModel: defaultProjectViewModel,
