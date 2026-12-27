@@ -9,7 +9,7 @@ struct LabelCreateOrUpdatePayload: Codable, Equatable, Sendable {
     var hexColor: String
     /// The server's fields when the edit started, kept across later local
     /// edits and pulls. `nil` for a `create`, and in payloads queued before
-    /// field merging, which are pushed whole.
+    /// field merging, which push both fields.
     var baseFields: LabelEditableFields?
 }
 

@@ -150,26 +150,28 @@ extension SyncEngine {
         guard let currentRow, let remoteID = currentRow.remoteID else {
             return // Not synced yet — there's nothing server-side to update.
         }
-        let edited = LabelEditableFields(payload)
-        var merged = edited
-        if let baseFields = payload.baseFields {
-            let labels: [Label] = if let serverLabels {
-                serverLabels
-            } else {
-                try await labelRepository.fetchLabels()
-            }
-            serverLabels = labels
-            guard let server = labels.first(where: { $0.id == .remote(remoteID) }) else {
-                throw VikunjaError.notFound
-            }
-            merged = LabelEditableFields(server).applyingChanges(from: baseFields, to: edited)
-            guard merged != LabelEditableFields(server) else {
-                // The server already holds this result, so there's nothing to upload.
-                try await applyLabelPushResult(server, sent: edited, completing: item)
-                return
-            }
+        let labels: [Label] = if let serverLabels {
+            serverLabels
+        } else {
+            try await labelRepository.fetchLabels()
         }
-        let updated = try await labelRepository.update(merged.label(id: .remote(remoteID)))
+        serverLabels = labels
+        guard let server = labels.first(where: { $0.id == .remote(remoteID) }) else {
+            throw VikunjaError.notFound
+        }
+        let edited = LabelEditableFields(payload)
+        let serverFields = LabelEditableFields(server)
+        let merged = payload.baseFields.map { serverFields.applyingChanges(from: $0, to: edited) } ?? edited
+        guard merged != serverFields else {
+            // The server already holds this result, so there's nothing to upload.
+            try await applyLabelPushResult(server, sent: edited, completing: item)
+            return
+        }
+        // Editing the server's own label keeps its description.
+        var label = server
+        label.title = merged.title
+        label.hexColor = merged.hexColor
+        let updated = try await labelRepository.update(label)
         try await applyLabelPushResult(updated, sent: edited, completing: item)
     }
 

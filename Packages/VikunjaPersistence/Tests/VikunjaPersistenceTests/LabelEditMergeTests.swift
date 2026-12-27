@@ -85,6 +85,18 @@ struct LabelEditMergeTests {
     }
 
     @Test
+    func `editing a label keeps the description written elsewhere`() async throws {
+        let fixture = try await fixture()
+        fixture.remote.labels[0].description = "Only for the house"
+        try await fixture.editLocally(title: "House")
+
+        try await fixture.sync()
+
+        #expect(fixture.remote.labels.first?.title == "House")
+        #expect(fixture.remote.labels.first?.description == "Only for the house")
+    }
+
+    @Test
     func `the local value wins when both sides change the same field`() async throws {
         let fixture = try await fixture()
         try await fixture.editLocally(title: "Mine")
