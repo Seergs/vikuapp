@@ -221,6 +221,7 @@ struct SettingsView: View {
                     ) {
                         onPreviewOnboarding()
                     }
+                    .accessibilityIdentifier("settings.onboardingPreview")
 
                     SettingsNavigationRow(
                         icon: "sparkles",
