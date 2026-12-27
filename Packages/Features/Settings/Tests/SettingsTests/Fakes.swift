@@ -257,7 +257,7 @@ final class FakeInstanceClientFactory: InstanceClientFactoryProtocol, @unchecked
 }
 
 final class FakeLabelRepository: LabelRepositoryProtocol, @unchecked Sendable {
-    private(set) var labels: [Label]
+    var labels: [Label]
     private var nextID: Int
     private(set) var deletedIDs: [Int] = []
 

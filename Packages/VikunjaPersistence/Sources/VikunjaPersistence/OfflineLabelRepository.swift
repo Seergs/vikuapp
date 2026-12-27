@@ -3,9 +3,9 @@ import GRDB
 import VikunjaCore
 
 /// Local-first `LabelRepositoryProtocol` — same shape as
-/// `OfflineProjectRepository`, minus the hierarchy and conflict-detection
-/// machinery projects need: a label is just a title and a color, with
-/// nothing else depending on it syncing in any particular order.
+/// `OfflineProjectRepository`, minus the hierarchy: a label is just a title
+/// and a color, with nothing else depending on it syncing in any particular
+/// order.
 ///
 /// `addLabel`/`removeLabel` (attaching a label to a task) are queued here
 /// too, against the *task* side (`entityType: .task`, same table
@@ -71,11 +71,13 @@ public actor OfflineLabelRepository: LabelRepositoryProtocol {
         try await localStore.write { db in
             let rows = try Self.accountRows(self.accountID, db: db)
             guard var row = Self.findRow(matching: label.id, in: rows) else { throw VikunjaError.notFound }
-            row.title = label.title
-            row.hexColor = label.hexColor
+            let baseFields = try Self.editBaseline(for: row, db: db)
+            row.apply(LabelEditableFields(label))
             try row.save(db)
 
-            let payload = LabelCreateOrUpdatePayload(title: label.title, hexColor: label.hexColor)
+            let payload = LabelCreateOrUpdatePayload(
+                title: label.title, hexColor: label.hexColor, baseFields: baseFields,
+            )
             // A row that's never synced still has its original `create`
             // pending - that's the mutation this edit must update in place,
             // since `drainLabelUpdate` bails out on a row with no `remoteID` yet.
@@ -86,6 +88,19 @@ public actor OfflineLabelRepository: LabelRepositoryProtocol {
         }
         await triggerDrainIfOnline()
         return try await readLabel(id: label.id)
+    }
+
+    /// The server fields an edit is relative to. An edit still queued keeps
+    /// its original baseline, because the cached row already holds local values.
+    private static func editBaseline(for row: LabelRecord, db: Database) throws -> LabelEditableFields? {
+        let queued = try MutationQueueRecord.fetchAll(db).first {
+            $0.accountID == row.accountID && $0.entityType == .label && $0.targetLocalID == row.localID
+                && ($0.operation == .create || $0.operation == .update)
+        }
+        if let queued, let payload = try SyncEngine.decode(LabelCreateOrUpdatePayload.self, from: queued.payload) {
+            return payload.baseFields
+        }
+        return row.remoteID == nil ? nil : LabelEditableFields(row)
     }
 
     public func delete(id: EntityID) async throws {
