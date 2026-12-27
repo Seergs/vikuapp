@@ -403,6 +403,7 @@ public struct TaskDetailView: View {
                 case let .pickTask(_, kind):
                     RelationTaskPickerSheet(
                         kind: kind,
+                        sourceTask: viewModel.task,
                         results: viewModel.relationSearchResults,
                         projectTitle: { candidate in viewModel.projectTitle(forProjectID: candidate.projectID) },
                         onAppear: {
