@@ -66,6 +66,56 @@ test('a touch places the caret before requesting iOS focus without scrolling', (
   }
 })
 
+test('a markdown shortcut that restarts a block refreshes the keyboard without publishing a blur', () => {
+  mountEditor({
+    language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {}, refreshNativeKeyboard: true,
+  })
+  const bridge = window.editorBridge
+  const editor = bridge.editor
+  try {
+    // JSDOM has no layout.
+    editor.view.coordsAtPos = () => ({ top: 0, bottom: 0, left: 0, right: 0 })
+    const type = text => {
+      const { from, to } = editor.state.selection
+      const insert = () => editor.state.tr.insertText(text, from, to)
+      const handled = editor.view.someProp('handleTextInput', handler =>
+        handler(editor.view, from, to, text, insert),
+      )
+      if (!handled) editor.view.dispatch(insert())
+    }
+    const refreshes = (html, position, text) => {
+      bridge.loadDocument(html, `keyboard-${html}`)
+      editor.view.focus()
+      editor.commands.setTextSelection(position)
+      let transfers = 0
+      let editorBlurs = 0
+      const countTransfer = event => { if (event.target !== editor.view.dom) transfers++ }
+      const countBlur = () => { editorBlurs++ }
+      document.addEventListener('focusin', countTransfer)
+      editor.on('blur', countBlur)
+      for (const character of text) type(character)
+      document.removeEventListener('focusin', countTransfer)
+      editor.off('blur', countBlur)
+      assert.equal(editorBlurs, 0)
+      assert.ok(editor.view.hasFocus())
+      return transfers
+    }
+    assert.equal(refreshes('<p></p>', 1, '# '), 1)
+    assert.equal(editor.state.selection.$head.parent.type.name, 'heading')
+    assert.equal(editor.state.selection.$head.parentOffset, 0)
+    assert.equal(refreshes('<p></p>', 1, '- '), 1)
+    assert.ok(editor.isActive('bulletList'))
+    assert.equal(refreshes('<p></p>', 1, '``` '), 1, 'a code block refreshes only once')
+    assert.ok(editor.isActive('codeBlock'))
+    assert.equal(refreshes('<p>Some </p>', 6, '**bold**'), 0, 'inline shortcuts keep the caret inside the sentence')
+    assert.ok(editor.getHTML().includes('<strong>bold</strong>'))
+    assert.equal(refreshes('<p></p>', 1, 'plain'), 0)
+  } finally {
+    editor.destroy()
+    bridge.editor = null
+  }
+})
+
 test('code copy requests contain the current plain text and keep controls out of saved HTML', async () => {
   const requests = []
   window.webkit = { messageHandlers: { editorCopyCode: { postMessage: async request => {
