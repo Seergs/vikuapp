@@ -916,7 +916,7 @@ struct ProjectOverviewViewModelTests {
     }
 
     @Test
-    func `search tasks for relation excludes the task itself and already related tasks`() async {
+    func `search tasks for relation includes linked tasks and excludes self`() async {
         let repository = FakeTaskRepository()
         repository.tasks = [
             VikunjaTask(
@@ -942,7 +942,7 @@ struct ProjectOverviewViewModelTests {
 
         await viewModel.searchTasksForRelation(for: task, query: "a")
 
-        #expect(viewModel.relationSearchResults.map(\.id) == [9])
+        #expect(viewModel.relationSearchResults.map(\.id) == [3, 9])
     }
 
     @Test

@@ -12,13 +12,40 @@ final class RelatedTaskCreationTests: XCTestCase {
         let control = try XCTUnwrap(application.control)
         let page = RelatedTaskPage(app: application.app)
 
-        page.openSubtaskPicker(for: parent)
+        page.openPicker(for: parent)
         page.create("UI Test: Cancelled").cancel()
         let untouched = try await control.tasks()
         XCTAssertEqual(untouched.attempts(for: .createTask), 0)
 
-        page.openSubtaskPicker(for: parent)
+        page.openPicker(for: parent)
         try await save("UI Test: Home subtask", from: page, control: control)
+    }
+
+    func testLinkedTaskIsDisabledOnlyForAnExistingRelationType() async throws {
+        continueAfterFailure = false
+        let application = UITestApp(controlled: true)
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+        let control = try XCTUnwrap(application.control)
+        let page = RelatedTaskPage(app: application.app)
+        let title = "UI Test: Review overdue"
+        let candidate = page.candidate(titled: title)
+
+        page.openPicker(for: parent)
+        XCTAssertTrue(candidate.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        candidate.tap()
+        try await control.waitForTasks { $0.applied(.addRelation) == 1 }
+
+        page.openPicker(for: parent, kind: "Related Tasks")
+        XCTAssertTrue(candidate.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(candidate.label.contains("Already linked (Subtasks)"))
+        candidate.tap()
+        try await control.waitForTasks { $0.applied(.addRelation) == 2 }
+
+        page.openPicker(for: parent)
+        page.assertLinkedTaskIsDisabled(title, kinds: "Subtasks and Related Tasks")
+        page.searchForTask(title)
+        page.assertLinkedTaskIsDisabled(title, kinds: "Subtasks and Related Tasks")
     }
 
     func testCreateSubtaskFromProjectList() async throws {
@@ -31,7 +58,7 @@ final class RelatedTaskCreationTests: XCTestCase {
         project.assertTaskVisible(parent)
         let page = RelatedTaskPage(app: application.app)
 
-        page.openSubtaskPicker(for: parent)
+        page.openPicker(for: parent)
         try await save("UI Test: List subtask", from: page, control: control)
         project.assertTaskVisible("UI Test: List subtask")
     }
@@ -50,7 +77,7 @@ final class RelatedTaskCreationTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sprint queue"].waitForExistence(timeout: 10))
         let page = RelatedTaskPage(app: app)
 
-        page.openSubtaskPicker(for: parent)
+        page.openPicker(for: parent)
         try await save("UI Test: Board subtask", from: page, control: control)
     }
 
@@ -63,7 +90,7 @@ final class RelatedTaskCreationTests: XCTestCase {
         let page = RelatedTaskPage(app: application.app)
         try await control.setOnline(false)
 
-        page.openSubtaskPicker(for: parent)
+        page.openPicker(for: parent)
         page.create("UI Test: Offline subtask").submit()
         let offline = try await control.tasks()
         XCTAssertEqual(offline.attempts(for: .createTask), 0)

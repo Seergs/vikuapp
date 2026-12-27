@@ -430,7 +430,7 @@ struct TodayViewModelTests {
     }
 
     @Test
-    func `search tasks for relation excludes the task itself and already related tasks`() async throws {
+    func `search tasks for relation includes linked tasks and excludes self`() async throws {
         let projectRepository = FakeProjectRepository()
         projectRepository.projects = [Project(id: 1, title: "Work")]
         let taskRepository = FakeTaskRepository()
@@ -455,7 +455,7 @@ struct TodayViewModelTests {
 
         await viewModel.searchTasksForRelation(for: task, query: "a")
 
-        #expect(viewModel.relationSearchResults.map(\.id) == [9])
+        #expect(viewModel.relationSearchResults.map(\.id) == [3, 9])
     }
 
     @Test

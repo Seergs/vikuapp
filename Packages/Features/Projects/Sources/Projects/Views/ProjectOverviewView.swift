@@ -389,6 +389,7 @@ struct ProjectOverviewView: View {
                 case let .pickTask(task, kind):
                     RelationTaskPickerSheet(
                         kind: kind,
+                        sourceTask: viewModel.tasks.first { $0.id == task.id } ?? task,
                         results: viewModel.relationSearchResults,
                         projectTitle: { candidate in
                             viewModel.allProjects.first { $0.id == candidate.projectID }?.title
