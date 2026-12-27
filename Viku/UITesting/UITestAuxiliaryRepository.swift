@@ -43,9 +43,7 @@ actor UITestAuxiliaryRepository: AuthServiceProtocol, LabelRepositoryProtocol, U
         throw UITestFixtureError.unsupported("loginWithOAuth")
     }
 
-    func logout() async {
-        ()
-    }
+    func logout(accessToken _: String) async throws {}
 
     func fetchLabels() async throws -> [Label] {
         [UITestFixtures.navigationLabel]
