@@ -76,6 +76,19 @@ struct ManageLabelsViewModelTests {
     }
 
     @Test
+    func `update label keeps a value synced while the editor was open`() async {
+        let opened = Label(id: 7, title: "old", hexColor: "000000")
+        let repository = FakeLabelRepository(labels: [opened])
+        let viewModel = makeViewModel(repository: repository)
+        await viewModel.load()
+        repository.labels = [Label(id: 7, title: "old", hexColor: "ff0000")]
+
+        await viewModel.updateLabel(opened, title: "new", hexColor: "000000")
+
+        #expect(viewModel.labels == [Label(id: 7, title: "new", hexColor: "ff0000")])
+    }
+
+    @Test
     func `update label rolls back on failure`() async {
         let original = Label(id: 7, title: "old", hexColor: "000000")
         let repository = FakeLabelRepository(labels: [original])

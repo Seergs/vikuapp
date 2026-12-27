@@ -54,6 +54,7 @@ public final class ManageLabelsViewModel {
         }
     }
 
+    /// `label` is the label as it was when the editor opened.
     public func updateLabel(_ label: Label, title: String, hexColor: String) async {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
@@ -66,6 +67,17 @@ public final class ManageLabelsViewModel {
         labels = sorted(labels.enumerated().map { $0.offset == index ? edited : $0.element })
 
         do {
+            // A sync can update the label while the editor is open. A field the
+            // person left alone keeps the current value, not the one it opened with.
+            let catalog = try await repository.fetchLabelCatalog()
+            if let current = catalog.labels.first(where: { $0.id == catalog.canonicalID(for: label.id) }) {
+                if trimmed == label.title.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    edited.title = current.title
+                }
+                if hexColor == label.hexColor {
+                    edited.hexColor = current.hexColor
+                }
+            }
             let saved = try await repository.update(edited)
             labels = sorted(labels.map { $0.id == saved.id ? saved : $0 })
             toastPresenter.show(String(localized: "Label updated", bundle: .module), style: .success)

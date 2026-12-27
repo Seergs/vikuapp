@@ -50,6 +50,27 @@ extension URLSessionAPIClientTests {
     }
 
     @Test(arguments: [false, true])
+    func `updating a downloaded label sends its description back`(v2: Bool) async throws {
+        var item = try labelDownloadFixture()[0]
+        item["description"] = "Due today"
+        let page = try labelPageBody(items: [item], page: 1, total: 1, perPage: 50, v2: v2)
+        let updated = try #require(String(data: JSONSerialization.data(withJSONObject: item), encoding: .utf8))
+        let (session, capture) = MockURLProtocol.makeSession(responses: [
+            .init(statusCode: 200, body: page), .init(statusCode: 200, body: updated),
+        ])
+        let repository = try labelDownloadRepository(session: session, v2: v2)
+
+        var label = try #require(try await repository.fetchLabels().first)
+        label.title = "Renamed"
+        _ = try await repository.update(label)
+
+        let body = try #require(await capture.requests.last?.httpBody)
+        let sent = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(sent["title"] as? String == "Renamed")
+        #expect(sent["description"] as? String == "Due today")
+    }
+
+    @Test(arguments: [false, true])
     func `empty label catalog makes only one request`(v2: Bool) async throws {
         let body = v2 ? #"{"items":null,"total":0,"page":1,"per_page":50,"total_pages":0}"# : "[]"
         let (session, capture) = MockURLProtocol.makeSession(

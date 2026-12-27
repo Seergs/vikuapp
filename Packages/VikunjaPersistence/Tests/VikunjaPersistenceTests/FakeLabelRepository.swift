@@ -16,6 +16,8 @@ final class FakeLabelRepository: LabelRepositoryProtocol, @unchecked Sendable {
     var addLabelError: Error?
     var onAddLabel: (@Sendable () -> Void)?
     var removeLabelError: Error?
+    /// Runs after the server applied an update, while its response is in flight.
+    var beforeUpdateResponse: (@Sendable () async throws -> Void)?
     private var nextRemoteID = 100
 
     func fetchLabels() async throws -> [Label] {
@@ -49,6 +51,7 @@ final class FakeLabelRepository: LabelRepositoryProtocol, @unchecked Sendable {
         if let index = labels.firstIndex(where: { $0.id == label.id }) {
             labels[index] = label
         }
+        try await beforeUpdateResponse?()
         return label
     }
 

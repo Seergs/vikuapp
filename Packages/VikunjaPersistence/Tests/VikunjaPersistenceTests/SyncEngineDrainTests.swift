@@ -552,6 +552,7 @@ struct SyncEngineDrainTests {
     func `drain pushes a label update and clears the queue item on success`() async throws {
         let store = try LocalStore(directory: temporaryDirectory())
         let labelRepository = FakeLabelRepository()
+        labelRepository.labels = [Label(id: 1, title: "Urgent", hexColor: "ff0000", description: "Due today")]
         let engine = SyncEngine(
             localStore: store, projectRepository: FakeProjectRepository(),
             labelRepository: labelRepository, taskRepository: FakeTaskRepository(),
@@ -568,6 +569,7 @@ struct SyncEngineDrainTests {
         try await engine.drainLabelMutations()
 
         #expect(labelRepository.updatedLabels.map(\.title) == ["Urgent (renamed)"])
+        #expect(labelRepository.updatedLabels.map(\.description) == ["Due today"])
         let remaining = try await store.read { db in try MutationQueueRecord.fetchAll(db) }
         #expect(remaining.isEmpty)
     }
