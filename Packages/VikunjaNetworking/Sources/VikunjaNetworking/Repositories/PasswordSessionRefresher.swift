@@ -112,6 +112,26 @@ public actor PasswordSessionRefresher {
         return user
     }
 
+    /// Resolves the JWT that identifies the session to end on sign-out, from
+    /// a stored credential read before its account was removed. Renews an
+    /// expired JWT first, since the server only accepts a live one, but never
+    /// touches the account store: the account is already gone, so there is
+    /// nothing to save and no expired session to report.
+    ///
+    /// Returns `nil` when there is no server session to end: an API token, or
+    /// a login on a pre-2.0 server (recognizable by its missing refresh token).
+    public func accessTokenForSignOut(storedCredential: String, baseURL: URL) async throws -> String? {
+        guard let credential = try? JSONDecoder().decode(
+            PasswordSessionCredential.self, from: Data(storedCredential.utf8),
+        ), let refreshToken = credential.refreshToken else { return nil }
+        if let expiry = JWTExpiryReader.expiry(of: credential.accessToken),
+           expiry.timeIntervalSinceNow > Self.refreshMargin {
+            return credential.accessToken
+        }
+        let client = URLSessionAPIClient(baseURL: baseURL, session: session)
+        return try await refreshViaCookie(refreshToken, client: client, baseURL: baseURL).accessToken
+    }
+
     private func coordinatedRefresh(
         account: InstanceAccount,
         credential: PasswordSessionCredential,

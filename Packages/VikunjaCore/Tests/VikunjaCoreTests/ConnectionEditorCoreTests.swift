@@ -528,7 +528,7 @@ private final class FakeAuthService: AuthServiceProtocol, @unchecked Sendable {
         throw VikunjaError.unauthorized
     }
 
-    func logout() async {}
+    func logout(accessToken _: String) async throws {}
 }
 
 private final class FakeOIDCAuthenticating: OIDCAuthenticating, @unchecked Sendable {

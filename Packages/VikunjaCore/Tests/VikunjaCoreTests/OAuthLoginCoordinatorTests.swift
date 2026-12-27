@@ -231,7 +231,7 @@ private final class FakeOAuthAuthService: AuthServiceProtocol, @unchecked Sendab
         throw VikunjaError.unauthorized
     }
 
-    func logout() async {}
+    func logout(accessToken _: String) async throws {}
 }
 
 @MainActor
