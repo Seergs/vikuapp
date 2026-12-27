@@ -16,6 +16,13 @@ struct TaskCommentCreatePayload: Codable, Equatable, Sendable {
 struct TaskCommentUpdatePayload: Codable, Equatable, Sendable {
     var taskLocalID: UUID
     var text: String
+    /// The server text the edit started from. The drain compares it with the
+    /// server's current text before sending. `nil` for payloads queued before
+    /// this field existed, which are sent without that comparison.
+    var baseText: String?
+    /// The server no longer has the comment. The edit can't be sent, and the
+    /// local row keeps showing its text until the person discards it.
+    var isDeletedOnServer: Bool?
 }
 
 /// What a queued `delete` needs to address the comment server-side, since the
