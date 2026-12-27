@@ -6,6 +6,7 @@ import VikunjaPersistence
 /// Device reachability and fake API failures are independently controlled.
 actor UITestServerConditions: ReachabilityMonitoring {
     nonisolated enum Operation: String, Sendable {
+        case serverInfo
         case readTasks
         case createTask
         case updateTask

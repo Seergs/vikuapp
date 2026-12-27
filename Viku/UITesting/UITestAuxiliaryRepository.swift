@@ -14,17 +14,30 @@ actor UITestAuxiliaryRepository: AuthServiceProtocol, LabelRepositoryProtocol, U
     FilterRepositoryProtocol, WebhookRepositoryProtocol {
     /// Relations and board cards belong to the fixture's tasks. `nil` only for an unknown instance.
     private let tasks: UITestTaskRepository?
+    private let allowsFixtureSignIn: Bool
 
-    init(tasks: UITestTaskRepository? = nil) {
+    init(tasks: UITestTaskRepository? = nil, allowsFixtureSignIn: Bool = false) {
         self.tasks = tasks
+        self.allowsFixtureSignIn = allowsFixtureSignIn
     }
 
     func login(_ credentials: LoginCredentials) async throws -> AuthSession {
-        throw UITestFixtureError.unsupported("login")
+        guard allowsFixtureSignIn, credentials.username == "uitester", credentials.password == "fixture-password" else {
+            throw VikunjaError.unauthorized
+        }
+        guard credentials.totpPasscode == "123456" else { throw VikunjaError.totpRequired }
+        return try await signInSession(token: "fixture-session")
     }
 
     func loginWithAPIToken(_ token: String) async throws -> AuthSession {
-        throw UITestFixtureError.unsupported("loginWithAPIToken")
+        guard allowsFixtureSignIn, token == "vkj_fixture" else { throw VikunjaError.unauthorized }
+        return try await signInSession(token: token)
+    }
+
+    private func signInSession(token: String) async throws -> AuthSession {
+        var user = try await fetchCurrentUser()
+        user.name = "Taylor"
+        return AuthSession(token: token, user: user)
     }
 
     func loginWithOIDC(provider: OIDCProvider, code: String, redirectURI: URL) async throws -> AuthSession {
