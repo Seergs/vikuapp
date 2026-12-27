@@ -10,6 +10,8 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# macOS jobs run on the MACOS_RUNNER repository variable, or on macos-26 (arm64)
+# when it is unset. Set it to macos-26-intel while arm64 capacity is constrained.
 env:
   XCODE_VERSION: "26.2"
   SCHEME: "Viku"
@@ -51,7 +53,7 @@ jobs:
 
   lint:
     name: Lint
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.ios == 'true'
     steps:
@@ -62,7 +64,10 @@ jobs:
           cache: true
 
       - name: SwiftLint
-        run: swiftlint lint --strict --reporter github-actions-logging
+        # The dynamic Linux binary needs libxml2.so.2, which ubuntu-latest lacks.
+        # The static one skips the two SourceKit rules (statement_position and
+        # literal_expression_end_indentation); the pre-commit hook covers them.
+        run: swiftlint-static lint --strict --reporter github-actions-logging
 
       - name: SwiftFormat
         run: swiftformat --lint .
@@ -73,7 +78,7 @@ jobs:
 
   build:
     name: Build
-    runs-on: macos-26
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     needs: lint
     steps:
       - uses: actions/checkout@v7
@@ -103,7 +108,7 @@ jobs:
 
   test:
     name: Test packages
-    runs-on: macos-26
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     needs: build
     strategy:
       fail-fast: false
