@@ -14,6 +14,8 @@ struct TodayView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppArrival.self) private var arrival: AppArrival?
+    @State private var cascade = VikuCascade()
     @State private var digestDate = Date()
     @State private var loadingPresentation = LoadingPresentation()
     @State private var filter: TodayFilter = .all
@@ -69,6 +71,12 @@ struct TodayView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                 digestDate = Date()
+            }
+            .onChange(of: arrival?.phase ?? .complete, initial: true) { _, phase in cascade.update(for: phase) }
+            .task(id: isCascading) {
+                guard isCascading else { return }
+                do { try await Task.sleep(for: .seconds(VikuCascade.duration)) } catch { return }
+                cascade.finish()
             }
             .task { await viewModel.start() }
             .task(id: viewModel.isLoading) {
@@ -190,6 +198,15 @@ struct TodayView: View {
         router.push(.createRelatedTask(draft))
     }
 
+    /// The cascade waits for the tasks when they take a while to load.
+    private var isCascading: Bool {
+        guard cascade.stage == .running, !loadingPresentation.isVisible else { return false }
+        if case .loaded = viewModel.displayLoadState {
+            return true
+        }
+        return false
+    }
+
     private var content: some View {
         List {
             switch loadingPresentation.isVisible ? .loading : viewModel.displayLoadState {
@@ -209,6 +226,7 @@ struct TodayView: View {
                     Task { await viewModel.refresh() }
                 }
                 .padding(.top, VikuSpacing.xxl)
+                .vikuCascade(cascade.stage, order: 0)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             case .loaded:
@@ -247,6 +265,7 @@ struct TodayView: View {
                 .padding(.horizontal, VikuSpacing.md)
         }
         .padding(.vertical, VikuSpacing.xs)
+        .vikuCascade(cascade.stage, order: 0)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -268,14 +287,18 @@ struct TodayView: View {
                 iconSize: 28,
             )
             .padding(.top, VikuSpacing.lg)
+            .vikuCascade(cascade.stage, order: 1)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         } else {
-            ForEach(visible) { section in
+            let orders = cascadeOrders(for: visible.map(\.tasks.count))
+            ForEach(Array(visible.enumerated()), id: \.element.id) { position, section in
                 sectionHeader(section.title, count: section.tasks.count, overdueTasks: section.overdueTasks)
+                    .vikuCascade(cascade.stage, order: orders[position])
                 ForEach(Array(section.tasks.enumerated()), id: \.element.id) { index, task in
                     taskRow(task, index: index, count: section.tasks.count)
+                        .vikuCascade(cascade.stage, order: orders[position] + index + 1)
                 }
             }
         }
@@ -296,16 +319,30 @@ struct TodayView: View {
                 iconSize: 28,
             )
             .padding(.top, VikuSpacing.lg)
+            .vikuCascade(cascade.stage, order: 1)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         } else {
-            ForEach(sections) { section in
+            let orders = cascadeOrders(for: sections.map(\.tasks.count))
+            ForEach(Array(sections.enumerated()), id: \.element.id) { position, section in
                 sectionHeader(section.title, count: section.tasks.count, overdueTasks: section.overdueTasks)
+                    .vikuCascade(cascade.stage, order: orders[position])
                 ForEach(Array(section.tasks.enumerated()), id: \.element.id) { index, task in
                     taskRow(task, index: index, count: section.tasks.count)
+                        .vikuCascade(cascade.stage, order: orders[position] + index + 1)
                 }
             }
+        }
+    }
+
+    /// Each section header's turn in the cascade: after the status filters and
+    /// every row above it.
+    private func cascadeOrders(for taskCounts: [Int]) -> [Int] {
+        var next = 1
+        return taskCounts.map { count in
+            defer { next += count + 1 }
+            return next
         }
     }
 
