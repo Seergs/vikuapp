@@ -328,6 +328,27 @@ struct BundledEditorTests {
         #expect(try state(formatPanelOpen: false, codeBlock: "null").toolbarMode == .text)
     }
 
+    @Test
+    func `list actions are available in paragraphs and unavailable in headings`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        for (html, expected) in [("<p>Text</p>", true), ("<h2>Title</h2>", false), ("<ul><li>Item</li></ul>", true)] {
+            let json = try await host.run("""
+            const messages = [];
+            window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } };
+            const bridge = window.editorBridge;
+            bridge.configure(configuration);
+            bridge.loadDocument(html, documentID);
+            bridge.editor.commands.setTextSelection(html.startsWith('<ul>') ? 3 : 1);
+            return JSON.stringify(messages.at(-1));
+            """, arguments: Self.configuration.arguments.merging(
+                ["html": html, "documentID": UUID().uuidString],
+            ) { $1 })
+            let state = try JSONDecoder().decode(TiptapEditorState.self, from: Data(json.utf8))
+            #expect(state.canUseLists == expected, "\(html)")
+        }
+    }
+
     @Test(arguments: [false, true], [false, true])
     func `a viewport or floating toolbar change reveals a covered caret once per focus`(
         usesFloatingToolbar: Bool,
