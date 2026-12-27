@@ -1293,6 +1293,15 @@ before `baseFields` existed keep the timestamp check.
 The edit form follows the same rule: a field left untouched is saved with its
 current cached value, not the one shown when the form opened.
 
+## Label edit merging
+
+Label edits follow the project rules, with title and color as the only fields:
+the queued edit keeps `baseFields`, only what the person changed is applied on
+top of the server's label, the local value wins when both sides changed the same
+field, and nothing is uploaded when the server already holds the result. The
+drain reads the server's labels once from the label list, and only when an
+update is queued. Payloads queued before `baseFields` existed are pushed whole.
+
 ## Bulk task updates
 
 `TaskBulkUpdateRepositoryProtocol` is separate from full task replacement. Its
