@@ -542,11 +542,11 @@ struct BundledEditorTests {
             paddedMarkers: columnMarker.width === '28px' && rowMarker.height === '28px',
             roundedMarkers: columnMarker.borderRadius === '10px' && rowMarker.borderRadius === '10px',
             roundedGrid: parseFloat(tableStyle.borderRadius) > 0 && tableStyle.clipPath.includes('round') &&
-                tableStyle.borderSpacing === '1px' &&
-                gridBorder > 0 && gridBorder <= 1 && tableStyle.borderTopColor === tableStyle.backgroundColor,
+                getComputedStyle(cell.closest('tbody')).clipPath.includes('round') &&
+                tableStyle.borderSpacing === '1px' && gridBorder > 0 && gridBorder <= 1 &&
+                tableStyle.borderTopColor === tableStyle.backgroundColor,
             compact: parseFloat(cellStyle.paddingTop) < parseFloat(cellStyle.paddingLeft) &&
-                cellStyle.paddingTop === '3px' && paragraphStyle.marginTop === '0px' &&
-                paragraphStyle.marginBottom === '0px',
+                cellStyle.paddingTop === '3px' && paragraphStyle.marginBlock === '0px',
             customColorPreserved: getComputedStyle(coloredCell).backgroundColor === 'rgb(224, 49, 49)',
         };
         return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, body, header, border});
