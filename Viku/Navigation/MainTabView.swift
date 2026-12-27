@@ -34,8 +34,7 @@ struct MainTabView: View {
     /// change preserves navigation. Dropping the last connection surfaces here too: the
     /// re-read comes back `nil` and `RootView` falls back to onboarding.
     let onAccountsChanged: () -> Void
-    /// Requests `RootView` present `OnboardingPreviewView` — wired from
-    /// Settings' dev-only "Preview Onboarding" row.
+    /// Requests the onboarding preview from Settings' Developer section.
     let onPreviewOnboarding: () -> Void
     /// Preserves the main-actor isolation of the root's account switch callback.
     let activateWidgetAccount: @MainActor (UUID) async throws -> Void
@@ -139,6 +138,7 @@ struct MainTabView: View {
                         favoritesPreference: container.todayFavoritesPreference,
                     )
                     .appDestinations(container: container, account: account)
+                    .background { TabBarEntrance() }
                 }
                 .environment(homeRouter)
             }
@@ -300,6 +300,7 @@ struct MainTabView: View {
                     .frame(width: 32, height: 32)
                     .background(Color.orange, in: Circle())
                     .padding(VikuSpacing.md)
+                    .modifier(ArrivesWithTabBar())
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -312,6 +313,7 @@ struct MainTabView: View {
             )
             .padding(.trailing, VikuSpacing.md)
             .padding(.bottom, VikuSpacing.xxl + VikuSpacing.lg)
+            .modifier(ArrivesWithTabBar())
         }
         .background {
             TaskDetailPresenter(
