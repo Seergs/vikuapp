@@ -48,6 +48,20 @@ public final class InstanceSetupViewModel {
         }
     }
 
+    /// Fills the form for a server the address screen already found.
+    func use(_ server: OnboardingServerDiscovery.Server, at url: URL) {
+        displayName = url.host() ?? url.absoluteString
+        urlText = url.absoluteString
+        allowInsecureConnection = url.scheme == "http"
+        core.applyProbe(server.info, supportsOAuth: server.supportsOAuth)
+        credentialMode = offersPassword ? .password : .apiToken
+    }
+
+    func clearConfirmedInputs() {
+        guard savedAccount != nil else { return }
+        core.resetInputs()
+    }
+
     public var displayName: String {
         get { core.displayName }
         set { core.displayName = newValue }
@@ -96,6 +110,10 @@ public final class InstanceSetupViewModel {
         core.savedAccount
     }
 
+    var savedUser: User? {
+        core.savedUser
+    }
+
     /// Whether to show the instance sign-in as the main way in. When `true`,
     /// `offersPassword` and `offeredOIDCProviders` are off and the API token
     /// is the only alternative.
@@ -113,6 +131,24 @@ public final class InstanceSetupViewModel {
 
     public var canSignInWithOAuth: Bool {
         core.canSignInWithOAuth
+    }
+
+    /// Whether the latest instance sign-in came back from the instance's page.
+    /// See `ConnectionEditorCore.returnedFromOAuth`.
+    var returnedFromOAuth: Bool {
+        core.returnedFromOAuth
+    }
+
+    var rejectedPassword: Bool {
+        core.rejectedPassword
+    }
+
+    var rejectedAPIToken: Bool {
+        core.rejectedAPIToken
+    }
+
+    func cancelTOTPChallenge() {
+        core.cancelTOTPChallenge()
     }
 
     public var awaitingTOTP: Bool {
