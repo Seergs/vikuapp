@@ -13,10 +13,15 @@ struct ProjectCreateOrUpdatePayload: Codable, Equatable, Sendable {
     var parentProjectLocalID: UUID?
     var position: Double
     var hexColor: String
-    /// This project's `serverUpdatedAt` as of when the mutation was queued —
-    /// the conflict check's baseline. `nil` for a `create` (nothing on the
-    /// server yet to conflict with).
+    /// This project's `serverUpdatedAt` as of when the mutation was queued.
+    /// Only the conflict check for payloads without `baseFields` reads it:
+    /// the server also bumps a project's timestamp when one of its tasks
+    /// changes, so it can't tell whether the project itself was edited.
     var baseUpdatedAt: Date?
+    /// The server's fields when the edit started, kept across later local
+    /// edits and pulls. `nil` for a `create`, and in payloads queued before
+    /// field merging.
+    var baseFields: ProjectEditableFields?
 }
 
 /// What a queued `delete` needs to address the row server-side, since the

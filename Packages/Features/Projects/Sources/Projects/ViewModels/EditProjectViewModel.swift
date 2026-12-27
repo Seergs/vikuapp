@@ -74,11 +74,16 @@ public final class EditProjectViewModel {
         saveErrorMessage = nil
         defer { isSaving = false }
         do {
+            // A sync can update the project while the form is open. A field the
+            // person left alone keeps the current value, not the one it opened with.
+            let current = try await repository.fetchProject(id: project.id)
             let updated = try await repository.editProject(
                 id: project.id,
-                title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-                hexColor: hexColor,
-                parentProjectID: parentProjectID,
+                title: title == project.title
+                    ? current.title : title.trimmingCharacters(in: .whitespacesAndNewlines),
+                hexColor: hexColor == project.hexColor ? current.hexColor : hexColor,
+                parentProjectID: parentProjectID == project.parentProjectID
+                    ? current.parentProjectID : parentProjectID,
             )
             toastPresenter.show(String(localized: "Project updated", bundle: .module), style: .success)
             return updated

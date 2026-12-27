@@ -147,7 +147,10 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Verify bundled assets match the source
-        run: git diff --exit-code -- ../../Packages/VikuRichTextEditor/Sources/VikuRichTextEditor/Resources/Editor
+        run: |
+          git diff --exit-code -- \
+            ../../Packages/VikuRichTextEditor/Sources/VikuRichTextEditor/Resources/Editor \
+            ../../Packages/VikuDesignSystem/Sources/VikuDesignSystem/Resources/CodeHighlighter
 
   required:
     name: Viku CI
