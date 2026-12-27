@@ -42,6 +42,22 @@ public struct TaskSort: Sendable, Hashable, Codable {
         }
     }
 
+    /// The order used by project lists for unfinished tasks.
+    public func pendingGroups(
+        from tasks: [VikunjaTask], now: Date,
+    ) -> (overdue: [VikunjaTask], pending: [VikunjaTask]) {
+        var overdue: [VikunjaTask] = []
+        var pending: [VikunjaTask] = []
+        for task in tasks where !task.isDone {
+            if let dueDate = task.dueDate, dueDate < now {
+                overdue.append(task)
+            } else {
+                pending.append(task)
+            }
+        }
+        return (sorted(overdue), sorted(pending))
+    }
+
     private func primaryComparison(_ lhs: VikunjaTask, _ rhs: VikunjaTask) -> ComparisonResult {
         switch field {
         case .dueDate:

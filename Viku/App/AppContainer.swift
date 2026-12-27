@@ -170,6 +170,7 @@ final class AppContainer {
     /// The app's single task sort preference store, read/written by project
     /// overview view models.
     let taskSortStore: TaskSortStore
+    let todayFavoritesPreference: TodayFavoritesPreference
 
     /// The shortcut dialect quick-add parses with, chosen in Settings.
     private var quickAddSyntaxStores: [UUID: QuickAddSyntaxCenter] = [:]
@@ -256,6 +257,7 @@ final class AppContainer {
         self.appIconBadgeCenter = AppIconBadgeCenter(defaults: defaults, sharedPreference: appIconBadgePreference)
         self.serverVersionStore = ServerVersionStore(defaults: defaults)
         self.taskSortStore = TaskSortCenter(defaults: defaults)
+        self.todayFavoritesPreference = TodayFavoritesSettings(defaults: defaults)
         self.whatsNewSeenVersionStore = WhatsNewSeenVersionStore(defaults: defaults)
         self.notificationSettingsStore = NotificationSettingsCenter(defaults: defaults)
         self.accountStore = accountStore

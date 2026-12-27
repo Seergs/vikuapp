@@ -63,6 +63,16 @@ struct LocalizationTests {
 
     @Test(arguments: [
         ("Today", "Hoy"),
+        ("Favorites", "Favoritos"),
+        ("Your favorite tasks appear here", "Tus tareas favoritas aparecen aquí"),
+        ("Hide from Today", "Ocultar de Hoy"),
+        ("Dismiss tip", "Cerrar consejo"),
+        ("Show %lld more", "Mostrar %lld más"),
+        ("Show less", "Mostrar menos"),
+        (
+            "Your pending favorites appear here, even without a due date.",
+            "Tus tareas favoritas pendientes aparecen aquí, aunque no tengan fecha de vencimiento.",
+        ),
         ("This permanently deletes the task.", "Esto elimina la tarea de forma permanente."),
         ("Delete Task", "Eliminar tarea"),
         ("Cancel", "Cancelar"),

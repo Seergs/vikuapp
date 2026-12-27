@@ -257,6 +257,16 @@
         }
       }
     },
+    "Show Favorites in Today" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar favoritos en Hoy"
+          }
+        }
+      }
+    },
     "When the project is shared with a person or team." : {
       "localizations" : {
         "en" : {
