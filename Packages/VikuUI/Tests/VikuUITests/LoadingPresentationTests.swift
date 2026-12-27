@@ -41,6 +41,20 @@ struct LoadingPresentationTests {
         #expect(presentation.nextUpdate == nil)
     }
 
+    @Test func `immediate reveal stays visible for a full second even when work finishes immediately`() {
+        let start = ContinuousClock.now
+        var presentation = LoadingPresentation(revealDelay: .zero)
+        presentation.setLoading(true, now: start)
+        #expect(presentation.isVisible)
+
+        presentation.setLoading(false, now: start)
+        #expect(presentation.nextUpdate == start.advanced(by: .seconds(1)))
+        presentation.advance(now: start.advanced(by: .milliseconds(999)))
+        #expect(presentation.isVisible)
+        presentation.advance(now: start.advanced(by: .seconds(1)))
+        #expect(!presentation.isVisible)
+    }
+
     @Test func `spinner waits one second then remains until two seconds`() {
         let start = ContinuousClock.now
         var presentation = LoadingPresentation()
