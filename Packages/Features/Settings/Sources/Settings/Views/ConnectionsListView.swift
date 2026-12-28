@@ -10,8 +10,8 @@ import VikuUI
 /// within its edit screen (`ConnectionFormView`), not from this list.
 struct ConnectionsListView: View {
     @State private var viewModel: ConnectionsListViewModel
-    let router: AppRouter
 
+    @Environment(AppRouter.self) private var router
     @Environment(\.vikuPalette) private var palette
 
     /// Takes a factory rather than an already-built view model: this view is
@@ -23,9 +23,8 @@ struct ConnectionsListView: View {
     /// already-loaded `accounts`) across any later re-invocation — otherwise
     /// a re-invocation would hand back a fresh, unloaded view model and the
     /// list would render blank after returning from a pushed screen.
-    init(makeViewModel: @escaping () -> ConnectionsListViewModel, router: AppRouter) {
+    init(makeViewModel: @escaping () -> ConnectionsListViewModel) {
         _viewModel = State(initialValue: makeViewModel())
-        self.router = router
     }
 
     var body: some View {
@@ -99,7 +98,7 @@ struct ConnectionsListView: View {
                     )
 
                     AddConnectionButton {
-                        router.push(SettingsRoute.connectionForm(.create))
+                        router.push(.addConnection)
                     }
                 }
                 .padding(VikuSpacing.md)

@@ -43,6 +43,7 @@ nonisolated struct UITestClientFactory: InstanceClientFactoryProtocol {
                     version: scenario.version,
                     supportsAPIV2: scenario != .capabilityLimited,
                     localAuthEnabled: scenario != .oidcOnly,
+                    supportsOAuth: scenario == .oauthServer,
                     conditions: conditions,
                     baseURL: account.baseURL,
                 ),
@@ -150,6 +151,7 @@ nonisolated struct UITestCapabilityProvider: CapabilityProvider {
     let version: String?
     let supportsAPIV2: Bool
     var localAuthEnabled = true
+    var supportsOAuth = false
     var conditions: UITestServerConditions?
     var baseURL: URL?
 
@@ -169,7 +171,7 @@ nonisolated struct UITestCapabilityProvider: CapabilityProvider {
     }
 
     func supports(_ feature: VikunjaFeature) async -> Bool {
-        supportsAPIV2 && feature == .apiV2
+        (supportsAPIV2 && feature == .apiV2) || (supportsOAuth && feature == .oauthServer)
     }
 }
 #endif
