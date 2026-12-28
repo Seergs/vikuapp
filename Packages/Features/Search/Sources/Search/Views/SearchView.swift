@@ -11,6 +11,7 @@ struct SearchView: View {
     @Environment(\.vikuPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var taskPendingDelete: VikunjaTask?
+    @State private var blockedCompletion = BlockedCompletionGate()
     @State private var spinnerShownAt: ContinuousClock.Instant?
 
     var body: some View {
@@ -37,6 +38,7 @@ struct SearchView: View {
                 viewModel.queryChanged()
             }
             .navigationTitle(Text("Search", bundle: .module))
+            .blockedCompletionConfirmation($blockedCompletion)
             .confirmationDialog(
                 Text("This permanently deletes the task.", bundle: .module),
                 isPresented: Binding(
@@ -60,6 +62,12 @@ struct SearchView: View {
                     Text("Cancel", bundle: .module)
                 }
             }
+    }
+
+    private func toggleDone(_ task: VikunjaTask) {
+        blockedCompletion.toggleDone(task) {
+            Task { await viewModel.toggleDone(task) }
+        }
     }
 
     private var searchContent: some View {
@@ -169,7 +177,7 @@ struct SearchView: View {
                 VikuTaskRow(
                     task: task,
                     project: project,
-                    onToggle: { Task { await viewModel.toggleDone(task) } },
+                    onToggle: { toggleDone(task) },
                     onOpen: {
                         router.push(.taskDetail(task, project))
                     },
@@ -180,7 +188,7 @@ struct SearchView: View {
                                 : String(localized: "Mark as Done", bundle: .module),
                             systemImage: task.isDone ? "circle" : "checkmark.circle",
                         ) {
-                            Task { await viewModel.toggleDone(task) }
+                            toggleDone(task)
                         }
                         Divider()
                         Button(String(localized: "Delete", bundle: .module), systemImage: "trash", role: .destructive) {

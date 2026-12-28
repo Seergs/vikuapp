@@ -29,6 +29,7 @@ private struct CalendarContent: View {
     private let referenceDate: Date?
     @State private var selection: CalendarSelection
     @State private var todayTapped = false
+    @State private var blockedCompletion = BlockedCompletionGate()
 
     init(viewModel: CalendarViewModel, calendar: Calendar, referenceDate: Date?) {
         self.viewModel = viewModel
@@ -49,6 +50,7 @@ private struct CalendarContent: View {
             .refreshable { await viewModel.refresh() }
             .task { await viewModel.start() }
             .task { await viewModel.observeLocalChanges() }
+            .blockedCompletionConfirmation($blockedCompletion)
     }
 
     @ToolbarContentBuilder
@@ -224,7 +226,7 @@ private struct CalendarContent: View {
                         project: viewModel.projectsByID[task.projectID],
                         now: now,
                         calendar: calendar,
-                        onToggle: { Task { await viewModel.toggleDone(task) } },
+                        onToggle: { toggleDone(task) },
                         onOpen: { open(task) },
                     )
                     .padding(.horizontal, VikuSpacing.md)
@@ -236,6 +238,12 @@ private struct CalendarContent: View {
             }
             .background(palette.cardBackground, in: cardShape)
             .padding(.horizontal, VikuSpacing.md)
+        }
+    }
+
+    private func toggleDone(_ task: VikunjaTask) {
+        blockedCompletion.toggleDone(task) {
+            Task { await viewModel.toggleDone(task) }
         }
     }
 

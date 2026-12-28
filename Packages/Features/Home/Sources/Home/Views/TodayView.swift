@@ -23,6 +23,7 @@ struct TodayView: View {
     @State private var favoritesExpanded = false
     @State private var searchText = ""
     @State private var taskPendingDelete: VikunjaTask?
+    @State private var blockedCompletion = BlockedCompletionGate()
     @State private var taskPendingMove: VikunjaTask?
     @State private var taskPendingDuplicate: VikunjaTask?
     @State private var taskPendingDueDateEdit: VikunjaTask?
@@ -94,6 +95,7 @@ struct TodayView: View {
                 } catch {}
             }
             .task { await viewModel.observeLocalChanges() }
+            .blockedCompletionConfirmation($blockedCompletion)
             .confirmationDialog(
                 Text("This permanently deletes the task.", bundle: .module),
                 isPresented: Binding(
@@ -467,6 +469,12 @@ struct TodayView: View {
         .listRowBackground(Color.clear)
     }
 
+    private func toggleDone(_ task: VikunjaTask) {
+        blockedCompletion.toggleDone(task) {
+            Task { await viewModel.toggleDone(task) }
+        }
+    }
+
     /// Shared by both `todayDigestContent` and `pinnedContent`: a task's row
     /// plus its long-press menu is identical regardless of where the task
     /// list came from — every `viewModel` mutation (`toggleDone`,
@@ -480,7 +488,7 @@ struct TodayView: View {
             showsDueTime: true,
             isSelected: viewModel.bulkSelection.isSelecting
                 ? viewModel.bulkSelection.selectedIDs.contains(task.id) : nil,
-            onToggle: { Task { await viewModel.toggleDone(task) } },
+            onToggle: { toggleDone(task) },
             onOpen: {
                 if viewModel.bulkSelection.isSelecting {
                     viewModel.bulkSelection.toggle(task.id)
@@ -504,7 +512,7 @@ struct TodayView: View {
                 : String(localized: "Mark as Done", bundle: .module),
             systemImage: task.isDone ? "circle" : "checkmark.circle",
         ) {
-            Task { await viewModel.toggleDone(task) }
+            toggleDone(task)
         }
         Divider()
         DueDateMenu(

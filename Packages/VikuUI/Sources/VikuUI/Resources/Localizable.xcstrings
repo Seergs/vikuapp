@@ -2013,6 +2013,66 @@
           }
         }
       }
+    },
+    "Complete even though it's blocked?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Completar aunque esté bloqueada?"
+          }
+        }
+      }
+    },
+    "It still depends on %lld unfinished tasks.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "It still depends on %lld unfinished task."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "It still depends on %lld unfinished tasks."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Todavía falta %lld tarea de la que depende."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Todavía faltan %lld tareas de las que depende."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Complete Anyway": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completar de todos modos"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

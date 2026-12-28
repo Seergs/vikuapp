@@ -37,6 +37,7 @@ struct ProjectOverviewView: View {
     @State private var filter: ProjectTaskFilter = .all
     @State private var searchText = ""
     @State private var taskPendingDelete: VikunjaTask?
+    @State private var blockedCompletion = BlockedCompletionGate()
     @State private var taskPendingMove: VikunjaTask?
     @State private var taskPendingDuplicate: VikunjaTask?
     @State private var taskPendingDueDateEdit: VikunjaTask?
@@ -171,6 +172,12 @@ struct ProjectOverviewView: View {
         }
     }
 
+    private func toggleDone(_ task: VikunjaTask) {
+        blockedCompletion.toggleDone(task) {
+            Task { await viewModel.toggleDone(task) }
+        }
+    }
+
     /// An Overdue section also offers to reschedule every task it shows.
     private func sectionHeader(_ section: ProjectTaskSection) -> some View {
         HStack(spacing: VikuSpacing.sm) {
@@ -215,9 +222,11 @@ struct ProjectOverviewView: View {
                     let boardID = kanbanViewModel.viewID
                     let kanbanActions = kanbanOrderingActions(for: task) + kanbanMoveActions(for: task)
                     return taskContextMenu(for: task, kanbanActions: kanbanActions) {
-                        Task {
-                            guard kanbanViewModel.viewID == boardID else { return }
-                            await kanbanViewModel.setCompletion(task, isDone: !task.isDone)
+                        blockedCompletion.toggleDone(task) {
+                            Task {
+                                guard kanbanViewModel.viewID == boardID else { return }
+                                await kanbanViewModel.setCompletion(task, isDone: !task.isDone)
+                            }
                         }
                     }
                 },
@@ -288,6 +297,7 @@ struct ProjectOverviewView: View {
                 guard event != nil else { return }
                 Task { await viewModel.load() }
             }
+            .blockedCompletionConfirmation($blockedCompletion)
             .confirmationDialog(
                 Text("This permanently deletes the task.", bundle: .module),
                 isPresented: Binding(
@@ -687,7 +697,7 @@ struct ProjectOverviewView: View {
                         showsProjectBadge: viewModel.project.kind == .savedFilter,
                         isSelected: viewModel.bulkSelection.isSelecting
                             ? viewModel.bulkSelection.selectedIDs.contains(task.id) : nil,
-                        onToggle: { Task { await viewModel.toggleDone(task) } },
+                        onToggle: { toggleDone(task) },
                         onOpen: {
                             if viewModel.bulkSelection.isSelecting {
                                 viewModel.bulkSelection.toggle(task.id)
@@ -697,7 +707,7 @@ struct ProjectOverviewView: View {
                         },
                         contextMenu: {
                             ContextMenuItems(taskContextMenu(for: task) {
-                                Task { await viewModel.toggleDone(task) }
+                                toggleDone(task)
                             })
                         },
                     )
