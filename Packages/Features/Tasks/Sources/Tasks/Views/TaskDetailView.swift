@@ -45,20 +45,7 @@ public struct TaskDetailView: View {
     @State private var titleDraft = ""
     @State private var descriptionPendingEdit: DescriptionEditSession?
     @FocusState private var focusedField: EditableField?
-    // The comment composer sits at the very bottom of the scroll content.
-    // SwiftUI's automatic keyboard avoidance only
-    // shrinks the visible viewport - it doesn't add scrollable room - so once
-    // the composer is the last thing on screen there's nowhere left to scroll
-    // it above the keyboard. Padding the content by the live keyboard height
-    // gives the scroll view that missing room.
-    @State private var keyboardHeight: CGFloat = 0
-    // Threaded down into `CommentComposer`'s `TextField` so the screen knows
-    // to scroll it into view once the keyboard has room to reveal it (see the
-    // `keyboardHeight` change handler below) rather than relying solely on
-    // iOS's own best-effort scroll, which fires before `keyboardHeight` (and
-    // the extra bottom padding it drives) has actually been applied.
     @FocusState private var isCommentComposerFocused: Bool
-    private static let commentsAnchorID = "comments-section"
 
     private enum EditableField: Hashable {
         case title
@@ -89,362 +76,339 @@ public struct TaskDetailView: View {
 
     public var body: some View {
         let bannerConflict = hasFinishedBannerEntryDelay ? viewModel.conflict : nil
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    switch viewModel.loadState {
-                    case let .failure(message):
-                        VikuStatusView(
-                            systemImage: "exclamationmark.triangle.fill",
-                            title: String(localized: "Couldn't load this task", bundle: .module),
-                            message: message,
-                            fillsHeight: false,
-                        ) {
-                            Task { await viewModel.refresh() }
-                        }
-                        .padding(.top, VikuSpacing.xxl)
-                    default:
-                        if let reference = bannerConflict {
-                            TaskConflictBanner {
-                                router.push(.taskConflict(operationID: reference.operationID))
-                            }
-                            .padding(.top, VikuSpacing.sm)
-                            .padding(.bottom, VikuSpacing.sm)
-                            .accessibilityIdentifier("taskDetail.conflictBanner")
-                            .transition(.opacity)
-                        }
-                        loadedContent
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                switch viewModel.loadState {
+                case let .failure(message):
+                    VikuStatusView(
+                        systemImage: "exclamationmark.triangle.fill",
+                        title: String(localized: "Couldn't load this task", bundle: .module),
+                        message: message,
+                        fillsHeight: false,
+                    ) {
+                        Task { await viewModel.refresh() }
                     }
-                }
-                .animation(reduceMotion ? nil : .default, value: bannerConflict?.operationID)
-                // On the whole stack, so the content below glides along with the row.
-                .animation(
-                    reduceMotion ? nil : .smooth(duration: 0.35),
-                    value: BlockedByRow.Content(dependencies: viewModel.task.dependsOn),
-                )
-                .padding(.horizontal, VikuSpacing.md)
-                .padding(.bottom, keyboardHeight)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .background(palette.pageBackground)
-            .contentShape(Rectangle())
-            .onTapGesture { focusedField = nil }
-            .scrollDismissesKeyboard(.interactively)
-            .toolbar {
-                if viewModel.loadState.failureMessage == nil {
-                    taskActionsToolbar
-                }
-                if focusedField != nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button {
-                            focusedField = nil
-                        } label: {
-                            Image(systemName: "checkmark")
-                                .fontWeight(.semibold)
+                    .padding(.top, VikuSpacing.xxl)
+                default:
+                    if let reference = bannerConflict {
+                        TaskConflictBanner {
+                            router.push(.taskConflict(operationID: reference.operationID))
                         }
-                        .accessibilityLabel(Text("Save", bundle: .module))
-                        .accessibilityIdentifier("taskDetail.finishEditing")
+                        .padding(.top, VikuSpacing.sm)
+                        .padding(.bottom, VikuSpacing.sm)
+                        .accessibilityIdentifier("taskDetail.conflictBanner")
+                        .transition(.opacity)
                     }
-                }
-                if let status = pendingSyncStatuses[SyncItemKey(kind: .task, id: viewModel.task.id)] {
-                    ToolbarItem(placement: .primaryAction) {
-                        VikuPendingSyncIndicator(
-                            status: status,
-                            font: VikuFont.body,
-                            showsDetailsOnTap: true,
-                        )
-                    }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button(
-                            viewModel.task.isDone
-                                ? String(localized: "Mark as Not Done", bundle: .module)
-                                : String(localized: "Mark as Done", bundle: .module),
-                            systemImage: viewModel.task.isDone ? "circle" : "checkmark.circle",
-                        ) {
-                            toggleDone()
-                        }
-                        Button {
-                            beginEditingDescription()
-                        } label: {
-                            Label {
-                                Text("Edit Description", bundle: .module)
-                            } icon: {
-                                Image(systemName: "pencil")
-                            }
-                        }
-                        Divider()
-                        DueDateMenu(
-                            currentDueDate: viewModel.task.dueDate,
-                            onSelect: { date in Task { await viewModel.setDueDate(date) } },
-                            onCustom: { isShowingDueDatePicker = true },
-                        )
-                        Divider()
-                        Button(String(localized: "Add Relation", bundle: .module), systemImage: "link") {
-                            addRelation()
-                        }
-                        Button(String(localized: "Add Attachment", bundle: .module), systemImage: "paperclip") {
-                            openAttachmentSources()
-                        }
-                        .disabled(viewModel.isAddingAttachment)
-                        Divider()
-                        Button(
-                            String(localized: "Duplicate Task", bundle: .module),
-                            systemImage: "plus.square.on.square",
-                        ) {
-                            isShowingDuplicateSheet = true
-                        }
-                        Button(String(localized: "Move to Project", bundle: .module), systemImage: "folder") {
-                            isShowingMovePicker = true
-                        }
-                        .disabled(viewModel.isMovingProject)
-                        Divider()
-                        // `role: .destructive` alone renders blue here, not red:
-                        // the tab bar's brand tint leaks into this menu and
-                        // overrides the role's tint, mirroring `ProjectTaskRow`'s
-                        // context menu in `Features/Projects`.
-                        Button(
-                            String(localized: "Delete Task", bundle: .module),
-                            systemImage: "trash",
-                            role: .destructive,
-                        ) {
-                            isShowingDeleteConfirmation = true
-                        }
-                        .tint(palette.semanticDanger)
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .accessibilityIdentifier("taskDetail.more")
+                    loadedContent
                 }
             }
-            .navigationTitle(Text("Task Details", bundle: .module))
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(
-                isCommentComposerFocused && keyboardHeight > 0 ? .hidden : .automatic,
-                for: .bottomBar,
+            .animation(reduceMotion ? nil : .default, value: bannerConflict?.operationID)
+            // On the whole stack, so the content below glides along with the row.
+            .animation(
+                reduceMotion ? nil : .smooth(duration: 0.35),
+                value: BlockedByRow.Content(dependencies: viewModel.task.dependsOn),
             )
-            #endif
-            .modifier(TaskDetailLoading(viewModel: viewModel))
-            .task {
-                guard !hasFinishedBannerEntryDelay else { return }
-                // Let the detail's 450 ms entry slide settle before inserting the banner.
-                do {
-                    try await Task.sleep(for: .milliseconds(500))
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled else { return }
-                hasFinishedBannerEntryDelay = true
+            .padding(.horizontal, VikuSpacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(palette.pageBackground)
+        .contentShape(Rectangle())
+        .onTapGesture { focusedField = nil }
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            if viewModel.loadState.failureMessage == nil {
+                taskActionsToolbar
             }
-            #if os(iOS)
-            .onReceive(
-                NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification),
-            ) { notification in
-                let info = notification.userInfo
-                guard let endFrame = info?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-                      let duration = info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? TimeInterval
-                else { return }
-                let newHeight = max(0, UIScreen.main.bounds.height - endFrame.origin.y)
-                let animation: Animation? = reduceMotion ? nil : .easeInOut(duration: duration)
-                withAnimation(animation) {
-                    keyboardHeight = newHeight
-                }
-                if newHeight > 0, isCommentComposerFocused {
-                    withAnimation(animation) {
-                        proxy.scrollTo(Self.commentsAnchorID, anchor: .bottom)
+            if focusedField != nil {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        focusedField = nil
+                    } label: {
+                        Image(systemName: "checkmark")
+                            .fontWeight(.semibold)
                     }
+                    .accessibilityLabel(Text("Save", bundle: .module))
+                    .accessibilityIdentifier("taskDetail.finishEditing")
                 }
             }
-            #endif
-            .refreshable {
-                await viewModel.refresh()
-            }
-            .sheet(isPresented: $isShowingDueDatePicker) {
-                DueDatePickerSheet(initialDate: viewModel.task.dueDate) { newDate in
-                    Task { await viewModel.setDueDate(newDate) }
-                }
-                .vikuNativeSheetAppearance()
-            }
-            .sheet(item: $reminderSheet) { sheet in
-                switch sheet {
-                case .create:
-                    ReminderPickerSheet(
-                        initialReminder: nil,
-                        dueDate: viewModel.task.dueDate,
-                        onSave: { reminder in Task { await viewModel.addReminderFromDetail(reminder) } },
+            if let status = pendingSyncStatuses[SyncItemKey(kind: .task, id: viewModel.task.id)] {
+                ToolbarItem(placement: .primaryAction) {
+                    VikuPendingSyncIndicator(
+                        status: status,
+                        font: VikuFont.body,
+                        showsDetailsOnTap: true,
                     )
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button(
+                        viewModel.task.isDone
+                            ? String(localized: "Mark as Not Done", bundle: .module)
+                            : String(localized: "Mark as Done", bundle: .module),
+                        systemImage: viewModel.task.isDone ? "circle" : "checkmark.circle",
+                    ) {
+                        toggleDone()
+                    }
+                    Button {
+                        beginEditingDescription()
+                    } label: {
+                        Label {
+                            Text("Edit Description", bundle: .module)
+                        } icon: {
+                            Image(systemName: "pencil")
+                        }
+                    }
+                    Divider()
+                    DueDateMenu(
+                        currentDueDate: viewModel.task.dueDate,
+                        onSelect: { date in Task { await viewModel.setDueDate(date) } },
+                        onCustom: { isShowingDueDatePicker = true },
+                    )
+                    Divider()
+                    Button(String(localized: "Add Relation", bundle: .module), systemImage: "link") {
+                        addRelation()
+                    }
+                    Button(String(localized: "Add Attachment", bundle: .module), systemImage: "paperclip") {
+                        openAttachmentSources()
+                    }
+                    .disabled(viewModel.isAddingAttachment)
+                    Divider()
+                    Button(
+                        String(localized: "Duplicate Task", bundle: .module),
+                        systemImage: "plus.square.on.square",
+                    ) {
+                        isShowingDuplicateSheet = true
+                    }
+                    Button(String(localized: "Move to Project", bundle: .module), systemImage: "folder") {
+                        isShowingMovePicker = true
+                    }
+                    .disabled(viewModel.isMovingProject)
+                    Divider()
+                    // `role: .destructive` alone renders blue here, not red:
+                    // the tab bar's brand tint leaks into this menu and
+                    // overrides the role's tint, mirroring `ProjectTaskRow`'s
+                    // context menu in `Features/Projects`.
+                    Button(
+                        String(localized: "Delete Task", bundle: .module),
+                        systemImage: "trash",
+                        role: .destructive,
+                    ) {
+                        isShowingDeleteConfirmation = true
+                    }
+                    .tint(palette.semanticDanger)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityIdentifier("taskDetail.more")
+            }
+        }
+        .navigationTitle(Text("Task Details", bundle: .module))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(
+            isCommentComposerFocused ? .hidden : .automatic,
+            for: .bottomBar,
+        )
+        #endif
+        .modifier(TaskDetailLoading(viewModel: viewModel))
+        .task {
+            guard !hasFinishedBannerEntryDelay else { return }
+            // Let the detail's 450 ms entry slide settle before inserting the banner.
+            do {
+                try await Task.sleep(for: .milliseconds(500))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            hasFinishedBannerEntryDelay = true
+        }
+        .refreshable {
+            await viewModel.refresh()
+        }
+        .sheet(isPresented: $isShowingDueDatePicker) {
+            DueDatePickerSheet(initialDate: viewModel.task.dueDate) { newDate in
+                Task { await viewModel.setDueDate(newDate) }
+            }
+            .vikuNativeSheetAppearance()
+        }
+        .sheet(item: $reminderSheet) { sheet in
+            switch sheet {
+            case .create:
+                ReminderPickerSheet(
+                    initialReminder: nil,
+                    dueDate: viewModel.task.dueDate,
+                    onSave: { reminder in Task { await viewModel.addReminderFromDetail(reminder) } },
+                )
+                .vikuNativeSheetAppearance()
+            case .manage:
+                TaskRemindersSheet(viewModel: viewModel)
                     .vikuNativeSheetAppearance()
-                case .manage:
-                    TaskRemindersSheet(viewModel: viewModel)
-                        .vikuNativeSheetAppearance()
-                }
             }
-            .sheet(isPresented: $isShowingLabelPicker) {
-                LabelPickerSheet(
-                    taskLabels: viewModel.task.labels,
-                    allLabels: viewModel.allLabels,
-                    labelAliases: viewModel.labelCatalog.aliases,
-                    onLoad: { await viewModel.loadAllLabels() },
-                    onToggle: { label in Task { await viewModel.toggleLabel(label) } },
-                    onCreate: { title, hexColor in
-                        await viewModel.createAndAddLabel(title: title, hexColor: hexColor)
-                    },
-                )
-                .vikuNativeSheetAppearance()
-            }
-            .sheet(isPresented: $isShowingMovePicker) {
-                ProjectPickerSheet(
-                    title: String(localized: "Move to Project", bundle: .module),
-                    projects: viewModel.allProjects,
-                    selectedProjectID: nil,
-                    disablingSelectionOf: viewModel.task.projectID,
-                ) { project in
-                    guard let project else { return }
-                    Task { await viewModel.move(to: project) }
-                }
-                .vikuNativeSheetAppearance()
-                .task { await viewModel.loadAllProjects() }
-            }
-            .sheet(isPresented: $isShowingDuplicateSheet) {
-                DuplicateTaskSheetView(
-                    makeViewModel: { viewModel.makeDuplicateTaskViewModel() },
-                    onDuplicated: { task, project in
-                        // Reuses the same push path a tapped relation row takes.
-                        router.push(.taskDetail(task, project))
-                    },
-                )
-                .vikuNativeSheetAppearance()
-            }
-            .blockedCompletionConfirmation($blockedCompletion)
-            .confirmationDialog(
-                Text("This permanently deletes the task.", bundle: .module),
-                isPresented: $isShowingDeleteConfirmation,
-                titleVisibility: .visible,
-            ) {
-                Button(role: .destructive) {
-                    Task {
-                        if await viewModel.deleteTask() {
-                            dismiss()
-                        }
-                    }
-                } label: {
-                    Text("Delete Task", bundle: .module)
-                }
-                Button(role: .cancel) {} label: {
-                    Text("Cancel", bundle: .module)
-                }
-            }
-            .confirmationDialog(
-                Text("This permanently deletes the comment.", bundle: .module),
-                isPresented: Binding(
-                    get: { commentPendingDeletion != nil },
-                    set: {
-                        if !$0 {
-                            commentPendingDeletion = nil
-                        }
-                    },
-                ),
-                titleVisibility: .visible,
-                presenting: commentPendingDeletion,
-            ) { comment in
-                Button(role: .destructive) {
-                    Task { await viewModel.deleteComment(comment) }
-                } label: {
-                    Text("Delete Comment", bundle: .module)
-                }
-                Button(role: .cancel) {} label: {
-                    Text("Cancel", bundle: .module)
-                }
-            }
-            .sheet(
-                item: $descriptionPendingEdit,
-                onDismiss: { Task { await viewModel.refreshDescriptionDraft() } },
-                content: { session in
-                    EditDescriptionSheet(
-                        session: session,
-                        inlineImageLoader: viewModel.inlineImageLoader,
-                        currentDescription: { viewModel.task.description },
-                        checkImageUpload: viewModel.checkDescriptionImageUpload,
-                        uploadImage: viewModel.uploadDescriptionImage,
-                        hapticPresenter: viewModel.hapticPresenter,
-                        onSave: { draft, originalHTML in
-                            try await viewModel.saveDescriptionEdit(draft, replacing: originalHTML, for: session.taskID)
-                        },
-                    )
+        }
+        .sheet(isPresented: $isShowingLabelPicker) {
+            LabelPickerSheet(
+                taskLabels: viewModel.task.labels,
+                allLabels: viewModel.allLabels,
+                labelAliases: viewModel.labelCatalog.aliases,
+                onLoad: { await viewModel.loadAllLabels() },
+                onToggle: { label in Task { await viewModel.toggleLabel(label) } },
+                onCreate: { title, hexColor in
+                    await viewModel.createAndAddLabel(title: title, hexColor: hexColor)
                 },
             )
-            .task(id: viewModel.task.id) { await viewModel.refreshDescriptionDraft() }
-            .sheet(item: $commentPendingEdit) { session in
-                EditCommentSheet(session: session) { newText in
-                    await viewModel.editComment(session.comment, newText: newText)
+            .vikuNativeSheetAppearance()
+        }
+        .sheet(isPresented: $isShowingMovePicker) {
+            ProjectPickerSheet(
+                title: String(localized: "Move to Project", bundle: .module),
+                projects: viewModel.allProjects,
+                selectedProjectID: nil,
+                disablingSelectionOf: viewModel.task.projectID,
+            ) { project in
+                guard let project else { return }
+                Task { await viewModel.move(to: project) }
+            }
+            .vikuNativeSheetAppearance()
+            .task { await viewModel.loadAllProjects() }
+        }
+        .sheet(isPresented: $isShowingDuplicateSheet) {
+            DuplicateTaskSheetView(
+                makeViewModel: { viewModel.makeDuplicateTaskViewModel() },
+                onDuplicated: { task, project in
+                    // Reuses the same push path a tapped relation row takes.
+                    router.push(.taskDetail(task, project))
+                },
+            )
+            .vikuNativeSheetAppearance()
+        }
+        .blockedCompletionConfirmation($blockedCompletion)
+        .confirmationDialog(
+            Text("This permanently deletes the task.", bundle: .module),
+            isPresented: $isShowingDeleteConfirmation,
+            titleVisibility: .visible,
+        ) {
+            Button(role: .destructive) {
+                Task {
+                    if await viewModel.deleteTask() {
+                        dismiss()
+                    }
+                }
+            } label: {
+                Text("Delete Task", bundle: .module)
+            }
+            Button(role: .cancel) {} label: {
+                Text("Cancel", bundle: .module)
+            }
+        }
+        .confirmationDialog(
+            Text("This permanently deletes the comment.", bundle: .module),
+            isPresented: Binding(
+                get: { commentPendingDeletion != nil },
+                set: {
+                    if !$0 {
+                        commentPendingDeletion = nil
+                    }
+                },
+            ),
+            titleVisibility: .visible,
+            presenting: commentPendingDeletion,
+        ) { comment in
+            Button(role: .destructive) {
+                Task { await viewModel.deleteComment(comment) }
+            } label: {
+                Text("Delete Comment", bundle: .module)
+            }
+            Button(role: .cancel) {} label: {
+                Text("Cancel", bundle: .module)
+            }
+        }
+        .sheet(
+            item: $descriptionPendingEdit,
+            onDismiss: { Task { await viewModel.refreshDescriptionDraft() } },
+            content: { session in
+                EditDescriptionSheet(
+                    session: session,
+                    inlineImageLoader: viewModel.inlineImageLoader,
+                    currentDescription: { viewModel.task.description },
+                    checkImageUpload: viewModel.checkDescriptionImageUpload,
+                    uploadImage: viewModel.uploadDescriptionImage,
+                    hapticPresenter: viewModel.hapticPresenter,
+                    onSave: { draft, originalHTML in
+                        try await viewModel.saveDescriptionEdit(draft, replacing: originalHTML, for: session.taskID)
+                    },
+                )
+            },
+        )
+        .task(id: viewModel.task.id) { await viewModel.refreshDescriptionDraft() }
+        .sheet(item: $commentPendingEdit) { session in
+            EditCommentSheet(session: session) { newText in
+                await viewModel.editComment(session.comment, newText: newText)
+            }
+            .vikuNativeSheetAppearance()
+        }
+        // Description and comments both render rich text; their embedded
+        // images load through the screen's loader and open in QuickLook.
+        .richTextImageLoader(viewModel.inlineImageLoader)
+        .onRichTextImageTap(openInlineImage)
+        .modifier(
+            AttachmentActionsModifier(
+                viewModel: viewModel,
+                pendingDeletion: $attachmentPendingDeletion,
+                previewURL: $attachmentPreviewURL,
+            ),
+        )
+        .modifier(
+            AttachmentSourceModifier(
+                isChoosingAttachmentSource: $isChoosingAttachmentSource,
+                onPick: viewModel.prepareAttachment,
+                onReadFailure: viewModel.reportAttachmentReadFailure,
+            ),
+        )
+        .sheet(item: $relationEditStep) { step in
+            switch step {
+            case let .pickKind(task):
+                RelationKindPickerSheet { kind in
+                    relationEditStep = .pickTask(task, kind)
                 }
                 .vikuNativeSheetAppearance()
+            case let .pickTask(_, kind):
+                RelationTaskPickerSheet(
+                    kind: kind,
+                    sourceTask: viewModel.task,
+                    results: viewModel.relationSearchResults,
+                    projectTitle: { candidate in viewModel.projectTitle(forProjectID: candidate.projectID) },
+                    onAppear: {
+                        await viewModel.loadAllProjects()
+                        await viewModel.loadRelationSuggestions()
+                    },
+                    onSearch: { query in await viewModel.searchTasksForRelation(query: query) },
+                    onSelect: { candidate in
+                        let relation = TaskRelation(
+                            id: candidate.id, title: candidate.title,
+                            isDone: candidate.isDone, projectID: candidate.projectID,
+                        )
+                        Task { await viewModel.addRelation(relation, kind: kind) }
+                        relationEditStep = nil
+                    },
+                    onCreateNew: { query in
+                        let quickAddViewModel = viewModel.makeQuickAddTaskViewModel(
+                            prefilledTitle: query, relationKind: kind,
+                        )
+                        presentedInlineQuickAdd = PresentedInlineQuickAdd(viewModel: quickAddViewModel)
+                        relationEditStep = nil
+                    },
+                )
+                .vikuNativeSheetAppearance()
             }
-            // Description and comments both render rich text; their embedded
-            // images load through the screen's loader and open in QuickLook.
-            .richTextImageLoader(viewModel.inlineImageLoader)
-            .onRichTextImageTap(openInlineImage)
-            .modifier(
-                AttachmentActionsModifier(
-                    viewModel: viewModel,
-                    pendingDeletion: $attachmentPendingDeletion,
-                    previewURL: $attachmentPreviewURL,
-                ),
-            )
-            .modifier(
-                AttachmentSourceModifier(
-                    isChoosingAttachmentSource: $isChoosingAttachmentSource,
-                    onPick: viewModel.prepareAttachment,
-                    onReadFailure: viewModel.reportAttachmentReadFailure,
-                ),
-            )
-            .sheet(item: $relationEditStep) { step in
-                switch step {
-                case let .pickKind(task):
-                    RelationKindPickerSheet { kind in
-                        relationEditStep = .pickTask(task, kind)
-                    }
-                    .vikuNativeSheetAppearance()
-                case let .pickTask(_, kind):
-                    RelationTaskPickerSheet(
-                        kind: kind,
-                        sourceTask: viewModel.task,
-                        results: viewModel.relationSearchResults,
-                        projectTitle: { candidate in viewModel.projectTitle(forProjectID: candidate.projectID) },
-                        onAppear: {
-                            await viewModel.loadAllProjects()
-                            await viewModel.loadRelationSuggestions()
-                        },
-                        onSearch: { query in await viewModel.searchTasksForRelation(query: query) },
-                        onSelect: { candidate in
-                            let relation = TaskRelation(
-                                id: candidate.id, title: candidate.title,
-                                isDone: candidate.isDone, projectID: candidate.projectID,
-                            )
-                            Task { await viewModel.addRelation(relation, kind: kind) }
-                            relationEditStep = nil
-                        },
-                        onCreateNew: { query in
-                            let quickAddViewModel = viewModel.makeQuickAddTaskViewModel(
-                                prefilledTitle: query, relationKind: kind,
-                            )
-                            presentedInlineQuickAdd = PresentedInlineQuickAdd(viewModel: quickAddViewModel)
-                            relationEditStep = nil
-                        },
-                    )
-                    .vikuNativeSheetAppearance()
-                }
-            }
-            .sheet(item: $presentedInlineQuickAdd) { presented in
-                QuickAddSheetView(viewModel: presented.viewModel)
-                    .vikuNativeSheetAppearance()
-            }
-            .onChange(of: focusedField) { previous, current in
-                if previous == .title, current != .title {
-                    commitTitleEdit()
-                }
+        }
+        .sheet(item: $presentedInlineQuickAdd) { presented in
+            QuickAddSheetView(viewModel: presented.viewModel)
+                .vikuNativeSheetAppearance()
+        }
+        .onChange(of: focusedField) { previous, current in
+            if previous == .title, current != .title {
+                commitTitleEdit()
             }
         }
     }
@@ -727,7 +691,6 @@ public struct TaskDetailView: View {
             onReviewConflict: { router.push(.commentConflict(operationID: $0.operationID)) },
             isComposerFocused: $isCommentComposerFocused,
         )
-        .id(Self.commentsAnchorID)
     }
 
     @ViewBuilder
