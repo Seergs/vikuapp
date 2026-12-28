@@ -16,6 +16,8 @@ import VikunjaCore
 /// `ProjectNode` tree) still travel through a feature-local `Route` enum on the
 /// same stack — see `Router`.
 public enum AppRoute: Hashable, Sendable {
+    /// Sets up a new connection starting with the server address.
+    case addConnection
     /// The index of bundled guides, available without connectivity.
     case documentationIndex
     /// Bundled documentation, identified independently of language and title.
