@@ -117,6 +117,11 @@ public struct TaskDetailView: View {
                     }
                 }
                 .animation(reduceMotion ? nil : .default, value: bannerConflict?.operationID)
+                // On the whole stack, so the content below glides along with the row.
+                .animation(
+                    reduceMotion ? nil : .smooth(duration: 0.35),
+                    value: BlockedByRow.Content(dependencies: viewModel.task.dependsOn),
+                )
                 .padding(.horizontal, VikuSpacing.md)
                 .padding(.bottom, keyboardHeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -678,6 +683,7 @@ public struct TaskDetailView: View {
         if let content = BlockedByRow.Content(dependencies: task.dependsOn) {
             BlockedByRow(content: content, onOpen: openRelation)
                 .padding(.top, VikuSpacing.xs)
+                .transition(.opacity)
         }
 
         descriptionRow(task: task)
