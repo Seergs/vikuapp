@@ -15,9 +15,8 @@ public struct WhatsNewMainView: View {
     /// this inside a `.sheet`/`.fullScreenCover` must still only ever call
     /// `makeViewModel()` once per sheet presentation. Building it directly
     /// inside that modifier's closure instead (skipping this `@State`
-    /// factory pattern) is exactly the bug `ConnectionsListView`/
-    /// `InstanceSetupView` already had to work around: SwiftUI can silently
-    /// discard and rebuild the view model on an unrelated re-render.
+    /// factory pattern) is exactly the bug `ConnectionsListView`
+    /// already had to work around: SwiftUI can silently discard and rebuild the view model on an unrelated re-render.
     public init(makeViewModel: @escaping () -> WhatsNewMainViewModel) {
         _viewModel = State(initialValue: makeViewModel())
     }
