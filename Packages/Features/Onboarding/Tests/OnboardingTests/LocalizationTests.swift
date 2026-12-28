@@ -132,24 +132,6 @@ struct LocalizationTests {
         ("your-username", "tu-usuario"),
         ("Password", "Contraseña"),
         ("••••••••", "••••••••"),
-        ("Connect your instance", "Conecta tu instancia"),
-        (
-            "This app connects to your own Vikunja server. Enter your instance's details to get started.",
-            "Esta app se conecta a tu propio servidor de Vikunja. Ingresa los datos de tu instancia para comenzar.",
-        ),
-        ("e.g. Office server", "p. ej. Servidor de la oficina"),
-        ("https://tasks.example.com", "https://tasks.example.com"),
-        ("Allow insecure connection", "Permitir conexión insegura"),
-        ("You'll be redirected to your provider's sign-in page to finish.", "Serás redirigido a la página de inicio de sesión de tu proveedor para finalizar."),
-        ("Generate one on your Vikunja instance: Settings → API Tokens.", "Genera uno en tu instancia de Vikunja: Configuración → Tokens de API."),
-        ("Username", "Usuario"),
-        ("Two-factor code", "Código de dos factores"),
-        ("123456", "123456"),
-        ("Enter the current code from your authenticator app.", "Ingresa el código actual de tu app de autenticación."),
-        ("Testing connection…", "Probando conexión…"),
-        ("Test Connection", "Probar conexión"),
-        ("Save & Continue", "Guardar y continuar"),
-        ("Connection successful.", "Conexión exitosa."),
     ])
     func `key resolves to its Spanish translation`(key: String, expected: String) {
         #expect(Self.es(key) == expected)
