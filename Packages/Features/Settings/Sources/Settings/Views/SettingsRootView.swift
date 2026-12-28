@@ -124,7 +124,7 @@ public struct SettingsRootView: View {
             case .quickAddMagic:
                 QuickAddMagicPickerView(syntaxStore: quickAddSyntaxStore)
             case .connections:
-                ConnectionsListView(makeViewModel: makeConnectionsListViewModel, router: router)
+                ConnectionsListView(makeViewModel: makeConnectionsListViewModel)
             case let .connectionForm(mode):
                 ConnectionFormView(makeViewModel: { makeConnectionFormViewModel(mode) }, router: router)
             case .manageLabels:

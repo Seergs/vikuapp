@@ -137,7 +137,7 @@ struct MainTabView: View {
                         taskSortStore: container.taskSortStore,
                         favoritesPreference: container.todayFavoritesPreference,
                     )
-                    .appDestinations(container: container, account: account)
+                    .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
                     .background { TabBarEntrance() }
                 }
                 .environment(homeRouter)
@@ -163,7 +163,7 @@ struct MainTabView: View {
                             container.makeRenameFilterViewModel(project: project, account: account)
                         },
                     )
-                    .appDestinations(container: container, account: account)
+                    .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
                 }
                 .environment(projectsRouter)
             }
@@ -171,7 +171,7 @@ struct MainTabView: View {
             Tab(AppTab.calendar.title, systemImage: AppTab.calendar.systemImage, value: .calendar) {
                 NavigationStack(path: $calendarRouter.path) {
                     CalendarRootView(viewModel: calendarViewModel)
-                        .appDestinations(container: container, account: account)
+                        .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
                 }
                 .environment(calendarRouter)
             }
@@ -218,7 +218,7 @@ struct MainTabView: View {
                             container.makeHomeSelectionSettingsViewModel(account: account)
                         },
                     )
-                    .appDestinations(container: container, account: account)
+                    .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
                 }
                 .environment(settingsRouter)
             }
@@ -226,7 +226,7 @@ struct MainTabView: View {
             Tab(value: AppTab.search, role: .search) {
                 NavigationStack(path: $searchRouter.path) {
                     SearchRootView(viewModel: searchViewModel)
-                        .appDestinations(container: container, account: account)
+                        .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
                 }
                 .environment(searchRouter)
             }
@@ -330,7 +330,9 @@ struct MainTabView: View {
             )
         }
         .sheet(item: $taskConflictPresentation.request) { request in
-            ConflictResolutionSheet(request: request, container: container, account: account)
+            ConflictResolutionSheet(
+                request: request, container: container, account: account, onAccountsChanged: onAccountsChanged,
+            )
         }
         .sheet(item: $relatedTaskPresentation.request) { request in
             QuickAddSheetView(viewModel: request.viewModel)
@@ -343,7 +345,7 @@ struct MainTabView: View {
     /// Hosted by UIKit, so it carries the environment the tab shell would
     /// otherwise pass down implicitly.
     private func taskDetailCover(_ flow: TaskDetailPresentation.Flow) -> some View {
-        TaskDetailCover(flow: flow, container: container, account: account) {
+        TaskDetailCover(flow: flow, container: container, account: account, onAccountsChanged: onAccountsChanged) {
             taskDetailPresentation.flow = nil
         }
         .modifier(sessionExpiryAlert(isActive: true))

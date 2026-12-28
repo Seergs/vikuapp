@@ -15,6 +15,7 @@ final class UITestApp {
         case longDescriptionEditor
         case delayedDescriptionImage
         case oidcOnly
+        case oauthServer
     }
 
     struct Presentation {

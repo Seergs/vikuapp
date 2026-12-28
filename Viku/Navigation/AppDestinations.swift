@@ -1,4 +1,5 @@
 import Kanban
+import Onboarding
 import Projects
 import SwiftUI
 import Tasks
@@ -94,16 +95,22 @@ final class RelatedTaskPresentation {
 
 /// Resolves cross-feature navigation in the tab stacks and task detail cover.
 extension View {
-    func appDestinations(container: AppContainer, account: InstanceAccount) -> some View {
+    func appDestinations(
+        container: AppContainer, account: InstanceAccount, onAccountsChanged: @escaping () -> Void,
+    ) -> some View {
         navigationDestination(for: AppRoute.self) { route in
-            appDestination(route, container: container, account: account)
+            appDestination(route, container: container, account: account, onAccountsChanged: onAccountsChanged)
         }
     }
 }
 
 @ViewBuilder
-private func appDestination(_ route: AppRoute, container: AppContainer, account: InstanceAccount) -> some View {
+private func appDestination(
+    _ route: AppRoute, container: AppContainer, account: InstanceAccount, onAccountsChanged: @escaping () -> Void,
+) -> some View {
     switch route {
+    case .addConnection:
+        AddConnectionDestination(container: container, onAccountsChanged: onAccountsChanged)
     case .documentationIndex:
         DocumentationIndexView()
     case let .documentationArticle(id):
@@ -129,6 +136,23 @@ private func appDestination(_ route: AppRoute, container: AppContainer, account:
     }
 }
 
+private struct AddConnectionDestination: View {
+    let container: AppContainer
+    let onAccountsChanged: () -> Void
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        OnboardingFlowView(
+            clientFactory: container.clientFactory,
+            snapshotProvider: container.syncCoordinator,
+            accountStore: container.accountStore,
+            makeSignInViewModel: container.makeInstanceSetupViewModel,
+            appRouter: router,
+            onLeave: onAccountsChanged,
+        )
+    }
+}
+
 /// Holds its view model in `@State` for the same reason as `TaskDetailDestination`.
 private struct RelatedTaskDestination: View {
     @State private var viewModel: QuickAddTaskViewModel
@@ -146,6 +170,7 @@ struct TaskDetailCover: View {
     let flow: TaskDetailPresentation.Flow
     let container: AppContainer
     let account: InstanceAccount
+    let onAccountsChanged: () -> Void
     let onClose: () -> Void
     @Environment(\.vikuPalette) private var palette
 
@@ -153,7 +178,7 @@ struct TaskDetailCover: View {
         @Bindable var router = flow.router
         @Bindable var conflicts = flow.conflicts
         NavigationStack(path: $router.path) {
-            appDestination(flow.root, container: container, account: account)
+            appDestination(flow.root, container: container, account: account, onAccountsChanged: onAccountsChanged)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(action: onClose) {
@@ -164,7 +189,7 @@ struct TaskDetailCover: View {
                         .accessibilityIdentifier("taskDetail.close")
                     }
                 }
-                .appDestinations(container: container, account: account)
+                .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
         }
         .environment(router)
         // Presented above the tab view, so it doesn't inherit its brand tint.
@@ -172,7 +197,9 @@ struct TaskDetailCover: View {
         .toastHost(container.toastCenter)
         // The tab shell's sheet can't present over this UIKit-hosted cover.
         .sheet(item: $conflicts.request) { request in
-            ConflictResolutionSheet(request: request, container: container, account: account)
+            ConflictResolutionSheet(
+                request: request, container: container, account: account, onAccountsChanged: onAccountsChanged,
+            )
         }
     }
 }
@@ -181,9 +208,10 @@ struct ConflictResolutionSheet: View {
     let request: TaskConflictPresentation.Request
     let container: AppContainer
     let account: InstanceAccount
+    let onAccountsChanged: () -> Void
 
     var body: some View {
-        appDestination(request.route, container: container, account: account)
+        appDestination(request.route, container: container, account: account, onAccountsChanged: onAccountsChanged)
             .toastHost(container.toastCenter)
             .vikuNativeSheetAppearance()
     }
