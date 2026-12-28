@@ -2993,6 +2993,16 @@
         }
       }
     },
+    "Start over from the first launch" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empieza de nuevo desde el primer inicio"
+          }
+        }
+      }
+    },
     "Status" : {
       "localizations" : {
         "es" : {
@@ -3213,6 +3223,16 @@
         }
       }
     },
+    "This removes every connection and any unsynced changes from this device. Your tasks stay on the server." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminarán de este dispositivo todas las conexiones y los cambios sin sincronizar. Tus tareas seguirán en el servidor."
+          }
+        }
+      }
+    },
     "This removes the webhooks Viku created on your Vikunja instance." : {
       "localizations" : {
         "es" : {
@@ -3359,6 +3379,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sincronización pendiente"
+          }
+        }
+      }
+    },
+    "Remove All Connections" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar todas las conexiones"
           }
         }
       }

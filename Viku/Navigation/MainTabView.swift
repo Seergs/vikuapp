@@ -184,6 +184,10 @@ struct MainTabView: View {
                         networkLoggingStore: container.devToolsCenter,
                         whatsNewSeenVersionStore: container.whatsNewSeenVersionStore,
                         onPreviewOnboarding: onPreviewOnboarding,
+                        onRemoveAllConnections: {
+                            await container.removeAllConnections()
+                            onAccountsChanged()
+                        },
                         makeConnectionsListViewModel: {
                             container.makeConnectionsListViewModel(onActiveAccountChanged: onAccountsChanged)
                         },
