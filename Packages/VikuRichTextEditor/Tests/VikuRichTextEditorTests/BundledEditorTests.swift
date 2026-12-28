@@ -328,6 +328,27 @@ struct BundledEditorTests {
         #expect(try state(formatPanelOpen: false, codeBlock: "null").toolbarMode == .text)
     }
 
+    @Test
+    func `list actions are available in paragraphs and unavailable in headings`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        for (html, expected) in [("<p>Text</p>", true), ("<h2>Title</h2>", false), ("<ul><li>Item</li></ul>", true)] {
+            let json = try await host.run("""
+            const messages = [];
+            window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } };
+            const bridge = window.editorBridge;
+            bridge.configure(configuration);
+            bridge.loadDocument(html, documentID);
+            bridge.editor.commands.setTextSelection(html.startsWith('<ul>') ? 3 : 1);
+            return JSON.stringify(messages.at(-1));
+            """, arguments: Self.configuration.arguments.merging(
+                ["html": html, "documentID": UUID().uuidString],
+            ) { $1 })
+            let state = try JSONDecoder().decode(TiptapEditorState.self, from: Data(json.utf8))
+            #expect(state.canUseLists == expected, "\(html)")
+        }
+    }
+
     @Test(arguments: [false, true], [false, true])
     func `a viewport or floating toolbar change reveals a covered caret once per focus`(
         usesFloatingToolbar: Bool,
@@ -521,11 +542,11 @@ struct BundledEditorTests {
             paddedMarkers: columnMarker.width === '28px' && rowMarker.height === '28px',
             roundedMarkers: columnMarker.borderRadius === '10px' && rowMarker.borderRadius === '10px',
             roundedGrid: parseFloat(tableStyle.borderRadius) > 0 && tableStyle.clipPath.includes('round') &&
-                tableStyle.borderSpacing === '1px' &&
-                gridBorder > 0 && gridBorder <= 1 && tableStyle.borderTopColor === tableStyle.backgroundColor,
+                getComputedStyle(cell.closest('tbody')).clipPath.includes('round') &&
+                tableStyle.borderSpacing === '1px' && gridBorder > 0 && gridBorder <= 1 &&
+                tableStyle.borderTopColor === tableStyle.backgroundColor,
             compact: parseFloat(cellStyle.paddingTop) < parseFloat(cellStyle.paddingLeft) &&
-                cellStyle.paddingTop === '3px' && paragraphStyle.marginTop === '0px' &&
-                paragraphStyle.marginBottom === '0px',
+                cellStyle.paddingTop === '3px' && paragraphStyle.marginBlock === '0px',
             customColorPreserved: getComputedStyle(coloredCell).backgroundColor === 'rgb(224, 49, 49)',
         };
         return Object.values(checks).every(Boolean) ? 'verified' : JSON.stringify({checks, body, header, border});

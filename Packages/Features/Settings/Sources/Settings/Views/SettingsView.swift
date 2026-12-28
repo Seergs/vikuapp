@@ -14,6 +14,7 @@ struct SettingsView: View {
     let activeAccountName: String
     let activeAccountHost: String
     let themeStore: AppThemeStoring
+    let todayFavoritesPreference: TodayFavoritesPreference
     let quickAddSyntaxStore: QuickAddSyntaxStore
     let badgeViewModel: AppIconBadgeViewModel
     let defaultProjectViewModel: DefaultProjectSettingsViewModel
@@ -65,6 +66,17 @@ struct SettingsView: View {
                 if badgeViewModel.isPermissionDenied {
                     badgeDeniedBanner
                 }
+
+                Toggle(isOn: Binding(
+                    get: { todayFavoritesPreference.showsFavoritesInToday },
+                    set: { todayFavoritesPreference.showsFavoritesInToday = $0 },
+                )) {
+                    HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
+                        SettingsRowIcon(systemName: "star")
+                        Text("Show Favorites in Today", bundle: .module)
+                    }
+                }
+                .accessibilityIdentifier("settings.todayFavorites")
 
             } header: {
                 Text("General", bundle: .module)
@@ -529,7 +541,6 @@ struct SettingsRowIcon: View {
 
 /// Not file-private: `AboutView` uses the same list styling.
 extension View {
-    @ViewBuilder
     func settingsListStyle() -> some View {
         #if os(iOS)
         listStyle(.insetGrouped)

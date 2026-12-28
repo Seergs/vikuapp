@@ -312,6 +312,7 @@ li[data-type="taskItem"] > label > input[type="checkbox"]:focus-visible {
 table {
   --table-grid: color-mix(in srgb, var(--text) 13%, var(--card));
   --table-radius: calc(var(--radius) / 2);
+  --table-inner-radius: calc(var(--table-radius) - 1.5px);
   width: 100%;
   border-collapse: separate;
   border-spacing: 1px;
@@ -320,6 +321,8 @@ table {
   clip-path: inset(0 round var(--table-radius));
   background-color: var(--table-grid);
 }
+/* Round the cells inside the grid line, so square cells cannot cover it at the corners. */
+tbody { clip-path: inset(1px round var(--table-inner-radius)); }
 th, td {
   /* Keep words in the column's intrinsic width, with a fallback for oversized tokens. */
   overflow-wrap: break-word;
@@ -333,6 +336,10 @@ th {
   font-weight: 500;
 }
 .tiptap.ProseMirror-focused .focused-table-cell { box-shadow: inset 0 0 0 2px var(--brand); }
+tr:first-child > .focused-table-cell:first-child { border-top-left-radius: var(--table-inner-radius); }
+tr:first-child > .focused-table-cell:last-child { border-top-right-radius: var(--table-inner-radius); }
+tr:last-child > .focused-table-cell:first-child { border-bottom-left-radius: var(--table-inner-radius); }
+tr:last-child > .focused-table-cell:last-child { border-bottom-right-radius: var(--table-inner-radius); }
 /* Bound the intrinsic width of cell content while allowing the table itself to scroll. */
 :is(th, td) > * { max-inline-size: 14em; }
 :is(th, td) > p:first-child { margin-block-start: 0; }

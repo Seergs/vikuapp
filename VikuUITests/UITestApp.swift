@@ -8,6 +8,7 @@ final class UITestApp {
         case unauthenticated
         case cached
         case empty
+        case todayFavorites
         case multiAccount
         case capabilityLimited
         case descriptionEditor

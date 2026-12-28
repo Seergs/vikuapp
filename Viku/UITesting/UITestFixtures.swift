@@ -7,6 +7,7 @@ nonisolated enum UITestScenario: String, Codable {
     case unauthenticated
     case cached
     case empty
+    case todayFavorites
     case multiAccount
     case capabilityLimited
     case descriptionEditor
@@ -58,6 +59,8 @@ nonisolated enum UITestFixtures {
     """
 
     static let navigationLabel = Label(id: 1, title: "UI Test Navigation", hexColor: "4986A2")
+    static let favoritesProject = Project(id: -1, title: "Favorites")
+    static let favoriteTaskIDs: Set<Int> = [1, 2, 3, 4, 5]
     static let savedFilterProject = Project(id: -2, title: "UI Test Saved Filter")
 
     static func tasks(secondInstance: Bool, scenario: UITestScenario) -> [VikunjaTask] {
@@ -67,6 +70,18 @@ nonisolated enum UITestFixtures {
         let noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: now) ?? now
         if secondInstance {
             return [VikunjaTask(id: 1, title: "UI Test: Second account task", dueDate: noon, projectID: 1)]
+        }
+        if scenario == .todayFavorites {
+            return [
+                VikunjaTask(id: 1, title: "UI Test: Plan today", dueDate: noon, projectID: 1),
+                VikunjaTask(
+                    id: 2, title: "UI Test: Review overdue",
+                    dueDate: calendar.date(byAdding: .day, value: -1, to: noon), projectID: 1,
+                ),
+                VikunjaTask(id: 3, title: "UI Test: Undated favorite", projectID: 1),
+                VikunjaTask(id: 4, title: "UI Test: Another favorite", projectID: 1),
+                VikunjaTask(id: 5, title: "UI Test: Completed favorite", isDone: true, projectID: 1),
+            ]
         }
         let agenda = """
         <ul data-type="taskList">

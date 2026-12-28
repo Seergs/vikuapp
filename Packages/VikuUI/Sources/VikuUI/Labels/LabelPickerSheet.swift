@@ -216,7 +216,7 @@ private struct CreateLabelCard: View {
 
             HStack(spacing: VikuSpacing.sm) {
                 Circle()
-                    .fill(Color(vikuHex: pickedColor) ?? palette.brand)
+                    .fill(Color(vikuMutedHex: pickedColor) ?? palette.brand)
                     .frame(width: 12, height: 12)
                 Text(verbatim: "\"\(title)\"")
                     .font(.system(size: 15, weight: .semibold))
@@ -226,7 +226,7 @@ private struct CreateLabelCard: View {
             HStack(spacing: VikuSpacing.sm) {
                 ForEach(VikuColor.SwatchPalette.labelSwatches, id: \.self) { swatch in
                     Circle()
-                        .fill(Color(vikuHex: swatch) ?? palette.brand)
+                        .fill(Color(vikuMutedHex: swatch) ?? palette.brand)
                         .frame(width: 24, height: 24)
                         .overlay {
                             if swatch == pickedColor {

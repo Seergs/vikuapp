@@ -245,6 +245,7 @@ final class TaskDescriptionEditorTests: XCTestCase {
         XCTAssertTrue(firstLine.waitForExistence(timeout: 5))
         firstLine.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Hide Keyboard"].waitForExistence(timeout: 5))
+        let originalY = firstLine.frame.minY
         webView.textViews.firstMatch.typeText("!")
 
         let status = app.staticTexts["descriptionEditor.draftStatus"]
@@ -254,6 +255,7 @@ final class TaskDescriptionEditorTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(editedLine.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertGreaterThanOrEqual(editedLine.frame.minY, status.frame.maxY)
+        XCTAssertEqual(editedLine.frame.minY, originalY, accuracy: 1)
     }
 
     func testTappingDescriptionOpensSheetWithExplicitCancelAndSave() {

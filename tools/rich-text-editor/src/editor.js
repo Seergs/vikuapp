@@ -389,7 +389,7 @@ function installImageScrollAnchor(editor, getBottomOcclusion) {
   }
 }
 
-function installCodeKeyboard(editor, refreshNativeKeyboard) {
+function installKeyboardUpdates(editor, refreshNativeKeyboard) {
   const view = editor.view
   const input = view.dom
   const traits = { autocorrect: 'off', autocapitalize: 'off', spellcheck: 'false', writingsuggestions: 'false' }
@@ -402,9 +402,15 @@ function installCodeKeyboard(editor, refreshNativeKeyboard) {
   input.addEventListener('focus', ignoreTransientFocus, true)
   input.addEventListener('blur', ignoreTransientFocus, true)
 
-  function update() {
-    const nextInCode = view.state.selection.$head.parent.type.name === 'codeBlock'
-    if (nextInCode === inCode || view.composing) return
+  function update(convertedShortcut = false) {
+    if (view.composing) return
+    const { empty, $head } = view.state.selection
+    const nextInCode = $head.parent.type.name === 'codeBlock'
+    const changesTraits = nextInCode !== inCode
+    // Typing "# " turns off Shift before the marker is removed. iOS does not notice that the
+    // caret is back at the start of a block, so it would leave the first letter in lowercase.
+    const restartsBlock = convertedShortcut && empty && $head.parentOffset === 0
+    if (!changesTraits && !restartsBlock) return
     inCode = nextInCode
     for (const [name, value] of Object.entries(traits)) {
       if (inCode) input.setAttribute(name, value)
@@ -412,8 +418,8 @@ function installCodeKeyboard(editor, refreshNativeKeyboard) {
     }
     if (!refreshNativeKeyboard || !view.hasFocus()) return
 
-    // WebKit reads keyboard traits when the focused element changes. A
-    // synchronous focus transfer keeps the keyboard open and preserves selection.
+    // WebKit reads keyboard traits and capitalization when the focused element changes.
+    // A synchronous focus transfer keeps the keyboard open and preserves selection.
     const target = input.ownerDocument.createElement('input')
     target.tabIndex = -1
     target.setAttribute('aria-hidden', 'true')
@@ -534,7 +540,7 @@ export function mountEditor(configuration) {
       editor.view.focus()
     })
   }
-  const updateCodeKeyboard = installCodeKeyboard(editor, configuration.refreshNativeKeyboard)
+  const updateKeyboard = installKeyboardUpdates(editor, configuration.refreshNativeKeyboard)
   input.setAttribute('aria-label', configuration.editorLabel)
   input.setAttribute('role', 'textbox')
   input.setAttribute('aria-multiline', 'true')
@@ -653,7 +659,7 @@ export function mountEditor(configuration) {
       editor.view.updateState(EditorState.create({
         schema: editor.schema, doc: editor.state.doc, plugins: editor.state.plugins,
       }))
-      updateCodeKeyboard()
+      updateKeyboard()
       updatePlaceholderVisibility()
       originalHTML = html
       originalDocument = editor.state.doc
@@ -815,7 +821,10 @@ export function mountEditor(configuration) {
     return result
   }
   editor.on('transaction', ({ transaction }) => {
-    updateCodeKeyboard()
+    // Tiptap tags applied input rules for undo. Imports, paste rules, and
+    // formatting commands do not carry that tag.
+    const convertedShortcut = editor.state.plugins.some(plugin => plugin.spec.isInputRules && transaction.getMeta(plugin))
+    updateKeyboard(convertedShortcut)
     if (!transaction.docChanged) {
       publish()
       return
@@ -823,11 +832,7 @@ export function mountEditor(configuration) {
     if (documentID === null || transitioningDocumentID !== null || !editor.isEditable) return
 
     let action = transaction.getMeta('editorFeedback')
-    // Tiptap tags applied input rules for undo. Imports, paste rules, and
-    // formatting commands do not carry that tag.
-    if (!action && editor.state.plugins.some(plugin => plugin.spec.isInputRules && transaction.getMeta(plugin))) {
-      action = 'markdownShortcutConverted'
-    }
+    if (!action && convertedShortcut) action = 'markdownShortcutConverted'
     if (action) window.webkit?.messageHandlers?.editorFeedback?.postMessage({ documentID, action })
   })
   editor.on('focus', () => {

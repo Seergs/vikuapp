@@ -134,7 +134,8 @@ public actor SyncEngine {
     /// own successful response; a completed create becomes an update.
     static func completePush(
         _ sent: MutationQueueRecord, updatedAt: Date?, task: VikunjaTask? = nil,
-        projectFields: ProjectEditableFields? = nil, labelFields: LabelEditableFields? = nil, db: Database,
+        projectFields: ProjectEditableFields? = nil, labelFields: LabelEditableFields? = nil,
+        commentText: String? = nil, db: Database,
     ) throws {
         guard var current = try MutationQueueRecord.fetchOne(db, key: sent.id),
               current.taskUnavailable != true else { return }
@@ -168,6 +169,11 @@ public actor SyncEngine {
             current.payload = try encodePayload(LabelCreateOrUpdatePayload(
                 title: rebased.title, hexColor: rebased.hexColor, baseFields: labelFields,
             ))
+        }
+        if current.entityType == .comment, let commentText,
+           var payload = try decode(TaskCommentUpdatePayload.self, from: current.payload) {
+            payload.baseText = commentText
+            current.payload = try encodePayload(payload)
         }
         if current.entityType == .task,
            var payload = try decode(TaskCreateOrUpdatePayload.self, from: current.payload) {

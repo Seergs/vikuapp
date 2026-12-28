@@ -30,6 +30,7 @@ struct LocalizationTests {
     }
 
     @Test(arguments: [
+        ("Show Favorites in Today", "Mostrar favoritos en Hoy"),
         ("Automatic", "Automático"),
         ("Sign in again", "Iniciar sesión de nuevo"),
         (

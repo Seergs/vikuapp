@@ -55,6 +55,9 @@ public struct PendingSyncOperation: Identifiable, Hashable, Sendable {
     /// A conflicted task edit that can be settled field by field with
     /// `TaskConflictResolving`.
     public let canResolveTaskConflict: Bool
+    /// A conflicted comment edit that can be settled with
+    /// `TaskCommentConflictResolving`.
+    public let canResolveCommentConflict: Bool
     public let unavailableTaskChanges: [UnavailableTaskChange]?
     public let retryCount: Int
     /// Technical detail from the last failure, or the legacy stored error.
@@ -72,6 +75,7 @@ public struct PendingSyncOperation: Identifiable, Hashable, Sendable {
         canRecoverKanbanCreation: Bool = false,
         canDiscardConflict: Bool = false,
         canResolveTaskConflict: Bool = false,
+        canResolveCommentConflict: Bool = false,
         unavailableTaskChanges: [UnavailableTaskChange]? = nil,
         retryCount: Int = 0,
         diagnosticDetails: String? = nil,
@@ -87,6 +91,7 @@ public struct PendingSyncOperation: Identifiable, Hashable, Sendable {
         self.canRecoverKanbanCreation = canRecoverKanbanCreation
         self.canDiscardConflict = canDiscardConflict
         self.canResolveTaskConflict = canResolveTaskConflict
+        self.canResolveCommentConflict = canResolveCommentConflict
         self.unavailableTaskChanges = unavailableTaskChanges
         self.retryCount = retryCount
         self.diagnosticDetails = diagnosticDetails

@@ -32,6 +32,9 @@ public enum AppRoute: Hashable, Sendable {
     /// The field-by-field resolution of a conflicted task edit, identified by
     /// its queued operation. Presented above the current screen.
     case taskConflict(operationID: Int64)
+    /// The resolution of a conflicted comment edit, identified by its queued
+    /// operation. Presented above the current screen.
+    case commentConflict(operationID: Int64)
     /// Quick Add for a new task that will be linked to an existing one.
     /// Presented above the current screen.
     case createRelatedTask(RelatedTaskDraft)

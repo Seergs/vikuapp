@@ -35,6 +35,7 @@ nonisolated struct UITestClientFactory: InstanceClientFactoryProtocol {
                 tasks: tasks,
                 projects: UITestProjectRepository(
                     directory: path, seed: resetsState, secondInstance: index == 1,
+                    includesFavorites: scenario == .todayFavorites,
                     conditions: conditions, baseURL: account.baseURL,
                 ),
                 auxiliary: UITestAuxiliaryRepository(tasks: tasks, allowsFixtureSignIn: true),

@@ -1322,6 +1322,30 @@ The app doesn't show or cache a label's description, but the update endpoint
 clears it when it's missing. The drain edits the label it just read, so the
 description goes back unchanged.
 
+## Comment edit conflicts
+
+A comment has a single editable field, so two different edits can't be merged.
+The queued edit keeps `baseText`, the server text the person was editing, and
+the drain reads the task's thread before sending it. The edit is sent when the
+server still holds that text and acknowledged without a request when the server
+already holds the new one. Otherwise it waits for a decision. Edits queued before
+`baseText` existed are sent as before, unless the comment is gone.
+
+`TaskCommentConflictStore` owns that comparison, for the drain and for thread
+downloads. While a conflict is open the cached row shows and follows the server's
+text, and the queue item holds the person's. When the server deleted the comment,
+the row stays with the person's text, marked by `isDeletedOnServer`, until they
+discard it.
+
+`TaskCommentConflictResolving` settles a conflict from Pending Sync or from the
+comment itself (`AppRoute.commentConflict`): keep the local text, which is queued
+again on top of the server text the person compared it with, or keep the
+server's. A deleted comment only offers copying or discarding the text. If the
+task is gone too, the edit moves to the unavailable-task recovery.
+
+The server has no conditional comment update, so a change that lands between the
+check and the write is still overwritten.
+
 ## Bulk task updates
 
 `TaskBulkUpdateRepositoryProtocol` is separate from full task replacement. Its

@@ -42,20 +42,29 @@ final class TaskDetailPresentation {
     }
 }
 
-/// Tab routers present a task conflict's resolution as a sheet above the
-/// screen that asked for it, rather than pushing it onto that stack.
+/// Tab routers present a task or comment conflict's resolution as a sheet
+/// above the screen that asked for it, rather than pushing it onto that stack.
 @Observable
 final class TaskConflictPresentation {
     struct Request: Identifiable {
-        let id: Int64
+        /// `.taskConflict` or `.commentConflict`.
+        let route: AppRoute
+
+        var id: AppRoute {
+            route
+        }
     }
 
     var request: Request?
 
     func handleTabRoute(_ route: AppRoute) -> Bool {
-        guard case let .taskConflict(operationID) = route else { return false }
-        request = Request(id: operationID)
-        return true
+        switch route {
+        case .taskConflict, .commentConflict:
+            request = Request(route: route)
+            return true
+        default:
+            return false
+        }
     }
 }
 
@@ -109,6 +118,10 @@ private func appDestination(_ route: AppRoute, container: AppContainer, account:
         TaskConflictResolutionView {
             container.makeTaskConflictResolutionViewModel(operationID: operationID, account: account)
         }
+    case let .commentConflict(operationID):
+        CommentConflictResolutionView {
+            container.makeCommentConflictResolutionViewModel(operationID: operationID, account: account)
+        }
     case let .createRelatedTask(draft):
         // Tab routers present this as a sheet; a stack without that handler
         // still shows the same composer.
@@ -158,12 +171,20 @@ struct TaskDetailCover: View {
         .toastHost(container.toastCenter)
         // The tab shell's sheet can't present over this UIKit-hosted cover.
         .sheet(item: $conflicts.request) { request in
-            TaskConflictResolutionView {
-                container.makeTaskConflictResolutionViewModel(operationID: request.id, account: account)
-            }
+            ConflictResolutionSheet(request: request, container: container, account: account)
+        }
+    }
+}
+
+struct ConflictResolutionSheet: View {
+    let request: TaskConflictPresentation.Request
+    let container: AppContainer
+    let account: InstanceAccount
+
+    var body: some View {
+        appDestination(request.route, container: container, account: account)
             .toastHost(container.toastCenter)
             .vikuNativeSheetAppearance()
-        }
     }
 }
 

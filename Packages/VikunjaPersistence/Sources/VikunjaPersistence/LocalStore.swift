@@ -254,6 +254,26 @@ public actor LocalStore {
         }
     }
 
+    /// Streams the conflicted comment edits of task `taskID` whenever the
+    /// queue or the cached rows they are built from change.
+    public func observeTaskCommentConflicts(
+        taskID: EntityID, accountID: UUID,
+    ) -> AsyncThrowingStream<[TaskCommentConflictReference], Error> {
+        notifications.observe()
+        let observation = ValueObservation.tracking(
+            regions: [Table("mutationQueueItem"), Table("task"), Table("taskComment")],
+        ) { db in
+            try TaskCommentConflictStore.references(taskID: taskID, accountID: accountID, db: db)
+        }
+        .removeDuplicates()
+        let values = observation.values(in: dbPool)
+        return recoveringObservation { continuation in
+            for try await references in values {
+                continuation.yield(references)
+            }
+        }
+    }
+
     nonisolated func recoveringObservation<Value: Sendable>(
         consume: @escaping @Sendable (AsyncThrowingStream<Value, Error>.Continuation) async throws -> Void,
     ) -> AsyncThrowingStream<Value, Error> {
@@ -301,6 +321,8 @@ public actor LocalStore {
             else { return }
             if item.operation == .setTaskPosition {
                 try KanbanPositionLocalMutations.discard(item, db: db)
+            } else if item.isCommentEditConflict {
+                try TaskCommentConflictStore.keepServerVersion(item, db: db)
             } else {
                 try item.delete(db)
             }

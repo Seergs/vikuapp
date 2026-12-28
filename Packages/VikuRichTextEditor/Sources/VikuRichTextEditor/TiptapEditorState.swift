@@ -27,6 +27,10 @@ struct TiptapEditorState: Decodable, Equatable {
         let language: String?
     }
 
+    var canUseLists: Bool {
+        availableCommands.contains(.bulletList) || availableCommands.contains(.orderedList)
+    }
+
     enum ToolbarMode {
         case base
         case codeBlock

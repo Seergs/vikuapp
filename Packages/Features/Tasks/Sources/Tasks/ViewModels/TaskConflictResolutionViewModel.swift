@@ -16,16 +16,8 @@ public final class TaskConflictResolutionViewModel {
         case failure(String)
     }
 
-    /// Whether the shown server version is the latest one.
-    public enum ServerCheck: Equatable {
-        case checking
-        case current
-        case offline
-        case failed
-    }
-
     public private(set) var phase: Phase = .loading
-    public private(set) var serverCheck: ServerCheck = .checking
+    private(set) var serverCheck: ConflictServerCheck = .checking
     public private(set) var choices: [TaskConflictField: TaskConflictSide] = [:]
     public private(set) var isSaving = false
 

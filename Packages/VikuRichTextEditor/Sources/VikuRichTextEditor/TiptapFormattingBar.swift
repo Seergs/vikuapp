@@ -269,6 +269,7 @@ struct TiptapFormattingBar: View {
 
     private var listsMenu: some View {
         let active = state.active.contains(.bulletList) || state.active.contains(.orderedList)
+        let enabled = state.canUseLists
         return Menu {
             menuCommand(.bulletList)
             menuCommand(.orderedList)
@@ -277,6 +278,8 @@ struct TiptapFormattingBar: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(active ? palette.brand : palette.textPrimary)
+        .opacity(enabled ? 1 : 0.45)
+        .disabled(!enabled)
         .accessibilityLabel(Text("Lists", bundle: .module))
         .accessibilityAddTraits(active ? .isSelected : [])
     }

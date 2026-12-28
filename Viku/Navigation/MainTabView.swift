@@ -132,9 +132,13 @@ struct MainTabView: View {
         TabView(selection: $selection) {
             Tab(AppTab.home.title, systemImage: AppTab.home.systemImage, value: .home) {
                 NavigationStack(path: $homeRouter.path) {
-                    HomeRootView(viewModel: todayViewModel)
-                        .appDestinations(container: container, account: account)
-                        .background { TabBarEntrance() }
+                    HomeRootView(
+                        viewModel: todayViewModel,
+                        taskSortStore: container.taskSortStore,
+                        favoritesPreference: container.todayFavoritesPreference,
+                    )
+                    .appDestinations(container: container, account: account)
+                    .background { TabBarEntrance() }
                 }
                 .environment(homeRouter)
             }
@@ -178,6 +182,7 @@ struct MainTabView: View {
                         router: settingsRouter,
                         account: account,
                         themeStore: container.themeCenter,
+                        todayFavoritesPreference: container.todayFavoritesPreference,
                         quickAddSyntaxStore: container.quickAddSyntaxStore(account: account),
                         isDevBuild: BuildConfig.isDevBuild,
                         devBadgeStore: container.devToolsCenter,
@@ -325,11 +330,7 @@ struct MainTabView: View {
             )
         }
         .sheet(item: $taskConflictPresentation.request) { request in
-            TaskConflictResolutionView {
-                container.makeTaskConflictResolutionViewModel(operationID: request.id, account: account)
-            }
-            .toastHost(container.toastCenter)
-            .vikuNativeSheetAppearance()
+            ConflictResolutionSheet(request: request, container: container, account: account)
         }
         .sheet(item: $relatedTaskPresentation.request) { request in
             QuickAddSheetView(viewModel: request.viewModel)
