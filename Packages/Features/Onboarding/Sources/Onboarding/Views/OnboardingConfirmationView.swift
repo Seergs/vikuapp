@@ -5,6 +5,7 @@ import VikuUI
 
 struct OnboardingConfirmationView: View {
     @Bindable var viewModel: OnboardingConfirmationViewModel
+    let animatesArrival: Bool
     let prepareApp: () async -> Bool
     let onLeave: () -> Void
 
@@ -148,8 +149,10 @@ struct OnboardingConfirmationView: View {
     /// The ready card becomes the first screen's background while the rest
     /// says goodbye. With Reduce Motion the whole screen fades out instead.
     private func leave() {
-        withAnimation(OnboardingGrowingSurface.growth) {
-            isLeaving = true
+        if animatesArrival {
+            withAnimation(OnboardingGrowingSurface.growth) {
+                isLeaving = true
+            }
         }
         onLeave()
     }

@@ -3,13 +3,14 @@ import VikuDesignSystem
 import VikuNavigation
 import VikunjaCore
 
-/// The first-run flow: find the server, sign in, and confirm the connection.
+/// Finds a server, signs in, and confirms the connection.
 ///
 /// The account is saved when sign-in succeeds, before the confirmation screen.
 /// Leaving that screen hands over to the app: `prepareApp` puts it in place
 /// underneath, then `onLeave` runs as the ready card starts filling the screen.
 public struct OnboardingFlowView: View {
     @State private var router = Router<OnboardingRoute>()
+    @State private var returnPath: NavigationPath?
     @State private var serverAddress = ""
     @State private var usesHTTP = false
     @State private var discovery: OnboardingServerDiscovery
@@ -18,6 +19,7 @@ public struct OnboardingFlowView: View {
     private let snapshotProvider: InitialSnapshotSummaryProviding
     private let accountStore: AccountStoreProtocol
     private let makeSignInViewModel: () -> InstanceSetupViewModel
+    private let appRouter: AppRouter?
     private let prepareApp: () async -> Bool
     private let onLeave: () -> Void
     private let onClose: (() -> Void)?
@@ -29,6 +31,7 @@ public struct OnboardingFlowView: View {
     }
 
     /// - Parameters:
+    ///   - appRouter: The host stack for a pushed flow that starts at the server address.
     ///   - prepareApp: Returns `false` when the app can't open yet, which keeps
     ///     the person on the confirmation screen.
     ///   - onLeave: The flow is on its way out and takes no more input.
@@ -39,7 +42,8 @@ public struct OnboardingFlowView: View {
         snapshotProvider: InitialSnapshotSummaryProviding,
         accountStore: AccountStoreProtocol,
         makeSignInViewModel: @escaping () -> InstanceSetupViewModel,
-        prepareApp: @escaping () async -> Bool,
+        appRouter: AppRouter? = nil,
+        prepareApp: @escaping () async -> Bool = { true },
         onLeave: @escaping () -> Void,
         onClose: (() -> Void)? = nil,
     ) {
@@ -47,6 +51,14 @@ public struct OnboardingFlowView: View {
         self.snapshotProvider = snapshotProvider
         self.accountStore = accountStore
         self.makeSignInViewModel = makeSignInViewModel
+        self.appRouter = appRouter
+        _returnPath = State(initialValue: appRouter.map {
+            var path = $0.path
+            if !path.isEmpty {
+                path.removeLast()
+            }
+            return path
+        })
         self.prepareApp = prepareApp
         self.onLeave = onLeave
         self.onClose = onClose
@@ -55,28 +67,54 @@ public struct OnboardingFlowView: View {
     public var body: some View {
         @Bindable var router = router
 
-        NavigationStack(path: $router.path) {
-            welcomeScreen
-                .navigationDestination(for: OnboardingRoute.self) { route in
-                    switch route {
-                    case .serverURL:
-                        serverURLScreen
-                    case .signIn:
-                        signInScreen
-                    case .verification:
-                        verificationScreen
-                    case .confirmation:
-                        confirmationScreen
-                    }
-                }
+        if appRouter != nil {
+            destinations(startingAt: serverURLScreen)
+                #if os(iOS)
+                .toolbar(.hidden, for: .tabBar)
+                #endif
+        } else {
+            NavigationStack(path: $router.path) {
+                destinations(startingAt: welcomeScreen)
+            }
+        }
+    }
+
+    private func destinations(startingAt screen: some View) -> some View {
+        screen.navigationDestination(for: OnboardingRoute.self) { route in
+            destination(for: route)
+                #if os(iOS)
+                .toolbar(appRouter == nil ? .automatic : .hidden, for: .tabBar)
+                #endif
+        }
+    }
+
+    @ViewBuilder
+    private func destination(for route: OnboardingRoute) -> some View {
+        switch route {
+        case .serverURL:
+            serverURLScreen
+        case .signIn:
+            signInScreen
+        case .verification:
+            verificationScreen
+        case .confirmation:
+            confirmationScreen
         }
     }
 
     private var welcomeScreen: some View {
         OnboardingWelcomeView {
-            router.push(.serverURL)
+            push(.serverURL)
         }
         .toolbar { closeToolbarItem }
+    }
+
+    private func push(_ route: OnboardingRoute) {
+        if let appRouter {
+            appRouter.push(route)
+        } else {
+            router.push(route)
+        }
     }
 
     private var serverURLScreen: some View {
@@ -86,7 +124,7 @@ public struct OnboardingFlowView: View {
             let viewModel = makeSignInViewModel()
             viewModel.use(server, at: url)
             signIn = SignIn(host: url.host() ?? url.absoluteString, info: server.info, viewModel: viewModel)
-            router.push(.signIn)
+            push(.signIn)
         }
         .toolbar { closeToolbarItem }
     }
@@ -99,7 +137,7 @@ public struct OnboardingFlowView: View {
                 serverInfo: signIn.info,
                 viewModel: signIn.viewModel,
                 onSignedIn: { showConfirmation(for: signIn) },
-                onVerificationNeeded: { router.push(.verification) },
+                onVerificationNeeded: { push(.verification) },
             )
             .onChange(of: signIn.viewModel.savedAccount) { _, _ in
                 prepareConfirmation(for: signIn)
@@ -123,14 +161,17 @@ public struct OnboardingFlowView: View {
 
     private func showConfirmation(for signIn: SignIn) {
         prepareConfirmation(for: signIn)
-        router.push(.confirmation)
+        push(.confirmation)
     }
 
     @ViewBuilder
     private var confirmationScreen: some View {
         if let confirmation {
             OnboardingConfirmationView(
-                viewModel: confirmation, prepareApp: prepareApp, onLeave: onLeave,
+                viewModel: confirmation,
+                animatesArrival: appRouter == nil,
+                prepareApp: prepareApp,
+                onLeave: onLeave,
             )
             .onDisappear { signIn?.viewModel.clearConfirmedInputs() }
             .navigationBarBackButtonHidden()
@@ -151,11 +192,25 @@ public struct OnboardingFlowView: View {
         model.start()
     }
 
+    private func closePushedFlow() {
+        guard let appRouter, let returnPath else { return }
+        if signIn?.viewModel.savedAccount != nil {
+            onLeave()
+        } else {
+            withAnimation {
+                appRouter.path = returnPath
+            } completion: {
+                // Reconcile sign-in if it finished while the stack was popping.
+                onLeave()
+            }
+        }
+    }
+
     @ToolbarContentBuilder
     private var closeToolbarItem: some ToolbarContent {
-        if let onClose {
+        if let close = appRouter == nil ? onClose : closePushedFlow {
             ToolbarItem(placement: .primaryAction) {
-                Button(action: onClose) {
+                Button(action: close) {
                     Text("Close", bundle: .module)
                 }
             }
