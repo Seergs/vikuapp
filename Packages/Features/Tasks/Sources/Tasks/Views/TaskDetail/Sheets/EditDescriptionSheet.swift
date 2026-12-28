@@ -135,7 +135,11 @@ struct EditDescriptionSheet: View {
                         } label: {
                             Image(systemName: "checkmark")
                                 .fontWeight(.semibold)
+                                .foregroundStyle(
+                                    canSave ? AnyShapeStyle(palette.brandForeground) : AnyShapeStyle(.tertiary),
+                                )
                         }
+                        .prominentBrandButton(palette)
                         .accessibilityLabel(Text("Save", bundle: .module))
                         .disabled(!canSave)
                     }
@@ -786,3 +790,15 @@ private struct DescriptionSheetAppearance: UIViewControllerRepresentable {
     }
 }
 #endif
+
+private extension View {
+    /// Fills the button with the theme's brand color.
+    @ViewBuilder
+    func prominentBrandButton(_ palette: VikuPalette) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            buttonStyle(.glassProminent).tint(palette.brand)
+        } else {
+            buttonStyle(.borderedProminent).tint(palette.brand)
+        }
+    }
+}
