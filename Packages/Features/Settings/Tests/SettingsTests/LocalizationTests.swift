@@ -113,6 +113,7 @@ struct LocalizationTests {
         ("Log Network Requests", "Registrar solicitudes de red"),
         ("Preview Onboarding", "Previsualizar onboarding"),
         ("See the first-launch screen again", "Ver otra vez la pantalla de primer inicio"),
+        ("Remove All Connections", "Eliminar todas las conexiones"),
         ("Developer", "Desarrollador"),
         ("Settings", "Configuración"),
         ("Connection Name", "Nombre de la conexión"),

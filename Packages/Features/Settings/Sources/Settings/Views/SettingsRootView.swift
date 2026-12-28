@@ -15,6 +15,7 @@ public struct SettingsRootView: View {
     private let networkLoggingStore: NetworkRequestLoggingStoring
     private let whatsNewSeenVersionStore: WhatsNewSeenVersionStoring
     private let onPreviewOnboarding: () -> Void
+    private let onRemoveAllConnections: () async -> Void
     private let makeConnectionsListViewModel: () -> ConnectionsListViewModel
     private let makeConnectionFormViewModel: (ConnectionFormMode) -> ConnectionFormViewModel
     private let makeManageLabelsViewModel: () -> ManageLabelsViewModel
@@ -37,7 +38,8 @@ public struct SettingsRootView: View {
     /// itself. `account` is the currently active connection — shown on the
     /// landing screen's "Connections" row. `themeStore` backs the
     /// "Appearance" row. `isDevBuild`/`devBadgeStore`/`networkLoggingStore`/
-    /// `whatsNewSeenVersionStore`/`onPreviewOnboarding` back the Developer
+    /// `whatsNewSeenVersionStore`/`onPreviewOnboarding`/
+    /// `onRemoveAllConnections` back the Developer
     /// section, shown only in dev builds (see `BuildConfig.isDevBuild` in
     /// the app target).
     /// `makeConnectionsListViewModel`/`makeConnectionFormViewModel`
@@ -55,6 +57,7 @@ public struct SettingsRootView: View {
         networkLoggingStore: NetworkRequestLoggingStoring,
         whatsNewSeenVersionStore: WhatsNewSeenVersionStoring,
         onPreviewOnboarding: @escaping () -> Void,
+        onRemoveAllConnections: @escaping () async -> Void,
         makeConnectionsListViewModel: @escaping () -> ConnectionsListViewModel,
         makeConnectionFormViewModel: @escaping (ConnectionFormMode) -> ConnectionFormViewModel,
         makeManageLabelsViewModel: @escaping () -> ManageLabelsViewModel,
@@ -74,6 +77,7 @@ public struct SettingsRootView: View {
         self.networkLoggingStore = networkLoggingStore
         self.whatsNewSeenVersionStore = whatsNewSeenVersionStore
         self.onPreviewOnboarding = onPreviewOnboarding
+        self.onRemoveAllConnections = onRemoveAllConnections
         self.makeConnectionsListViewModel = makeConnectionsListViewModel
         self.makeConnectionFormViewModel = makeConnectionFormViewModel
         self.makeManageLabelsViewModel = makeManageLabelsViewModel
@@ -110,6 +114,7 @@ public struct SettingsRootView: View {
             networkLoggingStore: networkLoggingStore,
             whatsNewSeenVersionStore: whatsNewSeenVersionStore,
             onPreviewOnboarding: onPreviewOnboarding,
+            onRemoveAllConnections: onRemoveAllConnections,
             router: router,
         )
         .navigationDestination(for: SettingsRoute.self) { route in

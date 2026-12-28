@@ -1014,6 +1014,22 @@ final class AppContainer {
         try? await pushNotificationRegistering.disable(accountID: account.id)
     }
 
+    /// Backs the Developer section's way back to the real first run. Settings
+    /// otherwise keeps at least one connection. Deleting the app isn't enough,
+    /// because the Keychain outlives it.
+    func removeAllConnections() async {
+        do {
+            for account in try await accountStore.fetchAccounts() {
+                // Needs the credential that goes away with the account.
+                await teardownNotifications(for: account)
+                try await accountStore.removeAccount(id: account.id)
+            }
+        } catch {
+            toastCenter.show(error.localizedDescription, style: .error)
+        }
+        await refreshWidgetSnapshots()
+    }
+
     /// Streams the active account's queued project/task mutations for
     /// `MainTabView`'s per-row sync indicators. Backed by a GRDB
     /// `ValueObservation` in `LocalStore`, so it emits again whenever the
