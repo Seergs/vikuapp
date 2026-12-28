@@ -307,7 +307,10 @@ struct TodayView: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         } else {
-            let orders = cascadeOrders(for: visible.map(\.tasks.count))
+            let orders = cascadeOrders(
+                for: visible.map(\.tasks.count),
+                startingAt: favorites.matchingTasks.isEmpty ? 1 : favoritesExpansionOrder(favorites) + 1,
+            )
             ForEach(Array(visible.enumerated()), id: \.element.id) { position, section in
                 sectionHeader(section.title, count: section.tasks.count, overdueTasks: section.overdueTasks)
                     .vikuCascade(cascade.stage, order: orders[position])
@@ -341,12 +344,14 @@ struct TodayView: View {
             )
             .accessibilityAddTraits(.isHeader)
         }
+        .vikuCascade(cascade.stage, order: 1)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
 
         ForEach(Array(favorites.visibleTasks.enumerated()), id: \.element.id) { index, task in
             taskRow(task, index: index, count: favorites.visibleTasks.count)
+                .vikuCascade(cascade.stage, order: index + 2)
         }
 
         if favorites.canExpand, searchText.isEmpty {
@@ -371,10 +376,17 @@ struct TodayView: View {
             .accessibilityIdentifier("home.today.favorites.expansion")
             .padding(.horizontal, VikuSpacing.md)
             .padding(.vertical, VikuSpacing.sm)
+            .vikuCascade(cascade.stage, order: favoritesExpansionOrder(favorites))
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         }
+    }
+
+    /// The expansion button's turn in the cascade: after the Favorites header
+    /// and its rows. The due date sections follow it.
+    private func favoritesExpansionOrder(_ favorites: TodayFavorites) -> Int {
+        favorites.visibleTasks.count + 2
     }
 
     /// The pinned-selection screen: a single project or saved filter's own
@@ -409,10 +421,10 @@ struct TodayView: View {
         }
     }
 
-    /// Each section header's turn in the cascade: after the status filters and
-    /// every row above it.
-    private func cascadeOrders(for taskCounts: [Int]) -> [Int] {
-        var next = 1
+    /// Each section header's turn in the cascade: after every row above it.
+    /// The status filters always come first.
+    private func cascadeOrders(for taskCounts: [Int], startingAt first: Int = 1) -> [Int] {
+        var next = first
         return taskCounts.map { count in
             defer { next += count + 1 }
             return next
