@@ -155,11 +155,12 @@ struct TaskDetailCover: View {
         NavigationStack(path: $router.path) {
             appDestination(flow.root, container: container, account: account)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
+                    ToolbarItem(placement: .topBarLeading) {
                         Button(action: onClose) {
-                            Image(systemName: "xmark")
+                            Image(systemName: "chevron.backward")
                         }
-                        .accessibilityLabel(Text("Close"))
+                        .tint(nil)
+                        .accessibilityLabel(Text("Back"))
                         .accessibilityIdentifier("taskDetail.close")
                     }
                 }

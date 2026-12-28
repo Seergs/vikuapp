@@ -21,12 +21,12 @@
         }
       }
     },
-    "Close" : {
+    "Back" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cerrar"
+            "value" : "Atrás"
           }
         }
       }

@@ -29,6 +29,24 @@ final class TaskDetailNavigationTests: XCTestCase {
         return try XCTUnwrap(image.brightness(in: region))
     }
 
+    func testBackButtonReturnsToToday() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch()
+        _ = today.openTask("UI Test: Plan today")
+        let app = application.app
+        let back = app.buttons["taskDetail.close"]
+
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertEqual(back.label, "Back")
+        back.tap()
+
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5))
+        today.assertFixtureVisible()
+    }
+
     func testBackSwipeCanCancelAndThenCloseTaskDetails() {
         continueAfterFailure = false
         let application = UITestApp()
