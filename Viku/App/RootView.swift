@@ -18,18 +18,23 @@ struct RootView: View {
     @State private var connectionRevision: UUID?
     @State private var connectedAccount: InstanceAccount?
     @State private var hasCheckedForSavedAccount = false
-    /// Drives the dev-only "Preview Onboarding" row in Settings — see
-    /// `OnboardingPreviewView`. Session-only `@State`, not persisted.
+    /// Drives the dev-only "Preview Onboarding" row in Settings.
     @State private var isPreviewingOnboarding = false
+    /// Keeps onboarding on top while the app mounts and takes over underneath.
+    @State private var isLeavingOnboarding = false
+    /// Fades the onboarding layer out once its ready card fills the screen.
+    @State private var isAppRevealed = false
+    @State private var arrival = AppArrival()
     /// The release to show in the "What's New" sheet, if any — resolved
     /// once per launch (see `presentWhatsNewIfEligible`), not recomputed
     /// while the sheet is up.
     @State private var whatsNewContent: WhatsNewContent?
     @State private var isShowingWhatsNew = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
+        ZStack {
             if let connectedAccount {
                 // Identity is fixed within an account. Rename without resetting navigation;
                 // account switches and accepted credential revisions rebuild the shell.
@@ -37,26 +42,25 @@ struct RootView: View {
                     account: connectedAccount,
                     container: container,
                     onAccountsChanged: { Task { await refreshActiveAccount() } },
-                    onPreviewOnboarding: { isPreviewingOnboarding = true },
+                    onPreviewOnboarding: { withAnimation(previewSlide) { isPreviewingOnboarding = true } },
                     activateWidgetAccount: activateWidgetAccount,
                 )
                 .id(connectedAccount.id)
                 .id(connectionRevision)
-            } else if hasCheckedForSavedAccount {
-                NavigationStack {
-                    InstanceSetupView(
-                        makeViewModel: container.makeInstanceSetupViewModel,
-                        onConnectionSaved: { account in
-                            connectedAccount = account
-                            Task { await container.refreshDefaultProject(account: account) }
-                            // A fresh install, not a returning launch — see
-                            // `presentWhatsNewIfEligible`'s doc comment.
-                            presentWhatsNewIfEligible(hasCompletedOnboarding: false)
-                        },
-                    )
-                }
-            } else {
+                .environment(arrival)
+                .accessibilityHidden(showsOnboarding)
+            } else if !hasCheckedForSavedAccount {
                 ProgressView()
+            }
+
+            // One branch for the first run and the preview, on top of the app,
+            // so the flow survives the app mounting underneath it.
+            if showsOnboarding {
+                onboarding
+                    .opacity(isAppRevealed ? 0 : 1)
+                    .allowsHitTesting(!isLeavingOnboarding)
+                    .transition(previewTransition)
+                    .zIndex(1)
             }
         }
         .task {
@@ -96,27 +100,7 @@ struct RootView: View {
         // leaves the view hierarchy following the device setting.
         .preferredColorScheme(container.themeCenter.colorScheme)
         .environment(\.vikuPalette, container.themeCenter.palette)
-        // Dev-only: lets a saved-in user look at the first-launch screen
-        // again without deleting their real connection. Saving a connection
-        // here still goes through the normal flow and switches the active
-        // account, exactly like real onboarding would.
-        .fullScreenCover(isPresented: $isPreviewingOnboarding) {
-            OnboardingPreviewView(
-                container: container,
-                onConnectionSaved: { account in
-                    connectedAccount = account
-                    isPreviewingOnboarding = false
-                    Task { await container.refreshDefaultProject(account: account) }
-                },
-                onClose: { isPreviewingOnboarding = false },
-            )
-        }
-        // Presented at the root, same as the dev-only onboarding preview
-        // above, so it layers over the tab bar regardless of which tab is
-        // active. Never collides with onboarding itself or that preview:
-        // both only ever run while `connectedAccount` is nil or has just
-        // been set this instant, and `presentWhatsNewIfEligible` only ever
-        // shows content for a *returning* account.
+        // Present What's New above the tab bar regardless of the selected tab.
         .sheet(
             isPresented: $isShowingWhatsNew,
             onDismiss: {
@@ -142,6 +126,83 @@ struct RootView: View {
                 }
             },
         )
+    }
+
+    private var showsOnboarding: Bool {
+        guard hasCheckedForSavedAccount else { return false }
+        return connectedAccount == nil || isPreviewingOnboarding || isLeavingOnboarding
+    }
+
+    private var previewSlide: Animation {
+        reduceMotion ? .easeOut(duration: 0.3) : .spring(response: 0.45, dampingFraction: 1)
+    }
+
+    private var previewTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .bottom)
+    }
+
+    private var onboarding: some View {
+        OnboardingFlowView(
+            clientFactory: container.clientFactory,
+            snapshotProvider: container.syncCoordinator,
+            accountStore: container.accountStore,
+            makeSignInViewModel: container.makeInstanceSetupViewModel,
+            prepareApp: prepareApp,
+            onLeave: { Task { await revealApp() } },
+            onClose: isPreviewingOnboarding ? { closeOnboardingPreview() } : nil,
+        )
+    }
+
+    private func closeOnboardingPreview() {
+        withAnimation(previewSlide) {
+            isPreviewingOnboarding = false
+        } completion: {
+            // The preview may have saved a connection before it was closed.
+            Task { await refreshActiveAccount() }
+        }
+    }
+
+    /// Mounts the app for the connection onboarding just saved, still hidden
+    /// behind it, with its content and bars held back.
+    private func prepareApp() async -> Bool {
+        isLeavingOnboarding = true
+        arrival.phase = reduceMotion ? .complete : .waiting
+        await refreshActiveAccount()
+        guard connectedAccount != nil else {
+            isLeavingOnboarding = false
+            arrival.phase = .complete
+            return false
+        }
+        // Lets the first layout of every tab finish before anything moves.
+        try? await Task.sleep(for: .milliseconds(50))
+        return true
+    }
+
+    /// Runs alongside the ready card growing. All times count from the tap.
+    private func revealApp() async {
+        let isFirstRun = !isPreviewingOnboarding
+        if reduceMotion {
+            withAnimation(.easeOut(duration: 0.3)) { isAppRevealed = true }
+            try? await Task.sleep(for: .milliseconds(300))
+        } else {
+            let clock = ContinuousClock()
+            let start = clock.now
+            try? await clock.sleep(until: start + .milliseconds(300))
+            withAnimation(.easeOut(duration: 0.25)) { isAppRevealed = true }
+            try? await clock.sleep(until: start + .milliseconds(680))
+            arrival.phase = .content
+            try? await clock.sleep(until: start + .seconds(1))
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { arrival.phase = .complete }
+        }
+        isPreviewingOnboarding = false
+        isLeavingOnboarding = false
+        isAppRevealed = false
+        AccessibilityNotification.ScreenChanged().post()
+        if isFirstRun {
+            // A fresh install, not a returning launch, see
+            // `presentWhatsNewIfEligible`'s doc comment.
+            presentWhatsNewIfEligible(hasCompletedOnboarding: false)
+        }
     }
 
     /// Resolves and, if eligible, shows the "What's New" sheet for the
