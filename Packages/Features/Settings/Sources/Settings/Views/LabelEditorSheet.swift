@@ -102,7 +102,7 @@ struct LabelEditorSheet: View {
 
             HStack(spacing: VikuSpacing.sm) {
                 ForEach(VikuColor.SwatchPalette.labelSwatches, id: \.self) { swatch in
-                    let swatchColor = Color(vikuHex: swatch) ?? palette.brand
+                    let swatchColor = Color(vikuMutedHex: swatch) ?? palette.brand
                     Circle()
                         .fill(swatchColor)
                         .frame(width: 24, height: 24)
