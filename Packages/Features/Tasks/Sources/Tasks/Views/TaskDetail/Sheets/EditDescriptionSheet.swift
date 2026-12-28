@@ -40,7 +40,7 @@ struct EditDescriptionSheet: View {
     @State private var finalization: Finalization?
     @State private var showsCloseOptions = false
     @State private var showsDiscardConfirmation = false
-    @State private var draftStatusDuringDiscard: DescriptionEditSession.DraftStatus?
+    @State private var restoredDraftDate: Date?
     @State private var errorMessage: String?
     @State private var conflict: DescriptionConflict?
     #if os(iOS)
@@ -238,11 +238,6 @@ struct EditDescriptionSheet: View {
                 draftSaving.advance()
             }
         }
-        .onChange(of: session.phase) { previous, phase in
-            if previous == .replacingDescription, phase != .replacingDescription {
-                draftStatusDuringDiscard = nil
-            }
-        }
         .onChange(of: imageUpload.isSubmitting) { _, isSubmitting in
             guard !isSubmitting, closesAfterUpload else { return }
             closesAfterUpload = false
@@ -283,51 +278,69 @@ struct EditDescriptionSheet: View {
         return isWritingDraft ? .savedLocally : session.draftStatus
     }
 
+    /// The bar always takes the height of its usual messages, so showing or hiding
+    /// the status never moves the description.
     private var draftBar: some View {
-        let displayedStatus = displayedDraftStatus
-        let shownDraftStatus = displayedStatus ?? draftStatusDuringDiscard
-        return VStack(spacing: 0) {
-            if let shownDraftStatus {
-                let hasWriteIssue = shownDraftStatus == .writeFailed || shownDraftStatus == .writeConflict
-                let stackVertically = hasWriteIssue || dynamicTypeSize.isAccessibilitySize
-                let layout = stackVertically
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: VikuSpacing.xs))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: VikuSpacing.md))
-                layout {
-                    HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
-                        Image(systemName: hasWriteIssue ? "exclamationmark.circle" : "iphone")
-                            .accessibilityHidden(true)
-                        draftStatus(shownDraftStatus)
-                    }
-                    .foregroundStyle(hasWriteIssue ? palette.semanticDangerText : palette.textSecondary)
-                    if !stackVertically {
-                        Spacer(minLength: 0)
-                    }
-                    if shownDraftStatus == .writeFailed {
-                        Button(action: session.persistDraft) {
-                            Text("Retry", bundle: .module)
-                        }
-                        .disabled(isBusy)
-                    }
-                    if session.draft != nil || draftStatusDuringDiscard != nil {
-                        Button(role: .destructive) {
-                            showsDiscardConfirmation = true
-                        } label: {
-                            Text("Discard Draft", bundle: .module)
-                        }
-                        .disabled(isBusy)
-                    }
+        let status = displayedDraftStatus
+        return ZStack(alignment: .topLeading) {
+            Group {
+                draftRow(.savedLocally, canDiscard: true)
+                if let restoredDraftDate {
+                    draftRow(.restored(restoredDraftDate), canDiscard: true)
                 }
-                .font(VikuFont.footnote)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, VikuSpacing.md)
-                .padding(.vertical, VikuSpacing.sm)
-                .opacity(displayedStatus == nil ? 0 : 1)
-                .accessibilityHidden(displayedStatus == nil)
-                .transition(.opacity)
+            }
+            .hidden()
+            .accessibilityHidden(true)
+
+            if let status {
+                draftRow(status, canDiscard: session.draft != nil)
+                    .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: shownDraftStatus != nil)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: status != nil)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: session.draft != nil)
+        .onChange(of: session.draftStatus, initial: true) { _, status in
+            if case let .restored(date) = status {
+                restoredDraftDate = date
+            }
+        }
+    }
+
+    private func draftRow(_ status: DescriptionEditSession.DraftStatus, canDiscard: Bool) -> some View {
+        let hasWriteIssue = status == .writeFailed || status == .writeConflict
+        let stackVertically = hasWriteIssue || dynamicTypeSize.isAccessibilitySize
+        let layout = stackVertically
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: VikuSpacing.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: VikuSpacing.md))
+        return layout {
+            HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
+                Image(systemName: hasWriteIssue ? "exclamationmark.circle" : "iphone")
+                    .accessibilityHidden(true)
+                draftStatus(status)
+            }
+            .foregroundStyle(hasWriteIssue ? palette.semanticDangerText : palette.textSecondary)
+            if !stackVertically {
+                Spacer(minLength: 0)
+            }
+            if status == .writeFailed {
+                Button(action: session.persistDraft) {
+                    Text("Retry", bundle: .module)
+                }
+                .disabled(isBusy)
+            }
+            if canDiscard {
+                Button(role: .destructive) {
+                    showsDiscardConfirmation = true
+                } label: {
+                    Text("Discard Draft", bundle: .module)
+                }
+                .disabled(isBusy)
+            }
+        }
+        .font(VikuFont.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, VikuSpacing.md)
+        .padding(.vertical, VikuSpacing.sm)
     }
 
     private func draftStatus(_ status: DescriptionEditSession.DraftStatus) -> some View {
@@ -683,16 +696,8 @@ struct EditDescriptionSheet: View {
         guard !isBusy else { return }
         isClosingOrDiscarding = true
         errorMessage = nil
-        if !close {
-            draftStatusDuringDiscard = displayedDraftStatus
-        }
         Task {
-            defer {
-                isClosingOrDiscarding = false
-                if session.phase != .replacingDescription {
-                    draftStatusDuringDiscard = nil
-                }
-            }
+            defer { isClosingOrDiscarding = false }
             do {
                 try await session.discardDraft()
                 if close {
