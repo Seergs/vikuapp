@@ -35,8 +35,7 @@ public struct PriorityOption: Identifiable, Sendable {
     ]
 }
 
-/// Same tinted-card language as `TaskDetailView`'s `BlockedBanner` — a red
-/// card rather than plain inline text, so a save failure reads as clearly as
+/// A red tinted card rather than plain inline text, so a save failure reads as clearly as
 /// every other error state in the app.
 public struct SaveErrorBanner: View {
     let message: String

@@ -664,9 +664,9 @@ public struct TaskDetailView: View {
         }
         .padding(.top, VikuSpacing.sm)
 
-        if task.isBlocked {
-            BlockedBanner(waitingOn: task.dependsOn.filter { !$0.isDone }.count)
-                .padding(.top, VikuSpacing.md)
+        if let content = BlockedByRow.Content(dependencies: task.dependsOn) {
+            BlockedByRow(content: content, onOpen: openRelation)
+                .padding(.top, VikuSpacing.xs)
         }
 
         descriptionRow(task: task)

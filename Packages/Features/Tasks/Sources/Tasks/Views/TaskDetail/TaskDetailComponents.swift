@@ -72,32 +72,6 @@ struct TaskDetailCheckbox: View {
     }
 }
 
-struct BlockedBanner: View {
-    let waitingOn: Int
-
-    @Environment(\.vikuPalette) private var palette
-
-    var body: some View {
-        HStack(spacing: VikuSpacing.sm - VikuSpacing.xxs) {
-            Image(systemName: "link")
-                .font(.system(size: 11))
-                .foregroundStyle(palette.semanticDangerText)
-            Text("Blocked · waiting on \(waitingOn) tasks", bundle: .module)
-                .font(VikuFont.footnote)
-                .fontWeight(.bold)
-                .foregroundStyle(palette.semanticDangerText)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, VikuSpacing.md - VikuSpacing.xxs)
-        .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            palette.semanticDanger.opacity(0.12),
-            in: RoundedRectangle(cornerRadius: VikuRadius.sm, style: .continuous),
-        )
-    }
-}
-
 struct InfoRow: View {
     let systemImage: String
     let iconColor: Color
