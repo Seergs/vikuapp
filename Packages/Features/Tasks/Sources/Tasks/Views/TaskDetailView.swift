@@ -517,8 +517,9 @@ public struct TaskDetailView: View {
         isSet ? palette.brand : Color.primary
     }
 
-    /// The three most frequent additions, leading-aligned. Relations and
-    /// attachments are less frequent and live in the "…" menu.
+    /// The three most frequent additions, leading-aligned, with completion on
+    /// its own at the trailing edge. Relations and attachments are less
+    /// frequent and live in the "…" menu.
     @ToolbarContentBuilder
     private var taskActionsToolbar: some ToolbarContent {
         let task = viewModel.task
@@ -551,6 +552,69 @@ public struct TaskDetailView: View {
         }
         if #available(iOS 26.0, macOS 26.0, *) {
             ToolbarSpacer(.flexible, placement: taskActionsPlacement)
+            ToolbarItem(placement: taskActionsPlacement) {
+                // Completing is the screen's main action, so it gets the brand
+                // fill; undoing it stays neutral.
+                if task.isDone {
+                    completionToolbarButton
+                        .tint(Color.primary)
+                } else {
+                    completionToolbarButton
+                        .buttonStyle(.glassProminent)
+                        .tint(palette.brand)
+                }
+            }
+        } else {
+            ToolbarItem(placement: taskActionsPlacement) {
+                completionToolbarButton
+                    .tint(task.isDone ? Color.primary : palette.brand)
+            }
+        }
+    }
+
+    private var completionToolbarButton: some View {
+        let isDone = viewModel.task.isDone
+        return Button {
+            Task { await viewModel.toggleDone() }
+        } label: {
+            Label {
+                isDone
+                    ? Text("Mark as Not Done", bundle: .module)
+                    : Text("Mark as Done", bundle: .module)
+            } icon: {
+                if isDone {
+                    Image(systemName: "arrow.uturn.backward")
+                } else {
+                    completionCheckmark
+                }
+            }
+            .labelStyle(.iconOnly)
+        }
+        .accessibilityIdentifier("taskDetail.toolbarCompletion")
+    }
+
+    /// The system toolbar draws every symbol at its own size and ignores font
+    /// and image scale, so the smaller checkmark is drawn into a plain image.
+    private var completionCheckmark: Image {
+        #if os(iOS)
+        let configuration = UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold)
+        if let symbol = UIImage(systemName: "checkmark", withConfiguration: configuration)?
+            .withTintColor(UIColor(completionForeground), renderingMode: .alwaysOriginal) {
+            let image = UIGraphicsImageRenderer(size: symbol.size).image { _ in
+                symbol.draw(at: .zero)
+            }
+            return Image(uiImage: image.withRenderingMode(.alwaysOriginal))
+        }
+        #endif
+        return Image(systemName: "checkmark")
+    }
+
+    /// Before iOS 26 the button has no brand fill behind the icon.
+    private var completionForeground: Color {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            palette.brandForeground
+        } else {
+            palette.brand
         }
     }
 

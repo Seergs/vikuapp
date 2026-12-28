@@ -198,6 +198,24 @@ final class TaskDetailNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["taskDetail.addAttachmentFromToolbar"].exists)
     }
 
+    func testToolbarCompletesAndReopensTheTaskFromTheTrailingEdge() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch()
+        _ = today.openTask("UI Test: Plan today")
+
+        let app = application.app
+        let completion = app.buttons["taskDetail.toolbarCompletion"]
+        XCTAssertTrue(completion.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(completion.frame.minX, app.frame.midX)
+        XCTAssertEqual(completion.label, "Mark as Done")
+        completion.tap()
+        XCTAssertTrue(completion.wait(for: \.label, toEqual: "Mark as Not Done", timeout: 5))
+        completion.tap()
+        XCTAssertTrue(completion.wait(for: \.label, toEqual: "Mark as Done", timeout: 5))
+    }
+
     func testAttachmentSourcePickerOpensFromTheMoreMenuAndCanBeReopened() {
         continueAfterFailure = false
         let application = UITestApp()

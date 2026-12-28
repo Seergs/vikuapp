@@ -32,18 +32,43 @@ struct TaskDetailCheckbox: View {
     let color: Color
     var size: CGFloat = 28
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         Circle()
-            .strokeBorder(isDone ? Color.clear : color, lineWidth: 2)
-            .background(Circle().fill(isDone ? color : Color.clear))
+            .strokeBorder(color, lineWidth: 2)
+            .background {
+                Circle()
+                    .fill(color)
+                    .scaleEffect(isDone ? 1 : 0.01)
+                    .opacity(isDone ? 1 : 0)
+                    .animation(fillAnimation, value: isDone)
+            }
             .frame(width: size, height: size)
             .overlay {
-                if isDone {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: size * 0.46, weight: .bold))
-                        .foregroundStyle(.white)
-                }
+                Image(systemName: "checkmark")
+                    .font(.system(size: size * 0.46, weight: .bold))
+                    .foregroundStyle(.white)
+                    // Uncovers the mark along its stroke, as if it were drawn.
+                    .mask {
+                        Rectangle()
+                            .scaleEffect(x: isDone ? 1 : 0, anchor: .leading)
+                    }
+                    .opacity(isDone ? 1 : 0)
+                    .animation(checkmarkAnimation, value: isDone)
             }
+    }
+
+    private var fillAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return isDone ? .spring(duration: 0.35, bounce: 0.35) : .easeOut(duration: 0.2)
+    }
+
+    /// Waits for the fill to grow behind it when completing; when reopening it
+    /// leaves first.
+    private var checkmarkAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return isDone ? .easeOut(duration: 0.25).delay(0.15) : .easeOut(duration: 0.12)
     }
 }
 
