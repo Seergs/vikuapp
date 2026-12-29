@@ -425,6 +425,29 @@ struct ConnectionEditorCoreTests {
     }
 
     @Test
+    func `instance sign-in cannot migrate a connection with no verified user ID`() async throws {
+        let store = FakeAccountStore()
+        let account = try InstanceAccount(
+            displayName: "Home", baseURL: #require(URL(string: "https://tasks.example.com")),
+            authMethod: .password,
+        )
+        try await store.addAccount(account, token: "original")
+        let core = makeCore(
+            editingAccount: account, store: store, factory: makeOAuthFactory(), oauthAuthorizer: FakeOAuthAuthorizer(),
+        )
+        await core.checkLocalAuthAvailability()
+
+        await core.signInWithOAuth()
+
+        guard case .failure = core.phase else {
+            Issue.record("Expected sign-in to fail for an unverified connection")
+            return
+        }
+        #expect(store.accounts == [account])
+        #expect(store.tokens[account.id] == "original")
+    }
+
+    @Test
     func `instance sign-in as a different user cannot replace an existing connection`() async throws {
         let store = FakeAccountStore()
         let account = try InstanceAccount(

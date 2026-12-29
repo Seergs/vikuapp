@@ -48,6 +48,7 @@ public final class ConnectionEditorCore {
     public private(set) var savedAccount: InstanceAccount?
     public private(set) var savedUser: User?
     public private(set) var rejectedPassword = false
+    public private(set) var rejectedTOTP = false
     /// The token was rejected by the authenticated user lookup, not by the initial server probe.
     public private(set) var rejectedAPIToken = false
     public private(set) var didReplaceCredentials = false
@@ -250,6 +251,7 @@ public final class ConnectionEditorCore {
             )
             let account = try await storeAccount(
                 baseURL: baseURL, authMethod: .oidc, session: session, snapshot: snapshot,
+                signInProvider: .init(key: provider.key, name: provider.name),
             )
             await finish(account, user: session.user)
         } catch OIDCAuthError.canceled {
@@ -279,6 +281,9 @@ public final class ConnectionEditorCore {
         do {
             let baseURL = try validatedBaseURL()
             let snapshot = try await sessionSnapshot()
+            if let snapshot, snapshot.account.userID == nil {
+                throw ConnectionIdentityError.unverifiedUser
+            }
             let coordinator = oauthClient.makeCoordinator(baseURL: baseURL, clientFactory: clientFactory)
             let session = try await coordinator.signIn { [weak self] in
                 self?.returnedFromOAuth = true
@@ -307,6 +312,7 @@ public final class ConnectionEditorCore {
     public func save() async {
         guard canSave else { return }
         rejectedPassword = false
+        rejectedTOTP = false
         rejectedAPIToken = false
         phase = .validating
 
@@ -360,10 +366,25 @@ public final class ConnectionEditorCore {
         password = ""
         totpPasscode = ""
         awaitingTOTP = false
+        rejectedTOTP = false
         allowInsecureConnection = false
         credentialMode = .apiToken
         oidcProviders = []
         oauthAvailable = false
+    }
+
+    public func clearAuthenticationAttempt() {
+        apiToken = ""
+        password = ""
+        totpPasscode = ""
+        awaitingTOTP = false
+        rejectedPassword = false
+        rejectedTOTP = false
+        rejectedAPIToken = false
+        savedAccount = nil
+        savedUser = nil
+        didReplaceCredentials = false
+        phase = .idle
     }
 
     public func cancelTOTPChallenge() {
@@ -371,12 +392,14 @@ public final class ConnectionEditorCore {
         awaitingTOTP = false
         totpPasscode = ""
         rejectedPassword = false
+        rejectedTOTP = false
         phase = .idle
     }
 
     private func savePasswordAccount(baseURL: URL, snapshot: SessionSnapshot?) async {
         let coordinator = PasswordLoginCoordinator(authService: clientFactory.makeAuthService(baseURL: baseURL))
-        let state = if awaitingTOTP {
+        let submittedCode = awaitingTOTP
+        let state = if submittedCode {
             await coordinator.retryWithTOTP(trimmedTOTP, username: trimmedUsername, password: trimmedPassword)
         } else {
             await coordinator.attempt(username: trimmedUsername, password: trimmedPassword)
@@ -397,6 +420,7 @@ public final class ConnectionEditorCore {
                 phase = .failure(error.localizedDescription)
             }
         case .awaitingTOTP:
+            rejectedTOTP = submittedCode
             awaitingTOTP = true
             phase = .idle
         case .failure(.unauthorized):
@@ -432,13 +456,14 @@ public final class ConnectionEditorCore {
     }
 
     /// A name-only update is local and does not touch credentials or schedule recovery.
-    public func saveName() async {
-        guard editingAccount != nil, !trimmedDisplayName.isEmpty, !isSaving else { return }
+    public func saveName(_ name: String? = nil) async {
+        let name = (name ?? displayName).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard editingAccount != nil, !name.isEmpty, !isSaving else { return }
         phase = .validating
         do {
             _ = try validatedBaseURL()
             guard var current = try await sessionSnapshot()?.account else { throw VikunjaError.notFound }
-            current.displayName = trimmedDisplayName
+            current.displayName = name
             try Task.checkCancellation()
             try await accountStore.updateAccount(current, token: nil)
             didReplaceCredentials = false
@@ -452,6 +477,7 @@ public final class ConnectionEditorCore {
 
     private func storeAccount(
         baseURL: URL, authMethod: InstanceAccount.AuthMethod, session: AuthSession, snapshot: SessionSnapshot?,
+        signInProvider: InstanceAccount.SignInProvider? = nil,
     ) async throws -> InstanceAccount {
         try Task.checkCancellation()
         guard session.user.id > 0 else { throw ConnectionIdentityError.unverifiedUser }
@@ -463,6 +489,7 @@ public final class ConnectionEditorCore {
             }
             account.displayName = trimmedDisplayName
             account.authMethod = authMethod
+            account.signInProvider = signInProvider
             account.userID = session.user.id
             account.username = session.user.username
             account.needsReauthentication = false
@@ -474,7 +501,7 @@ public final class ConnectionEditorCore {
         }
         let account = InstanceAccount(
             displayName: trimmedDisplayName, baseURL: baseURL, authMethod: authMethod,
-            userID: session.user.id, username: session.user.username,
+            userID: session.user.id, username: session.user.username, signInProvider: signInProvider,
         )
         try await accountStore.addAccount(account, token: session.token)
         didReplaceCredentials = true
