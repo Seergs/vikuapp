@@ -245,7 +245,7 @@ struct OnboardingSignInView: View {
 
     private var passwordForm: some View {
         VStack(spacing: VikuSpacing.md) {
-            OnboardingField(
+            VikuInputField(
                 label: String(localized: "Username or email", bundle: .module),
                 text: $viewModel.username,
                 placeholder: String(localized: "your-username", bundle: .module),
@@ -260,7 +260,7 @@ struct OnboardingSignInView: View {
             #endif
             .autocorrectionDisabled()
 
-            OnboardingField(
+            VikuInputField(
                 label: String(localized: "Password", bundle: .module),
                 text: $viewModel.password,
                 placeholder: String(localized: "••••••••", bundle: .module),
@@ -283,7 +283,7 @@ struct OnboardingSignInView: View {
 
     private var tokenForm: some View {
         VStack(spacing: VikuSpacing.md) {
-            OnboardingField(
+            VikuInputField(
                 label: String(localized: "API token", bundle: .module),
                 text: $viewModel.apiToken,
                 placeholder: String(localized: "vkj_...", bundle: .module),
@@ -363,7 +363,7 @@ struct OnboardingSignInView: View {
             .foregroundStyle(palette.textPrimary)
             .background(colorScheme == .light ? VikuColor.Surface.lightInput : palette.fieldBackground, in: Capsule())
             .overlay {
-                Capsule().strokeBorder(palette.onboardingIdleBorder)
+                Capsule().strokeBorder(palette.inputIdleBorder)
                     .allowsHitTesting(false)
             }
         }

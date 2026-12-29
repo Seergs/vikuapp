@@ -1,5 +1,6 @@
 import SwiftUI
 import VikuDesignSystem
+import VikuUI
 
 struct OnboardingServerStatusCard: View {
     let address: URL
@@ -18,7 +19,7 @@ struct OnboardingServerStatusCard: View {
             .padding(VikuSpacing.md)
             .background {
                 if case .failed = status {
-                    OnboardingErrorBackdrop()
+                    VikuAuthFeedbackBackdrop(severity: .error)
                 } else {
                     shape.fill(palette.cardBackground)
                         .overlay {

@@ -4,25 +4,56 @@ import VikuDesignSystem
 /// A single labeled input row: label above a rounded field-background box,
 /// with an optional trailing icon button (e.g. show/hide the API token) and
 /// an optional hint line below.
-struct OnboardingField: View {
+public struct VikuInputField: View {
     let label: String
     var identifier: String?
     @Binding var text: String
     var placeholder: String
-    var isSecure: Bool = false
+    var isSecure: Bool
     var hint: String?
     var trailingSystemImage: String?
     var trailingAction: (() -> Void)?
-    var verticalPadding = VikuSpacing.sm + VikuSpacing.xxs
+    var trailingAccessibilityLabel: Text?
+    var verticalPadding: CGFloat
 
-    var usesProminentBackground = false
-    var hasError = false
+    var usesProminentBackground: Bool
+    var hasError: Bool
     var focus: FocusState<Bool>.Binding?
 
     @Environment(\.vikuPalette) private var palette
     @FocusState private var isFocused: Bool
 
-    var body: some View {
+    public init(
+        label: String,
+        identifier: String? = nil,
+        text: Binding<String>,
+        placeholder: String,
+        isSecure: Bool = false,
+        hint: String? = nil,
+        trailingSystemImage: String? = nil,
+        trailingAction: (() -> Void)? = nil,
+        trailingAccessibilityLabel: Text? = nil,
+        verticalPadding: CGFloat = VikuSpacing.sm + VikuSpacing.xxs,
+        usesProminentBackground: Bool = false,
+        hasError: Bool = false,
+        focus: FocusState<Bool>.Binding? = nil,
+    ) {
+        self.label = label
+        self.identifier = identifier
+        self._text = text
+        self.placeholder = placeholder
+        self.isSecure = isSecure
+        self.hint = hint
+        self.trailingSystemImage = trailingSystemImage
+        self.trailingAction = trailingAction
+        self.trailingAccessibilityLabel = trailingAccessibilityLabel
+        self.verticalPadding = verticalPadding
+        self.usesProminentBackground = usesProminentBackground
+        self.hasError = hasError
+        self.focus = focus
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: VikuSpacing.xs) {
             Text(verbatim: label)
                 .font(VikuFont.footnote)
@@ -30,7 +61,7 @@ struct OnboardingField: View {
                 .foregroundStyle(palette.textSecondary)
 
             if usesProminentBackground {
-                input.onboardingInputChrome(isFocused: inputFocus.wrappedValue, hasError: hasError)
+                input.vikuInputChrome(isFocused: inputFocus.wrappedValue, hasError: hasError)
             } else {
                 input.background(palette.fieldBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm))
             }
@@ -63,12 +94,17 @@ struct OnboardingField: View {
             .tint(palette.brand)
 
             if let trailingSystemImage, let trailingAction {
-                Button(action: trailingAction) {
+                let button = Button(action: trailingAction) {
                     Image(systemName: trailingSystemImage)
                         .font(.system(size: 14))
                         .foregroundStyle(palette.textTertiary)
                 }
                 .buttonStyle(.plain)
+                if let trailingAccessibilityLabel {
+                    button.accessibilityLabel(trailingAccessibilityLabel)
+                } else {
+                    button
+                }
             }
         }
         .padding(.horizontal, VikuSpacing.md)
@@ -76,13 +112,13 @@ struct OnboardingField: View {
     }
 }
 
-extension View {
-    func onboardingInputChrome(isFocused: Bool, hasError: Bool, showsOuterBorder: Bool = true) -> some View {
-        modifier(OnboardingInputChrome(isFocused: isFocused, hasError: hasError, showsOuterBorder: showsOuterBorder))
+public extension View {
+    func vikuInputChrome(isFocused: Bool, hasError: Bool, showsOuterBorder: Bool = true) -> some View {
+        modifier(VikuInputChrome(isFocused: isFocused, hasError: hasError, showsOuterBorder: showsOuterBorder))
     }
 }
 
-private struct OnboardingInputChrome: ViewModifier {
+private struct VikuInputChrome: ViewModifier {
     let isFocused: Bool
     let hasError: Bool
     let showsOuterBorder: Bool
@@ -113,12 +149,12 @@ private struct OnboardingInputChrome: ViewModifier {
         if hasError {
             return palette.semanticDanger
         }
-        return isFocused ? palette.brand : palette.onboardingIdleBorder
+        return isFocused ? palette.brand : palette.inputIdleBorder
     }
 }
 
-extension VikuPalette {
-    var onboardingIdleBorder: Color {
+public extension VikuPalette {
+    var inputIdleBorder: Color {
         textTertiary.opacity(0.34)
     }
 }
