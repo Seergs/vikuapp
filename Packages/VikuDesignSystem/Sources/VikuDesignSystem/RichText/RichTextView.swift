@@ -45,7 +45,8 @@ public struct RichTextView: View {
         self.taskTogglingEnabled = taskTogglingEnabled
     }
 
-    /// Whether this content includes a block that can receive the text tap gesture.
+    /// Whether this content includes text to tap. Without any, such as an
+    /// image that opens its own preview, callers need another way to edit.
     public var hasTextTapTarget: Bool {
         blocks.contains(where: \.hasTextTapTarget)
     }
@@ -53,8 +54,8 @@ public struct RichTextView: View {
     public var body: some View {
         RichTextBlocksView(blocks: blocks, baseFont: baseFont)
             .environment(\.richTextTaskToggle, onTaskToggle)
-            .environment(\.richTextTextTap, onTextTap)
             .environment(\.richTextTaskTogglingEnabled, taskTogglingEnabled)
+            .modifier(RichTextEditGesture(onTextTap: onTextTap))
     }
 }
 
@@ -79,15 +80,17 @@ private extension RichTextBlock {
 
 private extension EnvironmentValues {
     @Entry var richTextTaskToggle: ((Int) -> Void)?
-    @Entry var richTextTextTap: (() -> Void)?
     @Entry var richTextTaskTogglingEnabled = true
     /// How many bullet lists enclose the current content, so nested bullets
     /// can alternate between filled and outlined.
     @Entry var richTextBulletDepth = 0
 }
 
+/// Covers the whole content, not each block, so the space beside a narrow
+/// table, its cell padding, list markers and block gaps respond like text does.
+/// Links, checkboxes and image buttons inside keep their own action.
 private struct RichTextEditGesture: ViewModifier {
-    @Environment(\.richTextTextTap) private var onTextTap
+    let onTextTap: (() -> Void)?
 
     func body(content: Content) -> some View {
         if let onTextTap {
@@ -136,7 +139,6 @@ private struct RichTextBlockView: View {
             )
             .font(baseFont)
             .fixedSize(horizontal: false, vertical: true)
-            .modifier(RichTextEditGesture())
 
         case let .heading(level, runs):
             Text(
@@ -150,7 +152,6 @@ private struct RichTextBlockView: View {
             .font(headingFont(level))
             .fontWeight(.semibold)
             .fixedSize(horizontal: false, vertical: true)
-            .modifier(RichTextEditGesture())
             .padding(.top, VikuSpacing.xs)
 
         case let .bulletList(items):
@@ -171,7 +172,6 @@ private struct RichTextBlockView: View {
 
         case let .codeBlock(text, language):
             RichTextCodeBlockView(text: text, language: language)
-                .modifier(RichTextEditGesture())
 
         case .thematicBreak:
             Divider().padding(.vertical, VikuSpacing.xs)
@@ -284,15 +284,18 @@ private struct RichTextTaskListView: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.sm) {
                     if let onTaskToggle, let index = item.sourceTokenIndex {
-                        Button { onTaskToggle(index) } label: {
+                        Button {
+                            // Not `.disabled`: that dims every checkbox for the
+                            // instant a toggle is saving, so the whole list flickers.
+                            // Not `.allowsHitTesting(false)` either: the tap would
+                            // fall through to the edit gesture behind it.
+                            guard taskTogglingEnabled else { return }
+                            onTaskToggle(index)
+                        } label: {
                             checkbox(item)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        // Not `.disabled`: that dims every checkbox for the
-                        // instant a toggle is saving, so the whole list flickers.
-                        // The view model also ignores a tap while one is in flight.
-                        .allowsHitTesting(taskTogglingEnabled)
                         .accessibilityLabel(Text(verbatim: RichText.plainText(from: item.content)))
                         .accessibilityValue(
                             item.isChecked
