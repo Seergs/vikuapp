@@ -10,6 +10,7 @@ import VikuUI
 /// within its edit screen (`ConnectionFormView`), not from this list.
 struct ConnectionsListView: View {
     @State private var viewModel: ConnectionsListViewModel
+    let nameRevision: Int
 
     @Environment(AppRouter.self) private var router
     @Environment(\.vikuPalette) private var palette
@@ -23,7 +24,8 @@ struct ConnectionsListView: View {
     /// already-loaded `accounts`) across any later re-invocation — otherwise
     /// a re-invocation would hand back a fresh, unloaded view model and the
     /// list would render blank after returning from a pushed screen.
-    init(makeViewModel: @escaping () -> ConnectionsListViewModel) {
+    init(makeViewModel: @escaping () -> ConnectionsListViewModel, nameRevision: Int) {
+        self.nameRevision = nameRevision
         _viewModel = State(initialValue: makeViewModel())
     }
 
@@ -34,12 +36,8 @@ struct ConnectionsListView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            // `.onAppear` rather than `.task`: this view's own identity (and
-            // its `@State` view model) survives a push into
-            // `ConnectionFormView` and back, so a one-shot `.task` would
-            // never refire — leaving a just-added/edited/deleted connection
-            // stale once the user returns here.
-            .onAppear { Task { await viewModel.load() } }
+            // Also refresh if a rename finishes after the user has returned to the list.
+            .task(id: nameRevision) { await viewModel.load() }
     }
 
     /// A plain `ScrollView`/`VStack`, not a `List` — `.insetGrouped` draws

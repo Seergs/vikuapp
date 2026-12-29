@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Observation
 import VikunjaCore
 
@@ -22,10 +23,69 @@ public final class ConnectionFormViewModel {
         !isEditing || isReauthenticating
     }
 
-    public var fixedUsername: String? {
-        core.editingAccount?.username
+    enum ReauthenticationPresentation: Equatable {
+        case password
+        case apiToken
+        case providers([OIDCProvider])
     }
 
+    enum AlternativeSignInMethod: Equatable, Identifiable {
+        case password
+        case apiToken
+        case oidc(OIDCProvider)
+
+        var id: String {
+            switch self {
+            case .password: "password"
+            case .apiToken: "apiToken"
+            case let .oidc(provider): "oidc:\(provider.key)"
+            }
+        }
+    }
+
+    private(set) var alternativeSignInMethods: [AlternativeSignInMethod] = []
+    let editingAccount: InstanceAccount?
+    private var verifiedUserID: Int?
+    private var serverSupportsOAuth: Bool?
+    private(set) var needsReauthentication = false
+
+    private var canUseVikunjaSignIn: Bool {
+        guard let method = currentMethod else { return false }
+        return method == .oauth || (method != .apiToken && verifiedUserID != nil)
+    }
+
+    var prefersVikunjaSignIn: Bool {
+        currentMethod == .oauth || (canUseVikunjaSignIn && serverSupportsOAuth == true)
+    }
+
+    var showsLegacyProviderName: Bool {
+        currentMethod == .oidc && !prefersVikunjaSignIn && (serverSupportsOAuth != nil || !canUseVikunjaSignIn)
+    }
+
+    private(set) var accountProfileName: String?
+    var accountDisplayName: String? {
+        accountProfileName ?? accountUsername
+    }
+
+    private(set) var savedName: String?
+    private(set) var nameSaveError: String?
+    private var nameDebounceTask: Task<Void, Never>?
+    private var nameSaveTask: Task<Void, Never>?
+    private var isAutosavingName = false
+    private var didDeleteConnection = false
+    private(set) var accountUsername: String?
+    private(set) var serverVersion: String?
+    private(set) var maskedAPIToken: String?
+    private(set) var reauthenticationError: String?
+    var accountAvatar: CGImage? {
+        avatarLoader.image
+    }
+
+    private let avatarLoader: AccountAvatarLoader
+    private let clientFactory: InstanceClientFactoryProtocol
+    private let userRepository: UserRepositoryProtocol?
+    private let displayNameCache: AccountDisplayNameCaching?
+    private let serverVersionCache: ServerVersionCaching?
     private let core: ConnectionEditorCore
     private let accountStore: AccountStoreProtocol
     private let notificationSettingsStore: NotificationSettingsStore
@@ -54,11 +114,21 @@ public final class ConnectionFormViewModel {
         oidcAuthenticator: OIDCAuthenticating,
         oidcRedirectURI: URL,
         oauthClient: OAuthClientConfiguration? = nil,
+        userRepository: UserRepositoryProtocol? = nil,
+        displayNameCache: AccountDisplayNameCaching? = nil,
+        avatarRepository: UserAvatarRepositoryProtocol? = nil,
+        avatarCache: AccountAvatarCaching? = nil,
+        serverVersionCache: ServerVersionCaching? = nil,
         onActiveAccountChanged: @escaping () -> Void,
         onCredentialsStored: @escaping (InstanceAccount) async -> Void = { _ in },
     ) {
         self.mode = mode
         self.accountStore = accountStore
+        self.clientFactory = clientFactory
+        self.userRepository = userRepository
+        self.displayNameCache = displayNameCache
+        self.serverVersionCache = serverVersionCache
+        self.avatarLoader = AccountAvatarLoader(repository: avatarRepository, cache: avatarCache)
         self.notificationSettingsStore = notificationSettingsStore
         self.teardownNotifications = teardownNotifications
         self.toastPresenter = toastPresenter
@@ -69,6 +139,15 @@ public final class ConnectionFormViewModel {
         } else {
             nil
         }
+        self.editingAccount = editingAccount
+        self.verifiedUserID = editingAccount?.userID
+        self.needsReauthentication = editingAccount?.needsReauthentication ?? false
+        let storedUsername = Self.profileText(editingAccount?.username)
+        self.accountUsername = storedUsername
+        let cachedName = displayNameCache?.cachedDisplayName()
+        self.accountProfileName = cachedName == storedUsername ? nil : cachedName
+        self.savedName = editingAccount?.displayName
+        self.serverVersion = editingAccount.flatMap { serverVersionCache?.cachedVersion(forAccountID: $0.id) }
         self.core = ConnectionEditorCore(
             editingAccount: editingAccount,
             accountStore: accountStore,
@@ -78,7 +157,7 @@ public final class ConnectionFormViewModel {
             oauthClient: oauthClient,
         )
         core.onStored = { [weak self] account in
-            guard let self else { return }
+            guard let self, !isAutosavingName else { return }
             // Register recovery before navigation mounts screens. The callback
             // schedules shared work without waiting for the network download.
             if isEditing, core.didReplaceCredentials {
@@ -103,6 +182,62 @@ public final class ConnectionFormViewModel {
     public var displayName: String {
         get { core.displayName }
         set { core.displayName = newValue }
+    }
+
+    var draftName: String? {
+        Self.profileText(displayName)
+    }
+
+    func scheduleNameSave(onSaved: @escaping () -> Void) {
+        nameDebounceTask?.cancel()
+        nameSaveError = nil
+        nameDebounceTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            self?.flushNameSave(onSaved: onSaved)
+        }
+    }
+
+    /// Cancel only the timer. An in-flight write finishes before any newer name is saved.
+    @discardableResult
+    func flushNameSave(onSaved: @escaping () -> Void) -> Task<Void, Never>? {
+        nameDebounceTask?.cancel()
+        nameDebounceTask = nil
+        guard isEditing, !isReauthenticating, !isDeleting, !didDeleteConnection, let name = draftName else {
+            return nil
+        }
+        let previous = nameSaveTask
+        let task = Task {
+            await previous?.value
+            guard !isDeleting, name == draftName, name != savedName else { return }
+            isAutosavingName = true
+            defer { isAutosavingName = false }
+            await core.saveName(name)
+            switch core.phase {
+            case .success:
+                savedName = name
+                nameSaveError = nil
+                onActiveAccountChanged()
+                onSaved()
+            case let .failure(message):
+                if name == draftName {
+                    nameSaveError = message
+                }
+            default:
+                break
+            }
+        }
+        nameSaveTask = task
+        return task
+    }
+
+    func finishNameEditing(onSaved: @escaping () -> Void) {
+        guard let save = flushNameSave(onSaved: onSaved) else { return }
+        Task {
+            await save.value
+            if let nameSaveError {
+                toastPresenter.show(nameSaveError, style: .error)
+            }
+        }
     }
 
     public var urlText: String {
@@ -148,6 +283,10 @@ public final class ConnectionFormViewModel {
         core.savedAccount
     }
 
+    var completedSignIn: InstanceAccount? {
+        core.didReplaceCredentials ? core.savedAccount : nil
+    }
+
     /// Whether to show the instance sign-in as the main way in. When `true`,
     /// `offersPassword` and `offeredOIDCProviders` are off and the API token
     /// is the only alternative.
@@ -169,6 +308,10 @@ public final class ConnectionFormViewModel {
 
     public var awaitingTOTP: Bool {
         core.awaitingTOTP
+    }
+
+    var rejectedTOTP: Bool {
+        core.rejectedTOTP
     }
 
     public var isSaving: Bool {
@@ -218,15 +361,217 @@ public final class ConnectionFormViewModel {
         }
     }
 
-    /// Fills in the existing token for `.edit` mode. Separate from `init`
+    /// Reads the current session status and the masked API token preview. Separate from `init`
     /// since reading it is async (Keychain) — the form renders immediately
-    /// with name/URL already populated and the token field fills in a moment
-    /// later, same as any other server-backed load in this app. A password or
-    /// OIDC account's stored credential is opaque, so this only fills the
-    /// token field for API-token accounts.
+    /// with name/URL already populated. The replacement token field stays empty.
     public func load() async {
-        guard case let .edit(account) = mode, account.authMethod == .apiToken else { return }
-        core.apiToken = await (try? accountStore.token(forAccountID: account.id)) ?? ""
+        guard let account = editingAccount else { return }
+        await refreshSavedIdentity()
+        guard account.authMethod == .apiToken else { return }
+        let token = try? await accountStore.token(forAccountID: account.id)
+        if let token, token.count > 6 {
+            maskedAPIToken = "\(token.prefix(2))…\(token.suffix(4))"
+        }
+    }
+
+    func beginReauthentication(onNameSaved: @escaping () -> Void) async {
+        guard let editingAccount else { return }
+        await flushNameSave(onSaved: onNameSaved)?.value
+        await refreshSavedIdentity()
+        guard !Task.isCancelled else { return }
+        if draftName == nil {
+            displayName = savedName ?? editingAccount.displayName
+        }
+        core.clearAuthenticationAttempt()
+        core.credentialMode = editingAccount.authMethod
+        core.username = accountUsername ?? editingAccount.username ?? ""
+        reauthenticationError = nil
+        isReauthenticating = true
+    }
+
+    func cancelReauthentication() {
+        guard !isSaving else { return }
+        core.clearAuthenticationAttempt()
+        reauthenticationError = nil
+        isReauthenticating = false
+    }
+
+    func finishBrowserReauthentication() {
+        if case let .failure(message) = core.phase {
+            reauthenticationError = message
+        }
+        isReauthenticating = false
+    }
+
+    func preferredReauthentication() async -> ReauthenticationPresentation? {
+        guard let account = editingAccount, isReauthenticating else { return nil }
+        if account.authMethod == .apiToken {
+            return .apiToken
+        }
+        if account.authMethod == .password, !canUseVikunjaSignIn {
+            return .password
+        }
+
+        do {
+            let (info, supportsOAuth) = try await probeSignInMethods(for: account)
+
+            if account.authMethod == .oauth || (canUseVikunjaSignIn && supportsOAuth) {
+                core.applyProbe(info, supportsOAuth: supportsOAuth)
+                guard core.canSignInWithOAuth else {
+                    reauthenticationError = String(localized: "Vikunja sign-in is unavailable.", bundle: .module)
+                    return nil
+                }
+                await core.signInWithOAuth()
+                return nil
+            }
+
+            if account.authMethod == .password {
+                return .password
+            }
+            return await signInWithLegacyProvider(info.oidcProviders)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            reauthenticationError = (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
+            return nil
+        }
+    }
+
+    func reauthenticate(using alternative: AlternativeSignInMethod) async -> ReauthenticationPresentation? {
+        guard let account = editingAccount, isReauthenticating else { return nil }
+
+        do {
+            _ = try await probeSignInMethods(for: account)
+            guard let refreshedMethod = alternativeSignInMethods.first(where: { $0.id == alternative.id }) else {
+                reauthenticationError = String(
+                    localized: "This sign-in method is no longer available.",
+                    bundle: .module,
+                )
+                return nil
+            }
+
+            switch refreshedMethod {
+            case .password:
+                core.credentialMode = .password
+                return .password
+            case .apiToken:
+                core.credentialMode = .apiToken
+                return .apiToken
+            case let .oidc(provider):
+                await signInWithOIDC(provider)
+                return nil
+            }
+        } catch is CancellationError {
+            return nil
+        } catch {
+            reauthenticationError = (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
+            return nil
+        }
+    }
+
+    private func probeSignInMethods(for account: InstanceAccount) async throws -> (VikunjaServerInfo, Bool) {
+        let capabilities = clientFactory.makeCapabilityProvider(baseURL: account.baseURL)
+        let info = try await capabilities.probeServerInfo()
+        let supportsOAuth = await capabilities.supports(.oauthServer, in: info)
+        let supportsPassword = !supportsOAuth ? await capabilities.supports(.localAuth, in: info) : false
+        try Task.checkCancellation()
+
+        serverSupportsOAuth = supportsOAuth
+        alternativeSignInMethods = supportsOAuth ? [] : legacyAlternatives(
+            for: account, supportsPassword: supportsPassword, providers: info.oidcProviders,
+        )
+        return (info, supportsOAuth)
+    }
+
+    private func legacyAlternatives(
+        for account: InstanceAccount,
+        supportsPassword: Bool,
+        providers: [OIDCProvider],
+    ) -> [AlternativeSignInMethod] {
+        var methods: [AlternativeSignInMethod] = []
+        if supportsPassword, account.authMethod != .password {
+            methods.append(.password)
+        }
+        if account.authMethod != .apiToken {
+            methods.append(.apiToken)
+        }
+
+        if account.authMethod == .oidc {
+            // Without a recorded provider, the primary action already offers the available providers.
+            if let savedProvider = account.signInProvider {
+                methods += providers.filter { $0.key != savedProvider.key }.map(AlternativeSignInMethod.oidc)
+            }
+        } else {
+            methods += providers.map(AlternativeSignInMethod.oidc)
+        }
+        return methods
+    }
+
+    private func signInWithLegacyProvider(_ providers: [OIDCProvider]) async -> ReauthenticationPresentation? {
+        guard !providers.isEmpty else {
+            reauthenticationError = String(localized: "No sign-in providers are available.", bundle: .module)
+            return nil
+        }
+
+        let storedProvider = editingAccount?.signInProvider
+        if let provider = providers.first(where: { $0.key == storedProvider?.key }) {
+            await signInWithOIDC(provider)
+        } else if storedProvider == nil, providers.count == 1, let provider = providers.first {
+            await signInWithOIDC(provider)
+        } else {
+            return .providers(providers)
+        }
+        return nil
+    }
+
+    private func refreshSavedIdentity() async {
+        guard let editingAccount else { return }
+        do {
+            guard let current = try await accountStore.fetchAccounts().first(where: { $0.id == editingAccount.id }),
+                  !Task.isCancelled else { return }
+            try editingAccount.validateIdentity(of: current)
+            verifiedUserID = current.userID
+            needsReauthentication = needsReauthentication || current.needsReauthentication
+        } catch {
+            // Keep the last known status if the local store cannot be read.
+        }
+    }
+
+    func loadConnectionSummary() async {
+        guard let editingAccount else { return }
+        async let version: Void = loadServerVersion(for: editingAccount)
+        await avatarLoader.loadCachedImage()
+        do {
+            if let user = try await userRepository?.fetchCurrentUser(),
+               !Task.isCancelled, verifiedUserID == nil || user.id == verifiedUserID {
+                accountUsername = Self.profileText(user.username)
+                accountProfileName = Self.profileText(user.name)
+                if accountDisplayName != displayNameCache?.cachedDisplayName() {
+                    displayNameCache?.setCachedDisplayName(accountDisplayName)
+                }
+            }
+        } catch VikunjaError.sessionExpired {
+            needsReauthentication = true
+        } catch {
+            // Keep the cached profile when the server is unavailable.
+        }
+        await avatarLoader.refresh(username: accountUsername)
+        await version
+    }
+
+    private static func profileText(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    private func loadServerVersion(for account: InstanceAccount) async {
+        // Keep cached metadata visible while checking which sign-in to offer.
+        if let cached = serverVersionCache?.cachedVersion(forAccountID: account.id) {
+            serverVersion = cached
+        }
+        guard let (info, _) = try? await probeSignInMethods(for: account), !Task.isCancelled else { return }
+        serverVersion = info.version
+        serverVersionCache?.setCachedVersion(info.version, forAccountID: account.id)
     }
 
     public func checkLocalAuthAvailability() async {
@@ -274,6 +619,8 @@ public final class ConnectionFormViewModel {
         guard case let .edit(account) = mode else { return false }
         isDeleting = true
         defer { isDeleting = false }
+        nameDebounceTask?.cancel()
+        await nameSaveTask?.value
         do {
             let remaining = try await accountStore.fetchAccounts()
             guard remaining.count > 1 else {
@@ -289,6 +636,7 @@ public final class ConnectionFormViewModel {
             // with it, so this is the last chance to do it cleanly.
             await teardownNotifications(account)
             try await accountStore.removeAccount(id: account.id)
+            didDeleteConnection = true
             toastPresenter.show(String(localized: "Connection removed", bundle: .module), style: .success)
             if activeID == account.id {
                 onActiveAccountChanged()

@@ -25,6 +25,7 @@ public struct SettingsRootView: View {
     /// unlike Notifications, the badge toggle lives directly on this
     /// landing screen, so its view model needs to exist from the start.
     @State private var badgeViewModel: AppIconBadgeViewModel
+    @State private var connectionNameRevision = 0
     /// Same reasoning as `badgeViewModel`: the "Default Project" row lives
     /// directly on this landing screen, so its view model needs to exist
     /// from the start rather than being built lazily on first visit.
@@ -124,9 +125,13 @@ public struct SettingsRootView: View {
             case .quickAddMagic:
                 QuickAddMagicPickerView(syntaxStore: quickAddSyntaxStore)
             case .connections:
-                ConnectionsListView(makeViewModel: makeConnectionsListViewModel)
+                ConnectionsListView(makeViewModel: makeConnectionsListViewModel, nameRevision: connectionNameRevision)
             case let .connectionForm(mode):
-                ConnectionFormView(makeViewModel: { makeConnectionFormViewModel(mode) }, router: router)
+                ConnectionFormView(
+                    makeViewModel: { makeConnectionFormViewModel(mode) },
+                    router: router,
+                    onNameSaved: { connectionNameRevision += 1 },
+                )
             case .manageLabels:
                 ManageLabelsView(makeViewModel: makeManageLabelsViewModel)
             case .pendingSync:
