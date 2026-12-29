@@ -33,6 +33,7 @@ public struct KanbanBoardView: View {
     @State private var showsLoadingInContent = false
     @State private var dropTarget = KanbanDropTarget()
     @State private var dragPresentation = CardDragPresentation()
+    @State private var blockedCompletion = BlockedCompletionGate()
     @Environment(\.vikuPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -99,6 +100,7 @@ public struct KanbanBoardView: View {
             }
         }
         .task { await viewModel.observeLocalChanges() }
+        .blockedCompletionConfirmation($blockedCompletion)
         .onChange(of: resolution) { _, resolution in
             switch resolution {
             case let .board(id): onBoardResolved?(id)
@@ -314,9 +316,11 @@ public struct KanbanBoardView: View {
                         onSelectTask: onSelectTask,
                         taskContextMenu: taskContextMenu,
                         onToggleDone: { task in
-                            Task {
-                                guard viewModel.viewID == activeViewID else { return }
-                                await viewModel.toggleDone(task)
+                            blockedCompletion.toggleDone(task) {
+                                Task {
+                                    guard viewModel.viewID == activeViewID else { return }
+                                    await viewModel.setCompletion(task, isDone: !task.isDone)
+                                }
                             }
                         },
                         onDropTaskID: { taskID in

@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 /// Verifies the module's `Localizable.xcstrings` has translated Spanish
-/// entries (plural and plain) for every key this module's code references.
+/// entries for every key this module's code references.
 /// See `Features/Home`'s `LocalizationTests` for why this only checks catalog
 /// *content*, not runtime rendering (`swift test` doesn't compile
 /// `.xcstrings`).
@@ -20,19 +20,6 @@ struct LocalizationTests {
         return strings
     }
 
-    private static func pluralVariant(_ key: String, locale: String, category: String) -> String? {
-        guard let entry = loadCatalog()[key] as? [String: Any],
-              let localizations = entry["localizations"] as? [String: Any],
-              let localization = localizations[locale] as? [String: Any],
-              let variations = localization["variations"] as? [String: Any],
-              let plural = variations["plural"] as? [String: Any],
-              let variant = plural[category] as? [String: Any],
-              let unit = variant["stringUnit"] as? [String: Any],
-              unit["state"] as? String == "translated"
-        else { return nil }
-        return unit["value"] as? String
-    }
-
     private static func es(_ key: String) -> String? {
         guard let entry = loadCatalog()[key] as? [String: Any],
               let localizations = entry["localizations"] as? [String: Any],
@@ -44,16 +31,8 @@ struct LocalizationTests {
     }
 
     @Test(arguments: [
-        ("en", "one", "Blocked · waiting on %lld task"),
-        ("en", "other", "Blocked · waiting on %lld tasks"),
-        ("es", "one", "Bloqueada · a la espera de %lld tarea"),
-        ("es", "other", "Bloqueada · a la espera de %lld tareas"),
-    ])
-    func `plural variant resolves to the expected translation`(locale: String, category: String, expected: String) {
-        #expect(Self.pluralVariant("Blocked · waiting on %lld tasks", locale: locale, category: category) == expected)
-    }
-
-    @Test(arguments: [
+        ("Blocked by", "Bloqueada por"),
+        ("%lld of %lld tasks", "%lld de %lld tareas"),
         ("Couldn't load this task", "No se pudo cargar esta tarea"),
         ("Mark as Not Done", "Marcar como no hecha"),
         ("Mark as Done", "Marcar como hecha"),

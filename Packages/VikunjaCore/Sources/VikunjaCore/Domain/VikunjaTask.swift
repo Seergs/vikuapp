@@ -73,7 +73,12 @@ public struct VikunjaTask: Identifiable, Equatable, Hashable, Sendable {
 
     /// Whether this task is still waiting on an incomplete `dependsOn` task.
     public var isBlocked: Bool {
-        dependsOn.contains { !$0.isDone }
+        !pendingDependencies.isEmpty
+    }
+
+    /// The `dependsOn` tasks that still have to be done before this one.
+    public var pendingDependencies: [TaskRelation] {
+        dependsOn.filter { !$0.isDone }
     }
 
     /// Whether this task has any relation shown in `TaskDetailView`'s

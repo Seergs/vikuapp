@@ -33,6 +33,7 @@ public struct TaskDetailView: View {
     @State private var isShowingMovePicker = false
     @State private var isShowingDuplicateSheet = false
     @State private var isShowingDeleteConfirmation = false
+    @State private var blockedCompletion = BlockedCompletionGate()
     @State private var commentPendingDeletion: TaskComment?
     @State private var commentPendingEdit: CommentEditSession?
     @State private var relationEditStep: RelationEditStep?
@@ -116,6 +117,11 @@ public struct TaskDetailView: View {
                     }
                 }
                 .animation(reduceMotion ? nil : .default, value: bannerConflict?.operationID)
+                // On the whole stack, so the content below glides along with the row.
+                .animation(
+                    reduceMotion ? nil : .smooth(duration: 0.35),
+                    value: BlockedByRow.Content(dependencies: viewModel.task.dependsOn),
+                )
                 .padding(.horizontal, VikuSpacing.md)
                 .padding(.bottom, keyboardHeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -157,7 +163,7 @@ public struct TaskDetailView: View {
                                 : String(localized: "Mark as Done", bundle: .module),
                             systemImage: viewModel.task.isDone ? "circle" : "checkmark.circle",
                         ) {
-                            Task { await viewModel.toggleDone() }
+                            toggleDone()
                         }
                         Button {
                             beginEditingDescription()
@@ -311,6 +317,7 @@ public struct TaskDetailView: View {
                 )
                 .vikuNativeSheetAppearance()
             }
+            .blockedCompletionConfirmation($blockedCompletion)
             .confirmationDialog(
                 Text("This permanently deletes the task.", bundle: .module),
                 isPresented: $isShowingDeleteConfirmation,
@@ -467,6 +474,15 @@ public struct TaskDetailView: View {
         reminderSheet = viewModel.task.reminders.isEmpty ? .create : .manage
     }
 
+    private func toggleDone() {
+        let isDone = viewModel.task.isDone
+        blockedCompletion.toggleDone(viewModel.task) {
+            // A sync may have changed it while the confirmation was open.
+            guard viewModel.task.isDone == isDone else { return }
+            Task { await viewModel.toggleDone() }
+        }
+    }
+
     private func openRelation(_ relation: TaskRelation) {
         Task {
             if let (task, project) = await viewModel.loadRelatedTask(relation) {
@@ -575,7 +591,7 @@ public struct TaskDetailView: View {
     private var completionToolbarButton: some View {
         let isDone = viewModel.task.isDone
         return Button {
-            Task { await viewModel.toggleDone() }
+            toggleDone()
         } label: {
             Label {
                 isDone
@@ -633,7 +649,7 @@ public struct TaskDetailView: View {
 
         HStack(alignment: .top, spacing: VikuSpacing.sm + VikuSpacing.xxs) {
             Button {
-                Task { await viewModel.toggleDone() }
+                toggleDone()
             } label: {
                 TaskDetailCheckbox(isDone: task.isDone, color: swatchColor(project))
             }
@@ -664,9 +680,10 @@ public struct TaskDetailView: View {
         }
         .padding(.top, VikuSpacing.sm)
 
-        if task.isBlocked {
-            BlockedBanner(waitingOn: task.dependsOn.filter { !$0.isDone }.count)
-                .padding(.top, VikuSpacing.md)
+        if let content = BlockedByRow.Content(dependencies: task.dependsOn) {
+            BlockedByRow(content: content, onOpen: openRelation)
+                .padding(.top, VikuSpacing.xs)
+                .transition(.opacity)
         }
 
         descriptionRow(task: task)

@@ -44,6 +44,9 @@ public enum VikuColor {
         public static let actionText = Color.white
     }
 
+    /// Marks a task as waiting on others. Amber in every theme, like `ConflictBanner`.
+    public static let blocked = Color.platformAppearance(light: 0xB45600, dark: 0xECA851)
+
     public enum Priority {
         public static let urgent = Color(hex: 0xDF202E)
         public static let high = Color(hex: 0xE85E00)

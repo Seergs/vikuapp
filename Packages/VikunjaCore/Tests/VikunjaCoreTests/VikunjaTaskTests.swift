@@ -34,6 +34,7 @@ struct VikunjaTaskTests {
         )
 
         #expect(task.isBlocked == true)
+        #expect(task.pendingDependencies.map(\.id) == [3])
     }
 
     @Test

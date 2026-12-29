@@ -62,8 +62,9 @@ struct LocalizationTests {
         "%lld tasks deleted", "%lld tasks were not deleted. Try again.",
         "%lld tasks marked as completed", "%lld tasks marked as pending",
         "%lld tasks moved to today", "%lld tasks moved to tomorrow",
+        "It still depends on %lld unfinished tasks.",
     ])
-    func `bulk task copy includes English and Spanish plurals`(key: String) {
+    func `counted task copy includes English and Spanish plurals`(key: String) {
         for locale in ["en", "es"] {
             for category in ["one", "other"] {
                 #expect(Self.pluralVariant(key, locale: locale, category: category) != nil)
@@ -73,6 +74,8 @@ struct LocalizationTests {
 
     @Test(arguments: [
         ("Complete", "Completar"),
+        ("Complete even though it's blocked?", "¿Completar aunque esté bloqueada?"),
+        ("Complete Anyway", "Completar de todos modos"),
         ("%lld min before", "%lld min antes"),
         ("%lld min after", "%lld min después"),
         ("%lld h before", "%lld h antes"),
