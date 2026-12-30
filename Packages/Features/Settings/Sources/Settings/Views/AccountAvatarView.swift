@@ -2,34 +2,39 @@ import SwiftUI
 import VikuDesignSystem
 
 /// A circular profile image with initials as the local fallback.
-struct AccountAvatarView: View {
+public struct AccountAvatarView: View {
     let userDisplayName: String?
     let avatar: CGImage?
 
     @Environment(\.vikuPalette) private var palette
     let style: Style
 
-    init(userDisplayName: String?, avatar: CGImage?, style: Style = .compact) {
+    public init(userDisplayName: String?, avatar: CGImage?, style: Style = .compact) {
         self.userDisplayName = userDisplayName
         self.avatar = avatar
         self.style = style
     }
 
-    enum Style {
+    public enum Style {
+        case tab
         case compact
         case header
         case neutral
     }
 
     private var size: CGFloat {
-        style == .header ? VikuSpacing.xxl + VikuSpacing.lg : 34
+        switch style {
+        case .tab: VikuImageSize.profileTabAvatarSide
+        case .header: VikuSpacing.xxl + VikuSpacing.lg
+        case .compact, .neutral: VikuImageSize.settingsRowIconSide
+        }
     }
 
     private var initialsColor: Color {
         style == .neutral ? VikuPalette.standard.textSecondary : palette.brandForeground
     }
 
-    var body: some View {
+    public var body: some View {
         Circle()
             .fill(style == .neutral ? VikuPalette.standard.fieldBackground : palette.brand)
             .frame(width: size, height: size)

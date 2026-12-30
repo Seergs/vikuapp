@@ -29,7 +29,7 @@ struct AppPage {
     }
 
     func showSettings(file: StaticString = #filePath, line: UInt = #line) -> SettingsPage {
-        let tab = app.tabBars.buttons["Settings"]
+        let tab = app.tabBars.buttons["Profile"]
         XCTAssertTrue(tab.waitForExistence(timeout: 5), file: file, line: line)
         tab.tap()
         return SettingsPage(app: app)
