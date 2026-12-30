@@ -114,7 +114,10 @@ public struct TaskDetailView: View {
         .modifier(CommentComposerReveal(isFocused: isCommentComposerFocused))
         .background(palette.pageBackground)
         .contentShape(Rectangle())
-        .onTapGesture { focusedField = nil }
+        .onTapGesture {
+            focusedField = nil
+            isCommentComposerFocused = false
+        }
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             if viewModel.loadState.failureMessage == nil {
