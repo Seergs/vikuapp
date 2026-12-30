@@ -954,6 +954,20 @@ final class AppContainer {
             clientFactory: clientFactory,
             serverVersionCache: serverVersionStore,
             toastPresenter: toastCenter,
+            profileSource: { [weak self] account in
+                guard let self else { return nil }
+                return (
+                    AccountDisplayNameCache(store: accountDisplayNameStore, accountID: account.id),
+                    clientFactory.makeUserRepository(
+                        baseURL: account.baseURL,
+                        tokenProvider: tokenProvider(for: account),
+                    ),
+                )
+            },
+            avatarSource: { [weak self] account in
+                guard let self, let repository = settingsAvatarRepository(for: account) else { return nil }
+                return (AccountAvatarCache(accountID: account.id), repository)
+            },
             onActiveAccountChanged: onActiveAccountChanged,
         )
     }
