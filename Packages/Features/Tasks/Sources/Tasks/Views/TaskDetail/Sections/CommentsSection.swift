@@ -127,7 +127,7 @@ private struct CommentRow: View {
 
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
-                    Text(verbatim: displayName)
+                    Text(verbatim: isOwn ? String(localized: "You", bundle: .module) : displayName)
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(Color.primary)
                     Text(verbatim: RelativeTimeFormatter.string(for: comment.created))

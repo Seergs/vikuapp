@@ -1891,6 +1891,16 @@
         }
       }
     },
+    "You": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tú"
+          }
+        }
+      }
+    },
     "Write a comment...": {
       "localizations": {
         "es": {
