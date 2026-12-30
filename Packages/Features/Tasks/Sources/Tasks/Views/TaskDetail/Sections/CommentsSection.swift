@@ -3,6 +3,9 @@ import SwiftUI
 import VikuDesignSystem
 import VikunjaCore
 import VikuUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The Comments section: the task's comment thread (oldest first, matching
 /// Vikunja's order) plus the composer to post a new one. A failure loading
@@ -49,6 +52,7 @@ struct CommentsSection: View {
                         comment: comment,
                         conflict: conflict?.conflict,
                         onReviewConflict: { conflict.map(onReviewConflict) },
+                        onCopy: copy,
                         onEdit: { onEdit(comment) },
                         onDelete: { onDelete(comment) },
                     )
@@ -72,6 +76,13 @@ struct CommentsSection: View {
         viewModel.isLoadingComments ? nil : viewModel.commentsNotice
     }
 
+    private func copy(_ text: String) {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = text
+        #endif
+        viewModel.confirmCommentCopied()
+    }
+
     private func submitComment() {
         let submittedDraft = draft
         guard !isSubmitting, !submittedDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -89,6 +100,7 @@ private struct CommentRow: View {
     let comment: TaskComment
     let conflict: TaskCommentConflict?
     let onReviewConflict: () -> Void
+    let onCopy: (String) -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
 
@@ -108,6 +120,8 @@ private struct CommentRow: View {
     }
 
     var body: some View {
+        let blocks = RichText.parse(comment.comment)
+
         HStack(alignment: .top, spacing: VikuSpacing.sm) {
             Circle()
                 .fill(palette.fieldBackground)
@@ -132,7 +146,7 @@ private struct CommentRow: View {
                             .foregroundStyle(palette.textTertiary)
                     }
                 }
-                RichTextView(html: comment.comment, baseFont: VikuFont.subheadline)
+                RichTextView(blocks: blocks, baseFont: VikuFont.subheadline)
                     .foregroundStyle(palette.textSecondary)
                 if let conflict {
                     CommentConflictNotice(conflict: conflict, onReview: onReviewConflict)
@@ -146,8 +160,15 @@ private struct CommentRow: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
+            let text = RichText.plainText(from: blocks)
+            // An image-only comment has no text to copy.
+            if !text.isEmpty {
+                Button(String(localized: "Copy", bundle: .module), systemImage: "doc.on.doc") {
+                    onCopy(text)
+                }
+            }
             if conflict == nil {
-                Button(String(localized: "Edit Comment", bundle: .module), systemImage: "pencil", action: onEdit)
+                Button(String(localized: "Edit", bundle: .module), systemImage: "pencil", action: onEdit)
             } else {
                 // Editing now would replace the saved text unseen.
                 Button(
@@ -161,7 +182,7 @@ private struct CommentRow: View {
             // `.tint` is what forces the red, mirroring `ProjectTaskRow`'s
             // context menu in `Features/Projects`.
             Button(
-                String(localized: "Delete Comment", bundle: .module),
+                String(localized: "Delete", bundle: .module),
                 systemImage: "trash",
                 role: .destructive,
                 action: onDelete,

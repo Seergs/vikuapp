@@ -1131,6 +1131,10 @@ public final class TaskDetailViewModel {
         }
     }
 
+    func confirmCommentCopied() {
+        toastPresenter.show(String(localized: "Comment copied", bundle: .module), style: .success)
+    }
+
     /// Deletes `comment` from the task, optimistically removing it from
     /// `comments` and restoring the whole list if the local write fails —
     /// mirrors `removeRelation(_:kind:)`. When online, the queued delete
