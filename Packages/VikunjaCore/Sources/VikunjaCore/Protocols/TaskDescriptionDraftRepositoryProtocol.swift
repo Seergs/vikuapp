@@ -15,6 +15,13 @@ public struct TaskDescriptionDraft: Equatable, Sendable {
         // Keep revision snapshots comparable after a round trip through SQLite.
         self.updatedAt = Date(timeIntervalSince1970: updatedAt.timeIntervalSince1970.rounded(.down))
     }
+
+    /// Servers and editors write an empty description as a missing value, an
+    /// empty string, or an empty paragraph. All of them become nil, so they
+    /// compare as the same description.
+    public static func canonicalHTML(_ html: String?) -> String? {
+        html == "<p></p>" || html?.isEmpty == true ? nil : html
+    }
 }
 
 public enum TaskDescriptionDraftError: Error, Equatable, Sendable {

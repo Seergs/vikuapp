@@ -1082,6 +1082,77 @@ extension OfflineTaskRepositoryTests {
         #expect(queue.map(\.operation) == [.create])
     }
 
+    @Test func `a first description saves after the new task syncs while the editor is open`() async throws {
+        let fixture = try await makeRepository(online: false)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: "Task", projectID: fixture.project),
+        )
+        #expect(created.description == nil)
+        let draft = TaskDescriptionDraft(originalHTML: created.description, html: "<p>This is a test</p>")
+        try await fixture.repository.replaceDescriptionDraft(draft, previousRevision: nil, for: created.id)
+
+        await fixture.reachability.setReachable(true)
+        await fixture.syncRequester.requestSync()
+        let synced = try await fixture.repository.fetchTask(id: created.id)
+        #expect(synced.id.remoteValue != nil)
+        #expect(synced.description?.isEmpty == true)
+
+        let saved = try await fixture.repository.saveDescriptionDraft(
+            draft, replacing: draft.originalHTML, for: created.id,
+        )
+        #expect(saved.description == draft.html)
+        #expect(try await fixture.repository.descriptionDraft(for: created.id) == nil)
+        #expect(fixture.network.updatedTasks.map(\.description) == [draft.html])
+    }
+
+    @Test(arguments: [nil, "", "<p></p>"] as [String?], [nil, "", "<p></p>"] as [String?])
+    func `empty descriptions never conflict with each other`(original: String?, current: String?) async throws {
+        let fixture = try await makeRepository(online: false)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: "Task", description: current, projectID: fixture.project),
+        )
+        let draft = TaskDescriptionDraft(originalHTML: original, html: "<p>New</p>")
+        try await fixture.repository.replaceDescriptionDraft(draft, previousRevision: nil, for: created.id)
+
+        let saved = try await fixture.repository.saveDescriptionDraft(draft, replacing: original, for: created.id)
+
+        #expect(saved.description == draft.html)
+    }
+
+    @Test func `text added elsewhere to an empty description still conflicts`() async throws {
+        let fixture = try await makeRepository(online: false)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: "Task", projectID: fixture.project),
+        )
+        let draft = TaskDescriptionDraft(originalHTML: nil, html: "<p>Mine</p>")
+        try await fixture.repository.replaceDescriptionDraft(draft, previousRevision: nil, for: created.id)
+        var edited = created
+        edited.description = "<p>Theirs</p>"
+        _ = try await fixture.repository.update(edited)
+
+        await #expect(throws: TaskDescriptionDraftError.descriptionChanged(currentHTML: "<p>Theirs</p>")) {
+            try await fixture.repository.saveDescriptionDraft(draft, replacing: nil, for: created.id)
+        }
+        #expect(try await fixture.repository.descriptionDraft(for: created.id) == draft)
+        #expect(try await fixture.repository.fetchTask(id: created.id).description == "<p>Theirs</p>")
+    }
+
+    @Test func `text cleared elsewhere still conflicts`() async throws {
+        let fixture = try await makeRepository(online: false)
+        let created = try await fixture.repository.create(
+            VikunjaTask(id: 0, title: "Task", description: "<p>Original</p>", projectID: fixture.project),
+        )
+        let draft = TaskDescriptionDraft(originalHTML: created.description, html: "<p>Mine</p>")
+        try await fixture.repository.replaceDescriptionDraft(draft, previousRevision: nil, for: created.id)
+        var edited = created
+        edited.description = ""
+        _ = try await fixture.repository.update(edited)
+
+        await #expect(throws: TaskDescriptionDraftError.descriptionChanged(currentHTML: "")) {
+            try await fixture.repository.saveDescriptionDraft(draft, replacing: draft.originalHTML, for: created.id)
+        }
+    }
+
     @Test func `server conflict on reconnect leaves the saved description in Pending Sync`() async throws {
         let fixture = try await makeRepository(online: true)
         let created = try await fixture.repository.create(
