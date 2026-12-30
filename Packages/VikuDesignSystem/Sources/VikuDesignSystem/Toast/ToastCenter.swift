@@ -1,4 +1,5 @@
 import Observation
+import SwiftUI
 import VikunjaCore
 
 /// Owns the toast queue and drives what's currently on screen. One instance
@@ -29,7 +30,22 @@ public final class ToastCenter: ToastPresenting {
     }
 
     public func show(_ message: String, style: ToastStyle, action: ToastAction?) {
-        queue.append(Toast(message: message, style: style, action: action))
+        show(message, style: style, action: action, leadingContent: nil)
+    }
+
+    /// Replaces the style's leading icon with `leadingContent` when supplied.
+    public func show(
+        _ message: String,
+        style: ToastStyle,
+        action: ToastAction? = nil,
+        leadingContent: (any View)?,
+    ) {
+        queue.append(Toast(
+            message: message,
+            style: style,
+            action: action,
+            leadingContent: leadingContent.map { AnyView($0) },
+        ))
         advanceIfNeeded()
     }
 

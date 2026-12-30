@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import VikunjaCore
 
 /// One queued or currently-presented toast. `duration` is fixed per style
@@ -12,6 +13,11 @@ public struct Toast: Identifiable, Equatable {
     /// What tapping this toast does, if anything. `nil` for a plain,
     /// dismiss-only toast.
     public let action: ToastAction?
+    let leadingContent: AnyView?
+
+    public static func == (lhs: Toast, rhs: Toast) -> Bool {
+        lhs.id == rhs.id
+    }
 
     var duration: TimeInterval {
         style == .error ? 4 : 2.5
