@@ -750,7 +750,10 @@ public struct TaskDetailView: View {
                     },
                     onTextTap: beginEditingDescription,
                 )
-                richText.foregroundStyle(palette.textSecondary)
+                richText
+                    .foregroundStyle(palette.textSecondary)
+                    // The tap gesture isn't announced, so VoiceOver gets a named action.
+                    .accessibilityAction(named: Text("Edit Description", bundle: .module), beginEditingDescription)
 
                 if !richText.hasTextTapTarget {
                     Button(action: beginEditingDescription) {
