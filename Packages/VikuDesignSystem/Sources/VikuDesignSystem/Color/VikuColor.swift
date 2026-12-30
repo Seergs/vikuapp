@@ -21,6 +21,10 @@ public enum VikuColor {
     /// Subtle elevation for bars above scrolling content. Stays dark in every theme.
     public static let barShadow = Color.black.opacity(0.12)
 
+    /// Dims the rest of a screen while one element has the person's focus.
+    /// Darkens in every theme and appearance.
+    public static let focusScrim = Color.black.opacity(0.4)
+
     /// Background behind highlighted (`<mark>`) rich text. A marker yellow
     /// reads as "highlighted" in every theme, so it only follows light and
     /// dark appearance; the text keeps its own color on top.
@@ -73,6 +77,7 @@ public enum VikuColor {
     /// `VikuWidgetKit`, see this type's doc comment.
     public enum Surface {
         public static let page = VikuPalette.standard.pageBackground
+        public static let lightInput = Color.white
     }
 
     /// Darker, more legible than the system `.secondary`/`.tertiary` text
