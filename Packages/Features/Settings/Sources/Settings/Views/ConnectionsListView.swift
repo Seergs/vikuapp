@@ -75,6 +75,8 @@ struct ConnectionsListView: View {
                                 account: account,
                                 isActive: account.id == viewModel.activeAccountID,
                                 serverVersion: viewModel.serverVersions[account.id],
+                                profileName: viewModel.profileNames[account.id] ?? account.username,
+                                avatar: viewModel.avatars[account.id],
                                 onSelect: { Task { await viewModel.setActive(account) } },
                                 onEdit: { router.push(SettingsRoute.connectionForm(.edit(account))) },
                             )
@@ -84,7 +86,7 @@ struct ConnectionsListView: View {
                                 Divider()
                                     .padding(
                                         .leading,
-                                        VikuSpacing.md - VikuSpacing.xxs + 40 + VikuSpacing.sm + VikuSpacing.xxs,
+                                        VikuSpacing.md + VikuImageSize.settingsRowIconSide + VikuSpacing.sm,
                                     )
                             }
                         }
@@ -148,6 +150,8 @@ private struct ConnectionRow: View {
     let account: InstanceAccount
     let isActive: Bool
     let serverVersion: String?
+    let profileName: String?
+    let avatar: CGImage?
     let onSelect: () -> Void
     let onEdit: () -> Void
 
@@ -157,14 +161,7 @@ private struct ConnectionRow: View {
         HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
             Button(action: onSelect) {
                 HStack(spacing: VikuSpacing.sm + VikuSpacing.xxs) {
-                    RoundedRectangle(cornerRadius: VikuRadius.sm - VikuSpacing.xs, style: .continuous)
-                        .fill(palette.brand.opacity(isActive ? 0.18 : 0.08))
-                        .frame(width: 40, height: 40)
-                        .overlay {
-                            Image(systemName: "server.rack")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(isActive ? palette.brand : palette.textTertiary)
-                        }
+                    AccountAvatarView(userDisplayName: profileName ?? account.displayName, avatar: avatar)
 
                     VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                         HStack(spacing: VikuSpacing.xs + VikuSpacing.xxs) {
@@ -184,7 +181,7 @@ private struct ConnectionRow: View {
                             }
                         }
 
-                        Text(verbatim: account.displayHost)
+                        Text(verbatim: profileName.map { "\($0) · \(account.displayHost)" } ?? account.displayHost)
                             .font(VikuFont.footnote)
                             .foregroundStyle(palette.textTertiary)
                             .lineLimit(1)

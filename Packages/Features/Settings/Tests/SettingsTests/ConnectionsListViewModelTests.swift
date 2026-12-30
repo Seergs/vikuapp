@@ -14,6 +14,8 @@ struct ConnectionsListViewModelTests {
         clientFactory: FakeInstanceClientFactory = FakeInstanceClientFactory(),
         serverVersionCache: FakeServerVersionCaching = FakeServerVersionCaching(),
         toastPresenter: FakeToastPresenter = FakeToastPresenter(),
+        profileSource: @escaping (InstanceAccount) -> (AccountDisplayNameCaching, UserRepositoryProtocol)? = { _ in nil },
+        avatarSource: @escaping (InstanceAccount) -> (AccountAvatarCaching, UserAvatarRepositoryProtocol)? = { _ in nil },
         onActiveAccountChanged: @escaping () -> Void = {},
     ) -> ConnectionsListViewModel {
         ConnectionsListViewModel(
@@ -21,6 +23,8 @@ struct ConnectionsListViewModelTests {
             clientFactory: clientFactory,
             serverVersionCache: serverVersionCache,
             toastPresenter: toastPresenter,
+            profileSource: profileSource,
+            avatarSource: avatarSource,
             onActiveAccountChanged: onActiveAccountChanged,
         )
     }
@@ -38,6 +42,65 @@ struct ConnectionsListViewModelTests {
 
         #expect(viewModel.loadState == .loaded)
         #expect(Set(viewModel.accounts.map(\.id)) == Set([first.id, second.id]))
+        #expect(viewModel.activeAccountID == second.id)
+        #expect(viewModel.accounts.first == second)
+    }
+
+    @Test
+    func `the switcher shows the profile name or falls back to the username`() async throws {
+        let store = FakeAccountStore()
+        let first = makeAccount(displayName: "Home")
+        let second = makeAccount(displayName: "Work")
+        try await store.addAccount(first, token: "first-token")
+        try await store.addAccount(second, token: "second-token")
+
+        let firstCache = FakeAccountDisplayNameCaching()
+        let secondCache = FakeAccountDisplayNameCaching()
+        let firstRepository = FakeUserRepository(user: User(id: 1, username: "alex", name: " Alex Rivera "))
+        let secondRepository = FakeUserRepository(user: User(id: 2, username: "sam", name: " "))
+        let viewModel = makeViewModel(store: store, profileSource: { account in
+            account.id == first.id ? (firstCache, firstRepository) : (secondCache, secondRepository)
+        })
+
+        await viewModel.load()
+
+        #expect(viewModel.profileNames[first.id] == "Alex Rivera")
+        #expect(viewModel.profileNames[second.id] == "sam")
+        #expect(firstCache.cachedDisplayName() == "Alex Rivera")
+        #expect(secondCache.cachedDisplayName() == "sam")
+
+        firstRepository.fetchError = .offline
+        secondRepository.fetchError = .offline
+        let reopenedSwitcher = makeViewModel(store: store, profileSource: { account in
+            account.id == first.id ? (firstCache, firstRepository) : (secondCache, secondRepository)
+        })
+
+        await reopenedSwitcher.load()
+
+        #expect(reopenedSwitcher.profileNames[first.id] == "Alex Rivera")
+        #expect(reopenedSwitcher.profileNames[second.id] == "sam")
+    }
+
+    @Test
+    func `offline avatar lookup keeps each cached image with its own connection`() async throws {
+        let store = FakeAccountStore()
+        var first = makeAccount(displayName: "Home")
+        first.username = "alex"
+        let second = makeAccount(displayName: "Work")
+        try await store.addAccount(first, token: "first-token")
+        try await store.addAccount(second, token: "second-token")
+        let firstID = first.id
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP438AAAAQBAYDFKhhdAAAAAElFTkSuQmCC"
+        let cache = try TestAvatarCache(data: #require(Data(base64Encoded: png)))
+        let repository = TestAvatarRepository()
+        let viewModel = makeViewModel(store: store, avatarSource: { account in
+            account.id == firstID ? (cache, repository) : nil
+        })
+
+        await viewModel.load()
+
+        #expect(viewModel.avatars[first.id]?.width == 1)
+        #expect(viewModel.avatars[second.id] == nil)
         #expect(viewModel.activeAccountID == second.id)
     }
 
