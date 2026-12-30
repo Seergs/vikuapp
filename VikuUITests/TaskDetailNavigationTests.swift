@@ -87,7 +87,7 @@ final class TaskDetailNavigationTests: XCTestCase {
         let project = ProjectPage(app: app, title: "UI Test Project")
         project.assertVisible()
         XCTAssertFalse(app.buttons["taskDetail.close"].exists)
-        XCTAssertTrue(app.buttons["Settings"].firstMatch.isHittable)
+        XCTAssertTrue(app.buttons["Profile"].firstMatch.isHittable)
         XCTAssertTrue(app.buttons["quickAdd.open"].isHittable)
         project.backToProjects().assertProjectVisible("UI Test Project")
     }

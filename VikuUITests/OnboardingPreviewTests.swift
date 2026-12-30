@@ -266,7 +266,7 @@ final class OnboardingPreviewTests: XCTestCase {
     }
 
     private func openPreview(in app: XCUIApplication) -> XCUIElement {
-        let settings = app.buttons["Settings"].firstMatch
+        let settings = app.buttons["Profile"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
 

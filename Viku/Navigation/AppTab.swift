@@ -20,7 +20,7 @@ enum AppTab: Hashable, CaseIterable, Identifiable {
         case .projects: String(localized: "Projects")
         case .calendar: String(localized: "Calendar")
         case .search: String(localized: "Search")
-        case .settings: String(localized: "Settings")
+        case .settings: String(localized: "Profile")
         }
     }
 
@@ -30,7 +30,7 @@ enum AppTab: Hashable, CaseIterable, Identifiable {
         case .projects: "square.grid.2x2"
         case .calendar: "calendar"
         case .search: "magnifyingglass"
-        case .settings: "gearshape"
+        case .settings: "person.crop.circle"
         }
     }
 }
