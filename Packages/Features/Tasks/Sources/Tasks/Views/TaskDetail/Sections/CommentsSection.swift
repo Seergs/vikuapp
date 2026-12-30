@@ -47,6 +47,7 @@ struct CommentsSection: View {
                     let conflict = viewModel.commentConflicts[comment.id]
                     CommentRow(
                         comment: comment,
+                        isOwn: viewModel.isOwnComment(comment),
                         conflict: conflict?.conflict,
                         onReviewConflict: { conflict.map(onReviewConflict) },
                         onEdit: { onEdit(comment) },
@@ -87,6 +88,7 @@ struct CommentsSection: View {
 
 private struct CommentRow: View {
     let comment: TaskComment
+    let isOwn: Bool
     let conflict: TaskCommentConflict?
     let onReviewConflict: () -> Void
     let onEdit: () -> Void
@@ -103,19 +105,24 @@ private struct CommentRow: View {
     }
 
     private var initials: String {
-        let letters = displayName.split(separator: " ").prefix(2).compactMap(\.first)
+        let words = displayName.split(separator: " ")
+        // Matches the signed-in user's avatar in Settings.
+        if isOwn, words.count == 1 {
+            return String(words[0].prefix(2)).uppercased()
+        }
+        let letters = words.prefix(2).compactMap(\.first)
         return String(letters).uppercased()
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: VikuSpacing.sm) {
             Circle()
-                .fill(palette.fieldBackground)
+                .fill(isOwn ? palette.brand : palette.fieldBackground)
                 .frame(width: 30, height: 30)
                 .overlay {
                     Text(verbatim: initials)
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(palette.textSecondary)
+                        .foregroundStyle(isOwn ? palette.brandForeground : palette.textSecondary)
                 }
 
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {

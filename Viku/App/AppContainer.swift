@@ -644,6 +644,7 @@ final class AppContainer {
             hapticPresenter: hapticCenter,
             notificationSettingsStore: notificationSettingsStore,
             accountID: account.id,
+            currentUserID: currentUserStore.user(for: account.id)?.id,
             inlineImageLoader: inlineImageLoader(for: account, attachmentRepository: attachmentRepository),
             syntaxStore: quickAddSyntaxStore(account: account),
             taskChangeBroadcaster: taskChangeCenter,
