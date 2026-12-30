@@ -25,6 +25,7 @@ struct SettingsView: View {
     let whatsNewSeenVersionStore: WhatsNewSeenVersionStoring
     let onPreviewOnboarding: () -> Void
     let onRemoveAllConnections: () async -> Void
+    let onChangeConnection: () -> Void
     let router: AppRouter
 
     @State private var isConfirmingConnectionRemoval = false
@@ -108,7 +109,7 @@ struct SettingsView: View {
                     userDisplayName: defaultProjectViewModel.accountDisplayName,
                     avatar: defaultProjectViewModel.accountAvatar,
                 ) {
-                    router.push(SettingsRoute.connections)
+                    onChangeConnection()
                 }
                 .listRowBackground(palette.cardBackground)
 
