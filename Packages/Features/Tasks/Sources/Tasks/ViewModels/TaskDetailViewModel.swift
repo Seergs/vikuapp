@@ -1076,8 +1076,10 @@ public final class TaskDetailViewModel {
         toastPresenter.show(String(localized: "Couldn't read that file", bundle: .module), style: .error)
     }
 
+    /// A comment without a server id was written on this device, so it is the
+    /// person's own even before their user is known.
     func isOwnComment(_ comment: TaskComment) -> Bool {
-        comment.author.id == currentUserID
+        comment.id.remoteValue == nil || comment.author.id == currentUserID
     }
 
     /// Posts a new comment and appends it to `comments`. The local-first
@@ -1143,9 +1145,9 @@ public final class TaskDetailViewModel {
     /// `comments` and restoring the whole list if the local write fails —
     /// mirrors `removeRelation(_:kind:)`. When online, the queued delete
     /// drains immediately; a server rejection surfaces through the sync
-    /// engine's retry/failure state rather than rolling this list back. No
-    /// author check: whether the current user may delete this comment is the
-    /// server's call.
+    /// engine's retry/failure state rather than rolling this list back. The
+    /// screen offers this only for the person's own comments; the server
+    /// enforces it.
     public func deleteComment(_ comment: TaskComment) async {
         let previous = comments
         commentsWriteToken += 1

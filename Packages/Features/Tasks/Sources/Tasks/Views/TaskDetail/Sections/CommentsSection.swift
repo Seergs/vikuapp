@@ -153,28 +153,37 @@ private struct CommentRow: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            if conflict == nil {
-                Button(String(localized: "Edit Comment", bundle: .module), systemImage: "pencil", action: onEdit)
-            } else {
-                // Editing now would replace the saved text unseen.
-                Button(
-                    String(localized: "Review", bundle: .module),
-                    systemImage: "arrow.triangle.branch",
-                    action: onReviewConflict,
-                )
+            if isOwn {
+                ownCommentActions
             }
-            // `role: .destructive` alone renders blue here, not red: the tab
-            // bar's brand tint leaks into the context menu, so an explicit
-            // `.tint` is what forces the red, mirroring `ProjectTaskRow`'s
-            // context menu in `Features/Projects`.
-            Button(
-                String(localized: "Delete Comment", bundle: .module),
-                systemImage: "trash",
-                role: .destructive,
-                action: onDelete,
-            )
-            .tint(palette.semanticDanger)
         }
+    }
+
+    /// Only the author may edit or delete a comment, whatever their access to
+    /// the project. Someone else's comment gets no menu at all.
+    @ViewBuilder
+    private var ownCommentActions: some View {
+        if conflict == nil {
+            Button(String(localized: "Edit Comment", bundle: .module), systemImage: "pencil", action: onEdit)
+        } else {
+            // Editing now would replace the saved text unseen.
+            Button(
+                String(localized: "Review", bundle: .module),
+                systemImage: "arrow.triangle.branch",
+                action: onReviewConflict,
+            )
+        }
+        // `role: .destructive` alone renders blue here, not red: the tab
+        // bar's brand tint leaks into the context menu, so an explicit
+        // `.tint` is what forces the red, mirroring `ProjectTaskRow`'s
+        // context menu in `Features/Projects`.
+        Button(
+            String(localized: "Delete Comment", bundle: .module),
+            systemImage: "trash",
+            role: .destructive,
+            action: onDelete,
+        )
+        .tint(palette.semanticDanger)
     }
 }
 
