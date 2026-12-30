@@ -1268,6 +1268,15 @@ test('converting a nested list leaves its parent alone and can be undone', () =>
   session.editor.destroy()
 })
 
+test('a checklist started on an extra line of an item leaves the outer list alone', () => {
+  const session = listSession('<ol><li><p>One</p></li><li><p>Two</p><p>Extra</p></li><li><p>Three</p></li></ol>', 'Extra')
+  assert.ok(session.state().availableCommands.includes('taskList'))
+  assert.equal(session.run('taskList'), true)
+  assert.deepEqual(session.lists(), [['ol', 'One', ['Two', ['task', 'Extra']], 'Three']])
+  assert.deepEqual(session.caret(), ['Extra', 1])
+  session.editor.destroy()
+})
+
 test('a converted list joins neighbors of the same kind', () => {
   const session = listSession(`${taskList(task('A'))}<ul>${item('B')}</ul>${taskList(task('C'))}`, 'B')
   session.run('taskList')

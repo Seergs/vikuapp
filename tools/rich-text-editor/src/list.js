@@ -58,7 +58,9 @@ function convertList(name) {
 export function toggleList(chain, editor, name) {
   const { selection } = editor.state
   const selected = selection instanceof TextSelection && selectedItems(selection)
-  if (selected && itemTypes[selected.list.type.name] !== itemTypes[name]) return chain.command(convertList(name))
+  // An extra line below an item's text starts its own nested list instead.
+  const isExtraLine = selected && selected.to - selected.from === 1 && selection.$from.index(selected.depth + 1) > 0
+  if (selected && !isExtraLine && itemTypes[selected.list.type.name] !== itemTypes[name]) return chain.command(convertList(name))
   return {
     bulletList: () => chain.toggleBulletList(),
     orderedList: () => chain.toggleOrderedList(),
