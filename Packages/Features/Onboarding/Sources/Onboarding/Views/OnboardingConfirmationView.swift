@@ -43,7 +43,7 @@ struct OnboardingConfirmationView: View {
                 .modifier(farewell)
 
                 VStack(alignment: .leading, spacing: VikuSpacing.sm) {
-                    OnboardingField(
+                    VikuInputField(
                         label: String(localized: "Connection name", bundle: .module),
                         identifier: "onboarding.connectionName",
                         text: $viewModel.connectionName,

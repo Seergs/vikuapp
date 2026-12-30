@@ -1,5 +1,6 @@
 import SwiftUI
 import VikuDesignSystem
+import VikuUI
 
 struct OnboardingHostChip: View {
     let host: String
@@ -24,72 +25,15 @@ struct OnboardingHostChip: View {
 }
 
 struct OnboardingAuthErrorCard: View {
-    enum Severity {
-        case error
-        case warning
-    }
-
     let title: String
     var detail: String?
-    var severity: Severity = .error
-
-    @Environment(\.vikuPalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var severity: VikuAuthFeedbackSeverity = .error
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.sm) {
-            Image(systemName: severity == .error ? "exclamationmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(severity == .error ? palette.semanticDangerText : VikuColor.Semantic.warningText)
-                .accessibilityHidden(true)
-            Text(message)
-                .foregroundStyle(palette.textPrimary)
-        }
-        .font(VikuFont.subheadline)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(VikuSpacing.md)
-        .background {
-            switch severity {
-            case .error: OnboardingErrorBackdrop()
-            case .warning: OnboardingWarningBackdrop()
-            }
-        }
-        .accessibilityIdentifier("onboarding.signInError")
-        .transition(reduceMotion ? .opacity : .offset(y: VikuSpacing.xs).combined(with: .opacity))
-    }
-
-    private var message: AttributedString {
-        var message = AttributedString(title)
-        message.inlinePresentationIntent = .stronglyEmphasized
-        if let detail {
-            message.append(AttributedString(" " + detail))
-        }
-        return message
-    }
-}
-
-struct OnboardingErrorBackdrop: View {
-    @Environment(\.vikuPalette) private var palette
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: VikuRadius.md)
-        shape.fill(palette.cardBackground)
-            .overlay {
-                shape.fill(palette.semanticDanger.opacity(colorScheme == .dark ? 0.26 : 0.09))
-            }
-    }
-}
-
-struct OnboardingWarningBackdrop: View {
-    @Environment(\.vikuPalette) private var palette
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: VikuRadius.md)
-        shape.fill(palette.cardBackground)
-            .overlay {
-                shape.fill(VikuColor.Semantic.warningText.opacity(colorScheme == .dark ? 0.16 : 0.09))
-            }
+        VikuAuthFeedbackCard(
+            title: title, detail: detail, severity: severity,
+            accessibilityIdentifier: "onboarding.signInError",
+        )
     }
 }
 
@@ -116,6 +60,6 @@ struct OnboardingAPITokenWarningCard: View {
         .font(VikuFont.subheadline)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(VikuSpacing.md)
-        .background { OnboardingWarningBackdrop() }
+        .background { VikuAuthFeedbackBackdrop(severity: .warning) }
     }
 }

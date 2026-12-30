@@ -135,7 +135,7 @@ struct OnboardingServerURLView: View {
         }
         .font(VikuFont.body)
         .padding(VikuSpacing.md)
-        .onboardingInputChrome(isFocused: isURLFocused, hasError: showsFailure)
+        .vikuInputChrome(isFocused: isURLFocused, hasError: showsFailure)
     }
 
     private var addressInput: some View {

@@ -207,7 +207,7 @@ struct OnboardingVerificationView: View {
                 Text(verbatim: index < digits.count ? String(digits[index]) : " ")
                     .font(VikuFont.title2.weight(.bold).monospacedDigit())
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onboardingInputChrome(
+                    .vikuInputChrome(
                         isFocused: isCodeFocused && index == active,
                         hasError: failure != nil && !(isChoosingDigit && index == active),
                         showsOuterBorder: false,
