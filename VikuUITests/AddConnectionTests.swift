@@ -2,6 +2,21 @@ import XCTest
 
 @MainActor
 final class AddConnectionTests: XCTestCase {
+    func testHoldingProfileOpensConnectionsAboveTheCurrentTab() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+        let app = application.app
+        let profile = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        profile.press(forDuration: 0.8)
+        XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Connections"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Home"].isSelected)
+    }
+
     func testBackAndCloseReturnToConnectionsAndClearTheDraft() {
         continueAfterFailure = false
         let application = UITestApp()
@@ -25,7 +40,8 @@ final class AddConnectionTests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Edit UI Test Account"].exists)
-        XCTAssertTrue(app.staticTexts["ACTIVE"].exists)
+        let activeAccount = app.buttons.containing(.staticText, identifier: "UI Test Account").firstMatch
+        XCTAssertEqual(activeAccount.value as? String, "ACTIVE")
         add.tap()
         let address = app.textFields["onboarding.serverURL"]
         XCTAssertTrue(address.waitForExistence(timeout: 5))

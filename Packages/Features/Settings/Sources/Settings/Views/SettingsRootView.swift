@@ -16,6 +16,7 @@ public struct SettingsRootView: View {
     private let whatsNewSeenVersionStore: WhatsNewSeenVersionStoring
     private let onPreviewOnboarding: () -> Void
     private let onRemoveAllConnections: () async -> Void
+    private let onChangeConnection: () -> Void
     private let makeConnectionsListViewModel: () -> ConnectionsListViewModel
     private let makeConnectionFormViewModel: (ConnectionFormMode) -> ConnectionFormViewModel
     private let makeManageLabelsViewModel: () -> ManageLabelsViewModel
@@ -59,6 +60,7 @@ public struct SettingsRootView: View {
         whatsNewSeenVersionStore: WhatsNewSeenVersionStoring,
         onPreviewOnboarding: @escaping () -> Void,
         onRemoveAllConnections: @escaping () async -> Void,
+        onChangeConnection: @escaping () -> Void,
         makeConnectionsListViewModel: @escaping () -> ConnectionsListViewModel,
         makeConnectionFormViewModel: @escaping (ConnectionFormMode) -> ConnectionFormViewModel,
         makeManageLabelsViewModel: @escaping () -> ManageLabelsViewModel,
@@ -79,6 +81,7 @@ public struct SettingsRootView: View {
         self.whatsNewSeenVersionStore = whatsNewSeenVersionStore
         self.onPreviewOnboarding = onPreviewOnboarding
         self.onRemoveAllConnections = onRemoveAllConnections
+        self.onChangeConnection = onChangeConnection
         self.makeConnectionsListViewModel = makeConnectionsListViewModel
         self.makeConnectionFormViewModel = makeConnectionFormViewModel
         self.makeManageLabelsViewModel = makeManageLabelsViewModel
@@ -116,6 +119,7 @@ public struct SettingsRootView: View {
             whatsNewSeenVersionStore: whatsNewSeenVersionStore,
             onPreviewOnboarding: onPreviewOnboarding,
             onRemoveAllConnections: onRemoveAllConnections,
+            onChangeConnection: onChangeConnection,
             router: router,
         )
         .navigationDestination(for: SettingsRoute.self) { route in
@@ -125,7 +129,12 @@ public struct SettingsRootView: View {
             case .quickAddMagic:
                 QuickAddMagicPickerView(syntaxStore: quickAddSyntaxStore)
             case .connections:
-                ConnectionsListView(makeViewModel: makeConnectionsListViewModel, nameRevision: connectionNameRevision)
+                ConnectionsListView(
+                    makeViewModel: makeConnectionsListViewModel,
+                    nameRevision: connectionNameRevision,
+                    onAdd: { router.push(.addConnection) },
+                    onEdit: { router.push(SettingsRoute.connectionForm(.edit($0))) },
+                )
             case let .connectionForm(mode):
                 ConnectionFormView(
                     makeViewModel: { makeConnectionFormViewModel(mode) },

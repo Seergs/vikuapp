@@ -13,7 +13,7 @@ import UIKit
 /// Pushed onto the Settings tab's own stack (from `ConnectionsListView`)
 /// rather than presented as a sheet, since it's a step within that stack
 /// rather than an independent flow.
-struct ConnectionFormView: View {
+public struct ConnectionFormView: View {
     @State private var viewModel: ConnectionFormViewModel
     let router: AppRouter
     let onNameSaved: () -> Void
@@ -55,7 +55,7 @@ struct ConnectionFormView: View {
     /// Takes a factory rather than an already-built view model — see
     /// `ConnectionsListView.init`'s doc comment for why this has to be
     /// `@State`-owned instead of a plain `@Bindable` property.
-    init(
+    public init(
         makeViewModel: @escaping () -> ConnectionFormViewModel,
         router: AppRouter,
         onNameSaved: @escaping () -> Void,
@@ -65,7 +65,7 @@ struct ConnectionFormView: View {
         self.router = router
     }
 
-    var body: some View {
+    public var body: some View {
         sessionPresentation(ScrollViewReader { proxy in
             scrollContent(proxy: proxy)
         })

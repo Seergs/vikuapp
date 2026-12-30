@@ -71,6 +71,13 @@ struct MainTabView: View {
     /// doc comment) so a session-expiry prompt on any tab can push straight
     /// to the reconnect screen on this one.
     @State private var settingsRouter: AppRouter
+    @State private var isShowingAccountSwitcher = false
+    @State private var switchedConnection = false
+    @State private var pendingConnectionRoute: AppRoute?
+    @State private var connectionFormReturn: (router: AppRouter, depth: Int)?
+    @State private var connectionNameRevision = 0
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// Drives the "your session expired" alert — set either from
     /// `account.needsReauthentication` already being true when this shell
@@ -127,6 +134,43 @@ struct MainTabView: View {
         _defaultProjectViewModel = State(initialValue: container.makeDefaultProjectSettingsViewModel(account: account))
     }
 
+    private var selectedTabRouter: AppRouter {
+        switch selection {
+        case .home: homeRouter
+        case .projects: projectsRouter
+        case .calendar: calendarRouter
+        case .search: searchRouter
+        case .settings: settingsRouter
+        }
+    }
+
+    private func showAccountSwitcher() {
+        guard connectionFormReturn == nil else { return }
+        isShowingAccountSwitcher = true
+    }
+
+    private func openConnectionForm(_ route: AppRoute) {
+        guard pendingConnectionRoute == nil else { return }
+        pendingConnectionRoute = route
+        isShowingAccountSwitcher = false
+    }
+
+    private func accountSwitcherDismissed() {
+        if let route = pendingConnectionRoute {
+            pendingConnectionRoute = nil
+            let router = selectedTabRouter
+            connectionFormReturn = (router, router.path.count)
+            router.push(route)
+        } else if switchedConnection {
+            switchedConnection = false
+            onAccountsChanged()
+        }
+    }
+
+    private func connectionNameSaved() {
+        connectionNameRevision += 1
+    }
+
     var body: some View {
         @Bindable var taskDetailPresentation = taskDetailPresentation
         @Bindable var taskConflictPresentation = taskConflictPresentation
@@ -139,7 +183,10 @@ struct MainTabView: View {
                         taskSortStore: container.taskSortStore,
                         favoritesPreference: container.todayFavoritesPreference,
                     )
-                    .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
+                    .appDestinations(
+                        container: container, account: account, onAccountsChanged: onAccountsChanged,
+                        onConnectionNameSaved: connectionNameSaved,
+                    )
                     .background { TabBarEntrance() }
                 }
                 .environment(homeRouter)
@@ -165,7 +212,10 @@ struct MainTabView: View {
                             container.makeRenameFilterViewModel(project: project, account: account)
                         },
                     )
-                    .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
+                    .appDestinations(
+                        container: container, account: account, onAccountsChanged: onAccountsChanged,
+                        onConnectionNameSaved: connectionNameSaved,
+                    )
                 }
                 .environment(projectsRouter)
             }
@@ -173,7 +223,10 @@ struct MainTabView: View {
             Tab(AppTab.calendar.title, systemImage: AppTab.calendar.systemImage, value: .calendar) {
                 NavigationStack(path: $calendarRouter.path) {
                     CalendarRootView(viewModel: calendarViewModel)
-                        .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
+                        .appDestinations(
+                            container: container, account: account, onAccountsChanged: onAccountsChanged,
+                            onConnectionNameSaved: connectionNameSaved,
+                        )
                 }
                 .environment(calendarRouter)
             }
@@ -195,6 +248,7 @@ struct MainTabView: View {
                             await container.removeAllConnections()
                             onAccountsChanged()
                         },
+                        onChangeConnection: showAccountSwitcher,
                         makeConnectionsListViewModel: {
                             container.makeConnectionsListViewModel(onActiveAccountChanged: onAccountsChanged)
                         },
@@ -218,7 +272,10 @@ struct MainTabView: View {
                             container.makeHomeSelectionSettingsViewModel(account: account)
                         },
                     )
-                    .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
+                    .appDestinations(
+                        container: container, account: account, onAccountsChanged: onAccountsChanged,
+                        onConnectionNameSaved: connectionNameSaved,
+                    )
                 }
                 .environment(settingsRouter)
             } label: {
@@ -227,13 +284,24 @@ struct MainTabView: View {
                     avatar: defaultProjectViewModel.accountAvatar,
                 )
             }
+            .accessibilityIdentifier(ProfileTabHold.tabIdentifier)
 
             Tab(value: AppTab.search, role: .search) {
                 NavigationStack(path: $searchRouter.path) {
                     SearchRootView(viewModel: searchViewModel)
-                        .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
+                        .appDestinations(
+                            container: container, account: account, onAccountsChanged: onAccountsChanged,
+                            onConnectionNameSaved: connectionNameSaved,
+                        )
                 }
                 .environment(searchRouter)
+            }
+        }
+        .background {
+            ProfileTabHold {
+                guard !isShowingAccountSwitcher, connectionFormReturn == nil else { return }
+                container.hapticCenter.play(.light)
+                showAccountSwitcher()
             }
         }
         .onPreferenceChange(TaskBulkSelectionActiveKey.self) { isTaskSelectionActive = $0 }
@@ -324,7 +392,8 @@ struct MainTabView: View {
             QuickAddOverlay(
                 container: container,
                 account: account,
-                showsButton: selection != .settings && selection != .search && !isTaskSelectionActive,
+                showsButton: selection != .settings && selection != .search && !isTaskSelectionActive
+                    && connectionFormReturn == nil,
                 isTaskDetailVisible: taskDetailPresentation.flow != nil,
                 handlesDeepLinks: taskDetailPresentation.flow == nil,
             )
@@ -341,6 +410,30 @@ struct MainTabView: View {
                 },
                 content: taskDetailCover,
             )
+        }
+        .onChange(of: connectionFormReturn?.router.path.count) { _, depth in
+            guard let depth, let connectionFormReturn, depth <= connectionFormReturn.depth else { return }
+            self.connectionFormReturn = nil
+            showAccountSwitcher()
+        }
+        .sheet(isPresented: $isShowingAccountSwitcher, onDismiss: accountSwitcherDismissed) {
+            NavigationStack {
+                ConnectionsListView(
+                    makeViewModel: {
+                        container.makeConnectionsListViewModel {
+                            switchedConnection = true
+                            isShowingAccountSwitcher = false
+                        }
+                    },
+                    nameRevision: connectionNameRevision,
+                    isPresentedAsSheet: true,
+                    onAdd: { openConnectionForm(.addConnection) },
+                    onEdit: { openConnectionForm(.editConnection($0)) },
+                )
+            }
+            .presentationDetents(verticalSizeClass != .compact && !dynamicTypeSize.isAccessibilitySize
+                ? [.medium, .large] : [.large])
+            .vikuNativeSheetAppearance()
         }
         .sheet(item: $taskConflictPresentation.request) { request in
             ConflictResolutionSheet(
