@@ -6,8 +6,6 @@ public enum SettingsRoute: Hashable, Sendable {
     case appearance
     /// The account-wide Quick Add Magic mode picker and guide.
     case quickAddMagic
-    /// The list of saved instance connections.
-    case connections
     /// The add/edit form for a single connection.
     case connectionForm(ConnectionFormMode)
     /// The account-wide label management screen.

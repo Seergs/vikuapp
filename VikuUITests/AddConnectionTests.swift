@@ -39,7 +39,6 @@ final class AddConnectionTests: XCTestCase {
         let add = app.buttons["Add Connection"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Edit UI Test Account"].exists)
         let activeAccount = app.buttons.containing(.staticText, identifier: "UI Test Account").firstMatch
         XCTAssertEqual(activeAccount.value as? String, "ACTIVE")
         add.tap()
@@ -94,10 +93,7 @@ final class AddConnectionTests: XCTestCase {
         _ = AppPage(app: app).showSettings()
         XCTAssertTrue(app.staticTexts["New Vikunja"].waitForExistence(timeout: 5))
         app.buttons["Change"].tap()
-        XCTAssertTrue(app.buttons["Edit UI Test Account"].waitForExistence(timeout: 5))
-        let newConnection = app.buttons["Edit New Vikunja"]
-        XCTAssertTrue(newConnection.exists)
-        newConnection.tap()
+        editConnection("New Vikunja", in: app)
         assertPasswordReauthentication(in: app)
         assertTokenAlternative(in: app)
     }
@@ -170,12 +166,17 @@ final class AddConnectionTests: XCTestCase {
     }
 
     private func assertNoAlternateSignIn(in app: XCUIApplication) {
-        let edit = app.buttons["Edit UI Test Account"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 5))
-        edit.tap()
+        editConnection("UI Test Account", in: app)
         XCTAssertTrue(app.staticTexts["connection.summary.version"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["connection.alternativeSignIn"].exists)
         app.navigationBars["Connection"].buttons["BackButton"].tap()
+    }
+
+    private func editConnection(_ name: String, in app: XCUIApplication) {
+        let row = app.buttons.containing(.staticText, identifier: name).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeLeft()
+        app.buttons["Edit"].tap()
     }
 
     private func openConnections(in app: XCUIApplication) {

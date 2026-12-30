@@ -56,7 +56,7 @@ struct SettingsNavigationTests {
     func `documentation and local Settings routes share one stack`() {
         let router = AppRouter()
         router.push(.documentationIndex)
-        router.push(SettingsRoute.connections)
+        router.push(SettingsRoute.appearance)
         #expect(router.path.count == 2)
 
         router.popToRoot()

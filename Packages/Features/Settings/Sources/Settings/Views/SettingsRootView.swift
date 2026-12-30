@@ -17,7 +17,6 @@ public struct SettingsRootView: View {
     private let onPreviewOnboarding: () -> Void
     private let onRemoveAllConnections: () async -> Void
     private let onChangeConnection: () -> Void
-    private let makeConnectionsListViewModel: () -> ConnectionsListViewModel
     private let makeConnectionFormViewModel: (ConnectionFormMode) -> ConnectionFormViewModel
     private let makeManageLabelsViewModel: () -> ManageLabelsViewModel
     private let makePendingSyncViewModel: () -> PendingSyncViewModel
@@ -26,7 +25,6 @@ public struct SettingsRootView: View {
     /// unlike Notifications, the badge toggle lives directly on this
     /// landing screen, so its view model needs to exist from the start.
     @State private var badgeViewModel: AppIconBadgeViewModel
-    @State private var connectionNameRevision = 0
     /// Same reasoning as `badgeViewModel`: the "Default Project" row lives
     /// directly on this landing screen, so its view model needs to exist
     /// from the start rather than being built lazily on first visit.
@@ -44,8 +42,7 @@ public struct SettingsRootView: View {
     /// `onRemoveAllConnections` back the Developer
     /// section, shown only in dev builds (see `BuildConfig.isDevBuild` in
     /// the app target).
-    /// `makeConnectionsListViewModel`/`makeConnectionFormViewModel`
-    /// come from the app target's `AppContainer`, the only place allowed to
+    /// The connection form factory comes from the app target's `AppContainer`, the only place allowed to
     /// know about the concrete `AccountStoreProtocol`/
     /// `InstanceClientFactoryProtocol` these view models need.
     public init(
@@ -61,7 +58,6 @@ public struct SettingsRootView: View {
         onPreviewOnboarding: @escaping () -> Void,
         onRemoveAllConnections: @escaping () async -> Void,
         onChangeConnection: @escaping () -> Void,
-        makeConnectionsListViewModel: @escaping () -> ConnectionsListViewModel,
         makeConnectionFormViewModel: @escaping (ConnectionFormMode) -> ConnectionFormViewModel,
         makeManageLabelsViewModel: @escaping () -> ManageLabelsViewModel,
         makePendingSyncViewModel: @escaping () -> PendingSyncViewModel,
@@ -82,7 +78,6 @@ public struct SettingsRootView: View {
         self.onPreviewOnboarding = onPreviewOnboarding
         self.onRemoveAllConnections = onRemoveAllConnections
         self.onChangeConnection = onChangeConnection
-        self.makeConnectionsListViewModel = makeConnectionsListViewModel
         self.makeConnectionFormViewModel = makeConnectionFormViewModel
         self.makeManageLabelsViewModel = makeManageLabelsViewModel
         self.makePendingSyncViewModel = makePendingSyncViewModel
@@ -128,18 +123,11 @@ public struct SettingsRootView: View {
                 AppearancePickerView(themeStore: themeStore)
             case .quickAddMagic:
                 QuickAddMagicPickerView(syntaxStore: quickAddSyntaxStore)
-            case .connections:
-                ConnectionsListView(
-                    makeViewModel: makeConnectionsListViewModel,
-                    nameRevision: connectionNameRevision,
-                    onAdd: { router.push(.addConnection) },
-                    onEdit: { router.push(SettingsRoute.connectionForm(.edit($0))) },
-                )
             case let .connectionForm(mode):
                 ConnectionFormView(
                     makeViewModel: { makeConnectionFormViewModel(mode) },
                     router: router,
-                    onNameSaved: { connectionNameRevision += 1 },
+                    onNameSaved: {},
                 )
             case .manageLabels:
                 ManageLabelsView(makeViewModel: makeManageLabelsViewModel)
