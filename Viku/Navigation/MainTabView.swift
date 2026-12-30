@@ -89,6 +89,7 @@ struct MainTabView: View {
     @State private var projectsViewModel: ProjectsListViewModel
     @State private var calendarViewModel: CalendarViewModel
     @State private var searchViewModel: SearchViewModel
+    @State private var defaultProjectViewModel: DefaultProjectSettingsViewModel
 
     init(
         account: InstanceAccount,
@@ -123,6 +124,7 @@ struct MainTabView: View {
         _projectsViewModel = State(initialValue: container.makeProjectsListViewModel(account: account))
         _calendarViewModel = State(initialValue: container.makeCalendarViewModel(account: account))
         _searchViewModel = State(initialValue: container.makeSearchViewModel(account: account))
+        _defaultProjectViewModel = State(initialValue: container.makeDefaultProjectSettingsViewModel(account: account))
     }
 
     var body: some View {
@@ -176,7 +178,7 @@ struct MainTabView: View {
                 .environment(calendarRouter)
             }
 
-            Tab(AppTab.settings.title, systemImage: AppTab.settings.systemImage, value: .settings) {
+            Tab(value: AppTab.settings) {
                 NavigationStack(path: $settingsRouter.path) {
                     SettingsRootView(
                         router: settingsRouter,
@@ -211,9 +213,7 @@ struct MainTabView: View {
                         makeAppIconBadgeViewModel: {
                             container.makeAppIconBadgeViewModel()
                         },
-                        makeDefaultProjectSettingsViewModel: {
-                            container.makeDefaultProjectSettingsViewModel(account: account)
-                        },
+                        makeDefaultProjectSettingsViewModel: { defaultProjectViewModel },
                         makeHomeSelectionSettingsViewModel: {
                             container.makeHomeSelectionSettingsViewModel(account: account)
                         },
@@ -221,6 +221,11 @@ struct MainTabView: View {
                     .appDestinations(container: container, account: account, onAccountsChanged: onAccountsChanged)
                 }
                 .environment(settingsRouter)
+            } label: {
+                ProfileTabLabel(
+                    displayName: defaultProjectViewModel.accountDisplayName ?? account.username ?? account.displayName,
+                    avatar: defaultProjectViewModel.accountAvatar,
+                )
             }
 
             Tab(value: AppTab.search, role: .search) {
@@ -232,6 +237,14 @@ struct MainTabView: View {
             }
         }
         .onPreferenceChange(TaskBulkSelectionActiveKey.self) { isTaskSelectionActive = $0 }
+        .task(id: account) {
+            guard account.authMethod != .apiToken else { return }
+            let canRefresh = !account.needsReauthentication
+            await defaultProjectViewModel.loadAvatar(
+                username: canRefresh ? account.username : nil,
+                resolveUsername: canRefresh,
+            )
+        }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewSearchActivation(.searchTabSelection)
         .tint(palette.brand)

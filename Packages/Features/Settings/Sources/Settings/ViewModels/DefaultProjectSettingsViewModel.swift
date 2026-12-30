@@ -29,7 +29,7 @@ public final class DefaultProjectSettingsViewModel {
     /// that row.
     public private(set) var accountDisplayName: String?
     private(set) var accountUsername: String?
-    var accountAvatar: CGImage? {
+    public var accountAvatar: CGImage? {
         avatarLoader.image
     }
 
@@ -135,8 +135,14 @@ public final class DefaultProjectSettingsViewModel {
         }
     }
 
-    func loadAvatar(username: String?) async {
+    public func loadAvatar(username: String?, resolveUsername: Bool = false) async {
         await avatarLoader.loadCachedImage()
+        guard !Task.isCancelled else { return }
+
+        var username = username
+        if username == nil, resolveUsername {
+            username = try? await userRepository.fetchCurrentUser().username
+        }
         await avatarLoader.refresh(username: username)
     }
 
