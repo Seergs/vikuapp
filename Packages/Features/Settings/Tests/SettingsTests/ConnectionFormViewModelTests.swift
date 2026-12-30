@@ -17,6 +17,9 @@ struct ConnectionFormViewModelTests {
         teardownNotifications: @escaping (InstanceAccount) async -> Void = { _ in },
         toastPresenter: FakeToastPresenter = FakeToastPresenter(),
         oidcAuthenticator: FakeOIDCAuthenticating = FakeOIDCAuthenticating(),
+        userRepository: FakeUserRepository? = nil,
+        displayNameCache: FakeAccountDisplayNameCaching? = nil,
+        serverVersionCache: FakeServerVersionCaching? = nil,
         onActiveAccountChanged: @escaping () -> Void = {},
         onCredentialsStored: @escaping (InstanceAccount) async -> Void = { _ in },
     ) -> ConnectionFormViewModel {
@@ -34,9 +37,68 @@ struct ConnectionFormViewModelTests {
                 clientID: "viku-ios",
                 redirectURI: URL(string: "vikunja-viku://oauth-callback")!,
             ),
+            userRepository: userRepository,
+            displayNameCache: displayNameCache,
+            serverVersionCache: serverVersionCache,
             onActiveAccountChanged: onActiveAccountChanged,
             onCredentialsStored: onCredentialsStored,
         )
+    }
+
+    @Test(arguments: [
+        ("https://tasks.example.com", "tasks.example.com"),
+        ("HTTPS://tasks.example.com:8443/tasks", "tasks.example.com:8443/tasks"),
+        ("http://tasks.example.com:8080/tasks", "http://tasks.example.com:8080/tasks"),
+    ])
+    func `connection addresses show the scheme for HTTP but omit HTTPS`(url: String, expected: String) {
+        #expect(makeAccount(url: url).displayHost == expected)
+    }
+
+    @Test
+    func `connection summary refreshes the edited user's name and server version`() async {
+        var account = makeAccount(url: "https://secondary.example.com")
+        account.userID = 7
+        account.username = "old-name"
+        let factory = FakeInstanceClientFactory()
+        let profile = FakeUserRepository(user: User(id: 7, username: "alex", name: " Alex Rivera "))
+        let nameCache = FakeAccountDisplayNameCaching()
+        let versionCache = FakeServerVersionCaching()
+        let viewModel = makeViewModel(
+            mode: .edit(account), factory: factory, userRepository: profile,
+            displayNameCache: nameCache, serverVersionCache: versionCache,
+        )
+
+        await viewModel.loadConnectionSummary()
+
+        #expect(viewModel.accountDisplayName == "Alex Rivera")
+        #expect(viewModel.accountUsername == "alex")
+        #expect(viewModel.serverVersion == "0.24.6")
+        #expect(factory.requestedBaseURLs == [account.baseURL])
+        #expect(nameCache.cached == "Alex Rivera")
+        #expect(versionCache.cached[account.id] == "0.24.6")
+    }
+
+    @Test
+    func `connection summary keeps cached details when offline`() async {
+        var account = makeAccount()
+        account.username = "alex"
+        let profile = FakeUserRepository()
+        profile.fetchError = .offline
+        let factory = FakeInstanceClientFactory()
+        factory.result = .failure(.offline)
+        let viewModel = makeViewModel(
+            mode: .edit(account), factory: factory, userRepository: profile,
+            displayNameCache: FakeAccountDisplayNameCaching(cached: "Alex Rivera"),
+            serverVersionCache: FakeServerVersionCaching(cached: [account.id: "2.3.0"]),
+        )
+
+        #expect(viewModel.accountDisplayName == "Alex Rivera")
+        #expect(viewModel.serverVersion == "2.3.0")
+        await viewModel.loadConnectionSummary()
+
+        #expect(viewModel.accountDisplayName == "Alex Rivera")
+        #expect(viewModel.accountUsername == "alex")
+        #expect(viewModel.serverVersion == "2.3.0")
     }
 
     private func makeOAuthFactory() -> FakeInstanceClientFactory {
@@ -49,12 +111,14 @@ struct ConnectionFormViewModelTests {
         return factory
     }
 
-    @Test
-    func `signing in again through the instance moves the connection to oauth and registers recovery`() async throws {
+    @Test(arguments: [InstanceAccount.AuthMethod.password, .oidc])
+    func `preferred reauthentication migrates the existing account to oauth and registers recovery`(
+        method: InstanceAccount.AuthMethod,
+    ) async throws {
         let store = FakeAccountStore()
         let account = InstanceAccount(
             displayName: "Home", baseURL: URL(string: "https://tasks.example.com") ?? URL(filePath: "/"),
-            authMethod: .password, needsReauthentication: true, userID: 1, username: "sergio",
+            authMethod: method, needsReauthentication: true, userID: 1, username: "sergio",
         )
         try await store.addAccount(account, token: "old-blob")
         let toasts = FakeToastPresenter()
@@ -63,11 +127,12 @@ struct ConnectionFormViewModelTests {
             mode: .edit(account), store: store, factory: makeOAuthFactory(), toastPresenter: toasts,
             onCredentialsStored: { recovered.append($0) },
         )
-        viewModel.isReauthenticating = true
-        await viewModel.checkLocalAuthAvailability()
-        #expect(viewModel.offersOAuth)
+        await viewModel.loadConnectionSummary()
+        #expect(viewModel.prefersVikunjaSignIn)
+        #expect(store.accounts.first?.authMethod == method)
 
-        await viewModel.signInWithOAuth()
+        await viewModel.beginReauthentication {}
+        #expect(await viewModel.preferredReauthentication() == nil)
 
         let stored = try #require(store.accounts.first)
         #expect(stored.id == account.id)
@@ -273,7 +338,319 @@ struct ConnectionFormViewModelTests {
     }
 
     @Test
-    func `load prefills the existing token in edit mode`() async throws {
+    func `name autosave coalesces edits and can flush the latest name when leaving`() async throws {
+        let store = FakeAccountStore()
+        let account = makeAccount()
+        try await store.addAccount(account, token: "original")
+        let viewModel = makeViewModel(mode: .edit(account), store: store)
+        var saves = 0
+
+        viewModel.displayName = "H"
+        viewModel.scheduleNameSave { saves += 1 }
+        viewModel.displayName = " Home Office "
+        viewModel.scheduleNameSave { saves += 1 }
+
+        #expect(viewModel.draftName == "Home Office")
+        #expect(try await store.activeAccount()?.displayName == "Home")
+        await viewModel.flushNameSave { saves += 1 }?.value
+
+        #expect(saves == 1)
+        #expect(try await store.activeAccount()?.displayName == "Home Office")
+        #expect(try await store.token(forAccountID: account.id) == "original")
+
+        viewModel.displayName = "  "
+        await viewModel.flushNameSave { saves += 1 }?.value
+        #expect(saves == 1)
+        #expect(try await store.activeAccount()?.displayName == "Home Office")
+    }
+
+    @Test
+    func `name autosave persists after a pause without leaving the form`() async throws {
+        let store = FakeAccountStore()
+        let account = makeAccount()
+        try await store.addAccount(account, token: "original")
+        let viewModel = makeViewModel(mode: .edit(account), store: store)
+        let (saved, completion) = AsyncStream.makeStream(of: String?.self)
+        defer { completion.finish() }
+        let timeout = Task {
+            try? await Task.sleep(for: .seconds(2))
+            completion.finish()
+        }
+        defer { timeout.cancel() }
+
+        viewModel.displayName = "Office"
+        viewModel.scheduleNameSave { completion.yield(viewModel.savedName) }
+
+        var results = saved.makeAsyncIterator()
+        let savedName = await results.next()
+        #expect(savedName == .some("Office"))
+        #expect(try await store.activeAccount()?.displayName == "Office")
+    }
+
+    @Test
+    func `failed autosave preserves the draft for retry`() async throws {
+        let store = FakeAccountStore()
+        let account = makeAccount()
+        try await store.addAccount(account, token: "original")
+        store.updateError = .notFound
+        let viewModel = makeViewModel(mode: .edit(account), store: store)
+        viewModel.displayName = "Office"
+
+        await viewModel.flushNameSave {}?.value
+
+        #expect(viewModel.nameSaveError != nil)
+        #expect(viewModel.draftName == "Office")
+        #expect(try await store.activeAccount()?.displayName == "Home")
+
+        store.updateError = nil
+        await viewModel.flushNameSave {}?.value
+
+        #expect(viewModel.nameSaveError == nil)
+        #expect(try await store.activeAccount()?.displayName == "Office")
+    }
+
+    @Test
+    func `password reauthentication starts with the known username and clears pending codes on cancel`() async throws {
+        let store = FakeAccountStore()
+        var account = makeAccount()
+        account.authMethod = .password
+        account.username = "alex"
+        try await store.addAccount(account, token: "session")
+        let factory = FakeInstanceClientFactory()
+        factory.authService.loginResult = .failure(.totpRequired)
+        let viewModel = makeViewModel(mode: .edit(account), store: store, factory: factory)
+
+        await viewModel.beginReauthentication {}
+        #expect(viewModel.username == "alex")
+        viewModel.password = "new-password"
+        await viewModel.save()
+        #expect(viewModel.awaitingTOTP)
+        #expect(!viewModel.rejectedTOTP)
+
+        viewModel.totpPasscode = "111111"
+        await viewModel.save()
+
+        #expect(viewModel.awaitingTOTP)
+        #expect(viewModel.rejectedTOTP)
+        #expect(viewModel.completedSignIn == nil)
+
+        viewModel.cancelReauthentication()
+        #expect(!viewModel.awaitingTOTP)
+        #expect(!viewModel.rejectedTOTP)
+        #expect(viewModel.password.isEmpty)
+        #expect(try await store.token(forAccountID: account.id) == "session")
+    }
+
+    @Test
+    func `legacy sso with no recorded provider waits for a choice if several are offered`() async throws {
+        let store = FakeAccountStore()
+        var account = makeAccount()
+        account.authMethod = .oidc
+        try await store.addAccount(account, token: "session")
+        let second = OIDCProvider(
+            key: "other", name: "Other provider", authURL: Self.oidcProvider.authURL,
+            clientID: "client", scope: "openid",
+        )
+        let factory = FakeInstanceClientFactory()
+        factory.result = .success(
+            VikunjaServerInfo(
+                version: "2.2.0", caldavEnabled: false, totpEnabled: false, registrationEnabled: false,
+                oidcProviders: [Self.oidcProvider, second],
+            ),
+        )
+        let viewModel = makeViewModel(mode: .edit(account), store: store, factory: factory)
+
+        await viewModel.beginReauthentication {}
+        let choices = await viewModel.preferredReauthentication()
+
+        #expect(choices == .providers([Self.oidcProvider, second]))
+        #expect(viewModel.completedSignIn == nil)
+        #expect(try await store.token(forAccountID: account.id) == "session")
+    }
+
+    @Test(arguments: [InstanceAccount.AuthMethod.password, .oidc, .oauth])
+    func `an offline oauth-capable instance keeps the stored session and avoids legacy fallback`(
+        method: InstanceAccount.AuthMethod,
+    ) async throws {
+        let store = FakeAccountStore()
+        var account = makeAccount()
+        account.authMethod = method
+        account.userID = 1
+        try await store.addAccount(account, token: "session")
+        let factory = makeOAuthFactory()
+        let viewModel = makeViewModel(mode: .edit(account), store: store, factory: factory)
+        await viewModel.loadConnectionSummary()
+        #expect(viewModel.prefersVikunjaSignIn)
+        factory.result = .failure(.offline)
+
+        await viewModel.beginReauthentication {}
+        #expect(await viewModel.preferredReauthentication() == nil)
+        #expect(viewModel.reauthenticationError != nil)
+        #expect(viewModel.completedSignIn == nil)
+        #expect(try await store.token(forAccountID: account.id) == "session")
+    }
+
+    @Test(arguments: [true, false])
+    func `password reauthentication stays legacy without oauth or verified identity`(supportsOAuth: Bool) async throws {
+        let store = FakeAccountStore()
+        var account = makeAccount()
+        account.authMethod = .password
+        if !supportsOAuth {
+            account.userID = 1
+        }
+        try await store.addAccount(account, token: "session")
+        let factory = makeOAuthFactory()
+        factory.supportsOAuth = supportsOAuth
+        let viewModel = makeViewModel(mode: .edit(account), store: store, factory: factory)
+
+        await viewModel.loadConnectionSummary()
+        #expect(!viewModel.prefersVikunjaSignIn)
+        await viewModel.beginReauthentication {}
+        #expect(await viewModel.preferredReauthentication() == .password)
+        #expect(try await store.token(forAccountID: account.id) == "session")
+    }
+
+    @Test
+    func `connection details read expired state from the latest stored account`() async throws {
+        let store = FakeAccountStore()
+        var account = makeAccount()
+        account.authMethod = .password
+        try await store.addAccount(account, token: "session")
+        let viewModel = makeViewModel(mode: .edit(account), store: store)
+        #expect(!viewModel.needsReauthentication)
+
+        let renewed = try await store.updateSession(
+            for: account, matchingToken: "session", token: nil, needsReauthentication: true,
+        )
+        #expect(renewed)
+        await viewModel.load()
+
+        #expect(viewModel.needsReauthentication)
+    }
+
+    @Test(arguments: [InstanceAccount.AuthMethod.password, .oauth])
+    func `a server without oauth allows switching the same connection to a token`(
+        currentMethod: InstanceAccount.AuthMethod,
+    ) async throws {
+        let store = FakeAccountStore()
+        var account = makeAccount()
+        account.authMethod = currentMethod
+        account.userID = 1
+        try await store.addAccount(account, token: "old-session")
+        let viewModel = makeViewModel(mode: .edit(account), store: store)
+
+        #expect(viewModel.alternativeSignInMethods.isEmpty)
+        await viewModel.loadConnectionSummary()
+        #expect(viewModel.alternativeSignInMethods == [.apiToken])
+
+        await viewModel.beginReauthentication {}
+        #expect(await viewModel.reauthenticate(using: .apiToken) == .apiToken)
+        viewModel.apiToken = "new-token"
+        await viewModel.save()
+
+        let saved = try #require(viewModel.completedSignIn)
+        #expect(saved.id == account.id)
+        #expect(saved.baseURL == account.baseURL)
+        #expect(saved.userID == account.userID)
+        #expect(saved.authMethod == .apiToken)
+        #expect(try await store.token(forAccountID: account.id) == "new-token")
+    }
+
+    @Test
+    func `legacy alternatives include available methods and exclude the saved provider`() async {
+        var account = makeAccount()
+        account.authMethod = .oidc
+        account.signInProvider = .init(key: Self.oidcProvider.key, name: Self.oidcProvider.name)
+        let alternate = OIDCProvider(
+            key: "alternate", name: "Alternate", authURL: Self.oidcProvider.authURL,
+            clientID: "client", scope: "openid",
+        )
+        let factory = FakeInstanceClientFactory()
+        factory.supportsLocalAuth = true
+        factory.result = .success(
+            VikunjaServerInfo(
+                version: "2.2.0", caldavEnabled: false, totpEnabled: false, registrationEnabled: false,
+                oidcProviders: [Self.oidcProvider, alternate],
+            ),
+        )
+        let viewModel = makeViewModel(mode: .edit(account), factory: factory)
+
+        await viewModel.loadConnectionSummary()
+
+        #expect(viewModel.alternativeSignInMethods == [.password, .apiToken, .oidc(alternate)])
+    }
+
+    @Test(arguments: [InstanceAccount.AuthMethod.apiToken, .password, .oidc, .oauth])
+    func `an oauth-capable server hides alternate sign-in methods`(
+        method: InstanceAccount.AuthMethod,
+    ) async {
+        var account = makeAccount()
+        account.authMethod = method
+        account.userID = 1
+        let factory = makeOAuthFactory()
+        factory.result = .success(
+            VikunjaServerInfo(
+                version: "2.4.0", caldavEnabled: false, totpEnabled: true, registrationEnabled: false,
+                oidcProviders: [Self.oidcProvider],
+            ),
+        )
+        let viewModel = makeViewModel(mode: .edit(account), factory: factory)
+
+        await viewModel.loadConnectionSummary()
+
+        #expect(viewModel.alternativeSignInMethods.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func `an alternate method is rechecked before use`(serverNowSupportsOAuth: Bool) async throws {
+        let store = FakeAccountStore()
+        var account = makeAccount()
+        account.authMethod = .password
+        account.userID = 1
+        try await store.addAccount(account, token: "original")
+        let factory = FakeInstanceClientFactory()
+        let viewModel = makeViewModel(mode: .edit(account), store: store, factory: factory)
+        await viewModel.loadConnectionSummary()
+        #expect(viewModel.alternativeSignInMethods == [.apiToken])
+
+        if serverNowSupportsOAuth {
+            factory.supportsOAuth = true
+        } else {
+            factory.result = .failure(.offline)
+        }
+        await viewModel.beginReauthentication {}
+        #expect(await viewModel.reauthenticate(using: .apiToken) == nil)
+
+        #expect(viewModel.reauthenticationError != nil)
+        #expect(viewModel.completedSignIn == nil)
+        #expect(try await store.token(forAccountID: account.id) == "original")
+    }
+
+    @Test
+    func `changing methods still rejects a token belonging to another server user`() async throws {
+        let store = FakeAccountStore()
+        var account = makeAccount()
+        account.authMethod = .password
+        account.userID = 42
+        try await store.addAccount(account, token: "original")
+        let viewModel = makeViewModel(mode: .edit(account), store: store)
+
+        await viewModel.beginReauthentication {}
+        #expect(await viewModel.reauthenticate(using: .apiToken) == .apiToken)
+        viewModel.apiToken = "other-user-token"
+        await viewModel.save()
+
+        guard case .failure = viewModel.validationState else {
+            Issue.record("Expected the alternate credential to be rejected")
+            return
+        }
+        #expect(viewModel.completedSignIn == nil)
+        #expect(store.accounts == [account])
+        #expect(try await store.token(forAccountID: account.id) == "original")
+    }
+
+    @Test
+    func `the existing token is masked and its replacement starts blank`() async throws {
         let store = FakeAccountStore()
         let account = makeAccount()
         try await store.addAccount(account, token: "existing-token")
@@ -281,7 +658,12 @@ struct ConnectionFormViewModelTests {
 
         await viewModel.load()
 
-        #expect(viewModel.apiToken == "existing-token")
+        #expect(viewModel.maskedAPIToken == "ex…oken")
+        await viewModel.beginReauthentication {}
+        #expect(viewModel.apiToken.isEmpty)
+        #expect(viewModel.canSave == false)
+        #expect(viewModel.showsCredentials)
+        #expect(await viewModel.preferredReauthentication() == .apiToken)
     }
 
     @Test
@@ -334,9 +716,11 @@ struct ConnectionFormViewModelTests {
         try await store.addAccount(second, token: "second-token")
         let viewModel = makeViewModel(mode: .edit(first), store: store)
 
+        viewModel.displayName = "Unsaved name"
         let didDelete = await viewModel.deleteConnection()
 
         #expect(didDelete == true)
+        #expect(viewModel.flushNameSave {} == nil)
         #expect(try await store.fetchAccounts().map(\.id) == [second.id])
     }
 
@@ -595,6 +979,7 @@ struct ConnectionFormViewModelTests {
         #expect(viewModel.validationState == .success)
         let accounts = try await store.fetchAccounts()
         #expect(accounts.first?.authMethod == .oidc)
+        #expect(accounts.first?.signInProvider == .init(key: Self.oidcProvider.key, name: Self.oidcProvider.name))
         #expect(try await store.token(forAccountID: #require(accounts.first?.id)) == "opaque-blob")
     }
 

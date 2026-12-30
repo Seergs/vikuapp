@@ -16,6 +16,7 @@ final class UITestApp {
         case delayedDescriptionImage
         case oidcOnly
         case oauthServer
+        case expiredConnection
     }
 
     struct Presentation {

@@ -922,9 +922,7 @@ final class AppContainer {
 
     func makeDefaultProjectSettingsViewModel(account: InstanceAccount) -> DefaultProjectSettingsViewModel {
         let tokenProvider = tokenProvider(for: account)
-        let avatarRepository = account.authMethod == .apiToken ? nil : clientFactory.makeUserAvatarRepository(
-            baseURL: account.baseURL, tokenProvider: tokenProvider,
-        )
+        let avatarRepository = settingsAvatarRepository(for: account)
         return DefaultProjectSettingsViewModel(
             userRepository: clientFactory.makeUserRepository(baseURL: account.baseURL, tokenProvider: tokenProvider),
             projectRepository: offlineProjectRepository(for: account),
@@ -934,6 +932,13 @@ final class AppContainer {
             toastPresenter: toastCenter,
             avatarRepository: avatarRepository,
             avatarCache: avatarRepository.map { _ in AccountAvatarCache(accountID: account.id) },
+        )
+    }
+
+    private func settingsAvatarRepository(for account: InstanceAccount) -> UserAvatarRepositoryProtocol? {
+        guard account.authMethod != .apiToken else { return nil }
+        return clientFactory.makeUserAvatarRepository(
+            baseURL: account.baseURL, tokenProvider: tokenProvider(for: account),
         )
     }
 
@@ -958,7 +963,13 @@ final class AppContainer {
         mode: ConnectionFormMode,
         onActiveAccountChanged: @escaping () -> Void,
     ) -> ConnectionFormViewModel {
-        ConnectionFormViewModel(
+        let account: InstanceAccount? = if case let .edit(account) = mode {
+            account
+        } else {
+            nil
+        }
+        let avatarRepository = account.flatMap { settingsAvatarRepository(for: $0) }
+        return ConnectionFormViewModel(
             mode: mode,
             accountStore: accountStore,
             clientFactory: clientFactory,
@@ -968,6 +979,15 @@ final class AppContainer {
             oidcAuthenticator: oidcAuthCoordinator,
             oidcRedirectURI: oidcRedirectURI,
             oauthClient: oauthClient,
+            userRepository: account.map {
+                clientFactory.makeUserRepository(baseURL: $0.baseURL, tokenProvider: tokenProvider(for: $0))
+            },
+            displayNameCache: account.map { AccountDisplayNameCache(store: accountDisplayNameStore, accountID: $0.id) },
+            avatarRepository: avatarRepository,
+            avatarCache: account.flatMap { account in
+                avatarRepository.map { _ in AccountAvatarCache(accountID: account.id) }
+            },
+            serverVersionCache: serverVersionStore,
             onActiveAccountChanged: onActiveAccountChanged,
             onCredentialsStored: { [weak self] account in
                 guard let self else { return }

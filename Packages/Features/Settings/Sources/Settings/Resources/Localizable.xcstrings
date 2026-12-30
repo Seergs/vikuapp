@@ -1,6 +1,236 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Try a new code from your authenticator app." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prueba con un código nuevo de tu app de autenticación."
+          }
+        }
+      }
+    },
+    "Incorrect code." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código incorrecto."
+          }
+        }
+      }
+    },
+    "Session expired" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesión vencida"
+          }
+        }
+      }
+    },
+    "Your changes are saved here and sync when you sign in again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus cambios se guardan aquí y se envían cuando vuelvas a iniciar sesión."
+          }
+        }
+      }
+    },
+    "Your session expired." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu sesión venció."
+          }
+        }
+      }
+    },
+    "This sign-in method is no longer available." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este método de acceso ya no está disponible."
+          }
+        }
+      }
+    },
+    "Use another sign-in method" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar otro método"
+          }
+        }
+      }
+    },
+    "Username or email" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuario o correo"
+          }
+        }
+      }
+    },
+    "API token %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token de API %@"
+          }
+        }
+      }
+    },
+    "With %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con %@"
+          }
+        }
+      }
+    },
+    "Signed in with Vikunja" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesión iniciada con Vikunja"
+          }
+        }
+      }
+    },
+    "Change Token" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar token"
+          }
+        }
+      }
+    },
+    "Sign in again with %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a iniciar sesión con %@"
+          }
+        }
+      }
+    },
+    "Sign in again with SSO" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a iniciar sesión con SSO"
+          }
+        }
+      }
+    },
+    "No sign-in providers are available." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay proveedores de inicio de sesión disponibles."
+          }
+        }
+      }
+    },
+    "Vikunja sign-in is unavailable." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El inicio de sesión con Vikunja no está disponible."
+          }
+        }
+      }
+    },
+    "Name" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombre"
+          }
+        }
+      }
+    },
+    "Vikunja %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vikunja %@"
+          }
+        }
+      }
+    },
+    "Vikunja Account" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuenta de Vikunja"
+          }
+        }
+      }
+    },
+    "Unavailable" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No disponible"
+          }
+        }
+      }
+    },
+    "Server" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidor"
+          }
+        }
+      }
+    },
+    "Address" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dirección"
+          }
+        }
+      }
+    },
+    "Account" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuenta"
+          }
+        }
+      }
+    },
     "Review changes": {
       "localizations": {
         "en": {
@@ -917,18 +1147,18 @@
         }
       }
     },
-    "To use another account or server, add a new connection." : {
+    "To switch accounts or servers, add a new connection." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To use another account or server, add a new connection."
+            "value" : "To switch accounts or servers, add a new connection."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para usar otra cuenta o servidor, añade una nueva conexión."
+            "value" : "Para cambiar de cuenta o servidor, añade una nueva conexión."
           }
         }
       }
@@ -944,7 +1174,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Iniciar sesión de nuevo"
+            "value" : "Volver a iniciar sesión"
           }
         }
       }
@@ -1873,12 +2103,12 @@
         }
       }
     },
-    "Edit Connection" : {
+    "Connection" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Editar conexión"
+            "value" : "Conexión"
           }
         }
       }
