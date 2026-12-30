@@ -15,11 +15,18 @@ nonisolated enum UITestScenario: String, Codable {
     case delayedDescriptionImage
     case oidcOnly
     case oauthServer
+    case expiredConnection
 
     var instances: [InstanceAccount] {
-        let primary = Self.account(number: 1, name: "UI Test Account", host: "ui-testing.invalid")
+        var primary = Self.account(number: 1, name: "UI Test Account", host: "ui-testing.invalid")
         if self == .multiAccount {
             return [primary, Self.account(number: 2, name: "UI Test Second Account", host: "second.ui-testing.invalid")]
+        }
+        if self == .expiredConnection {
+            primary.authMethod = .password
+            primary.userID = 1
+            primary.username = "uitester"
+            primary.needsReauthentication = true
         }
         return [primary]
     }

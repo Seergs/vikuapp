@@ -29,7 +29,9 @@ public final class DefaultProjectSettingsViewModel {
     /// that row.
     public private(set) var accountDisplayName: String?
     private(set) var accountUsername: String?
-    private(set) var accountAvatar: CGImage?
+    var accountAvatar: CGImage? {
+        avatarLoader.image
+    }
 
     public var isLoading: Bool {
         loadState == .loading
@@ -66,7 +68,7 @@ public final class DefaultProjectSettingsViewModel {
     private let displayNameCache: AccountDisplayNameCaching
     private let toastPresenter: ToastPresenting
     private let avatarRepository: UserAvatarRepositoryProtocol?
-    private let avatarCache: AccountAvatarCaching?
+    private let avatarLoader: AccountAvatarLoader
     /// Snapshotted once at init, like `QuickAddTaskViewModel.cachedDefaultProject` —
     /// only matters before `load()` resolves, and `load()` is the only thing
     /// that changes the on-device cache afterwards.
@@ -89,7 +91,7 @@ public final class DefaultProjectSettingsViewModel {
         self.displayNameCache = displayNameCache
         self.toastPresenter = toastPresenter
         self.avatarRepository = avatarRepository
-        self.avatarCache = avatarCache
+        self.avatarLoader = AccountAvatarLoader(repository: avatarRepository, cache: avatarCache)
         self.cachedDefaultProject = defaultProjectCache.cachedDefaultProject()
         self.accountTimezone = timezoneCache.cachedTimezone()
         self.accountDisplayName = displayNameCache.cachedDisplayName()
@@ -134,35 +136,8 @@ public final class DefaultProjectSettingsViewModel {
     }
 
     func loadAvatar(username: String?) async {
-        guard let avatarRepository, !Task.isCancelled else { return }
-        if accountAvatar == nil, let data = await avatarCache?.cachedAvatar(), !Task.isCancelled {
-            accountAvatar = Self.decodeAvatar(data)
-        }
-        guard let username, !Task.isCancelled else { return }
-
-        do {
-            let data = try await avatarRepository.fetchAvatar(username: username)
-            try Task.checkCancellation()
-            if let data {
-                guard let image = Self.decodeAvatar(data) else { return }
-                accountAvatar = image
-            } else {
-                accountAvatar = nil
-            }
-            await avatarCache?.setCachedAvatar(data)
-        } catch {
-            // Keep the last valid image when refreshing fails.
-        }
-    }
-
-    private static func decodeAvatar(_ data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let options = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 128,
-        ] as CFDictionary
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+        await avatarLoader.loadCachedImage()
+        await avatarLoader.refresh(username: username)
     }
 
     /// Commits the picker's selection. Optimistic, with rollback on failure —

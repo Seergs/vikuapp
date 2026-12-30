@@ -26,11 +26,13 @@ struct InstanceAccountCodableTests {
             baseURL: #require(URL(string: "https://tasks.example.com")),
             authMethod: .oidc,
             needsReauthentication: true,
+            signInProvider: .init(key: "authentik", name: "Authentik"),
         )
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
         let decoded = try decoder.decode(InstanceAccount.self, from: encoder.encode(account))
         #expect(decoded.needsReauthentication)
+        #expect(decoded.signInProvider == account.signInProvider)
     }
 
     @Test
@@ -48,5 +50,6 @@ struct InstanceAccountCodableTests {
         #expect(decoded.needsReauthentication == false)
         #expect(decoded.userID == nil)
         #expect(decoded.username == nil)
+        #expect(decoded.signInProvider == nil)
     }
 }
