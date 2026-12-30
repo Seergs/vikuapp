@@ -111,6 +111,7 @@ public struct TaskDetailView: View {
             .padding(.horizontal, VikuSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .modifier(CommentComposerReveal(isFocused: isCommentComposerFocused))
         .background(palette.pageBackground)
         .contentShape(Rectangle())
         .onTapGesture { focusedField = nil }
@@ -776,6 +777,36 @@ public struct TaskDetailView: View {
 
     private func swatchColor(_ project: Project) -> Color {
         Color(vikuHex: project.hexColor) ?? palette.brand
+    }
+}
+
+/// Keeps the whole comment box visible while it is being edited. The system
+/// only reveals the text field's cursor, which leaves the box drawn around it
+/// partly behind the keyboard.
+private struct CommentComposerReveal: ViewModifier {
+    let isFocused: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            ScrollViewReader { proxy in
+                content.onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    // Rounded because the inset can waver by fractions of a point
+                    // mid-animation, and each change would restart the scroll.
+                    geometry.contentInsets.bottom.rounded()
+                } action: { previousInset, inset in
+                    // A shrinking inset means the keyboard is leaving, possibly under the
+                    // person's finger, so the scroll position is theirs.
+                    guard isFocused, inset > previousInset else { return }
+                    withAnimation(reduceMotion ? nil : .default) {
+                        proxy.scrollTo(CommentsSection.composerID, anchor: .bottom)
+                    }
+                }
+            }
+        } else {
+            content
+        }
     }
 }
 
