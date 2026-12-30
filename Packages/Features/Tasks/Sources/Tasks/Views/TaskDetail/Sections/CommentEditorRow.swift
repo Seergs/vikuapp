@@ -9,11 +9,11 @@ import VikuUI
 struct CommentEditorRow: View {
     @Bindable var session: CommentEditSession
     let isOwn: Bool
+    var isFocused: FocusState<Bool>.Binding
     let onSave: () -> Void
     let onCancel: () -> Void
 
     @Environment(\.vikuPalette) private var palette
-    @FocusState private var isFocused: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: VikuSpacing.sm) {
@@ -29,7 +29,7 @@ struct CommentEditorRow: View {
                     .font(VikuFont.subheadline)
                     .foregroundStyle(Color.primary)
                     .tint(palette.brand)
-                    .focused($isFocused)
+                    .focused(isFocused)
                     .accessibilityIdentifier("taskDetail.commentEditor")
                     if let failure = session.failure {
                         Text(verbatim: failure)
@@ -45,13 +45,13 @@ struct CommentEditorRow: View {
             .padding(.vertical, VikuSpacing.xs + VikuSpacing.xxs)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .onTapGesture { isFocused = true }
-            .vikuInputChrome(isFocused: isFocused, hasError: session.failure != nil)
+            .onTapGesture { isFocused.wrappedValue = true }
+            .vikuInputChrome(isFocused: isFocused.wrappedValue, hasError: session.failure != nil)
             // The field color is translucent in some themes and would let the
             // dimmed screen show through.
             .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.md))
         }
-        .task { isFocused = true }
+        .task { isFocused.wrappedValue = true }
         .onChange(of: session.failure) { _, failure in
             if let failure {
                 AccessibilityNotification.Announcement(failure).post()

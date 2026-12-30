@@ -22,6 +22,7 @@ struct CommentsSection: View {
     var isComposerFocused: FocusState<Bool>.Binding
     @State private var draft = ""
     @State private var isSubmitting = false
+    @FocusState private var isEditorFocused: Bool
     /// Keeps the last edited row above its neighbors while the scrim fades out.
     @State private var raisedCommentID: EntityID?
 
@@ -74,6 +75,7 @@ struct CommentsSection: View {
                 CommentEditorRow(
                     session: session,
                     isOwn: viewModel.isOwnComment(session.comment),
+                    isFocused: $isEditorFocused,
                     onSave: { save(session) },
                     onCancel: { finishEditing(session) },
                 )
@@ -129,6 +131,9 @@ struct CommentsSection: View {
 
     private func finishEditing(_ session: CommentEditSession) {
         guard !session.isSaving, editSession?.id == session.id else { return }
+        // A field that is fading out would hold the keyboard until it is gone,
+        // and hiding it only then moves the content a second time.
+        isEditorFocused = false
         withAnimation(reduceMotion ? nil : .default) {
             editSession = nil
         }
