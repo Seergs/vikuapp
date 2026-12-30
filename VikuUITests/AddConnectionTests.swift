@@ -79,7 +79,58 @@ final class AddConnectionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["New Vikunja"].waitForExistence(timeout: 5))
         app.buttons["Change"].tap()
         XCTAssertTrue(app.buttons["Edit UI Test Account"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Edit New Vikunja"].exists)
+        let newConnection = app.buttons["Edit New Vikunja"]
+        XCTAssertTrue(newConnection.exists)
+        newConnection.tap()
+        assertPasswordReauthentication(in: app)
+        assertTokenAlternative(in: app)
+    }
+
+    private func assertPasswordReauthentication(in app: XCUIApplication) {
+        let reauthenticate = app.buttons["connection.reauthenticate"]
+        XCTAssertTrue(reauthenticate.waitForExistence(timeout: 5))
+        reauthenticate.tap()
+        let host = app.staticTexts["connection.reauthentication.host"]
+        let sheet = app.navigationBars.containing(.staticText, identifier: "connection.reauthentication.host")
+            .firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        XCTAssertEqual(host.label, "ui-testing.invalid")
+        let username = app.textFields["Username or email"]
+        XCTAssertTrue(username.exists)
+        XCTAssertEqual(username.value as? String, "uitester")
+        let password = app.secureTextFields["Password"]
+        XCTAssertTrue(password.exists)
+        XCTAssertFalse(app.buttons["Sign In"].isEnabled)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("fixture-password")
+        app.buttons["Sign In"].tap()
+
+        let code = app.textFields["Two-Factor Code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        code.tap()
+        code.typeText("000000")
+        app.buttons["Sign In"].tap()
+        XCTAssertTrue(app.staticTexts["Incorrect code. Try a new code from your authenticator app."]
+            .waitForExistence(timeout: 5))
+        XCTAssertTrue(code.exists)
+        sheet.buttons["Cancel"].tap()
+    }
+
+    private func assertTokenAlternative(in app: XCUIApplication) {
+        let alternate = app.buttons["connection.alternativeSignIn"]
+        XCTAssertTrue(alternate.waitForExistence(timeout: 5))
+        alternate.tap()
+        let tokenMethod = app.buttons["API Token"]
+        XCTAssertTrue(tokenMethod.waitForExistence(timeout: 5))
+        tokenMethod.tap()
+
+        let token = app.secureTextFields["API Token"]
+        XCTAssertTrue(token.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Change Token"].exists)
+        token.tap()
+        token.typeText("vkj_fixture")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(token.waitForNonExistence(timeout: 10))
     }
 
     func testServerWithOAuthOffersVikunjaSignInAndTheTokenFallback() {
@@ -89,6 +140,7 @@ final class AddConnectionTests: XCTestCase {
         let app = application.app
 
         openConnections(in: app)
+        assertNoAlternateSignIn(in: app)
         openAddConnection(in: app)
         findFixtureServer(in: app)
 
@@ -99,6 +151,15 @@ final class AddConnectionTests: XCTestCase {
         XCTAssertTrue(app.secureTextFields["API token"].waitForExistence(timeout: 5))
         app.buttons["Sign in another way"].tap()
         XCTAssertTrue(continueInVikunja.waitForExistence(timeout: 5))
+    }
+
+    private func assertNoAlternateSignIn(in app: XCUIApplication) {
+        let edit = app.buttons["Edit UI Test Account"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(app.staticTexts["connection.summary.version"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["connection.alternativeSignIn"].exists)
+        app.navigationBars["Connection"].buttons["BackButton"].tap()
     }
 
     private func openConnections(in app: XCUIApplication) {
