@@ -1,7 +1,7 @@
 import SwiftUI
 import VikunjaCore
 
-/// The pill-shaped toast surface: an icon plus message, tinted by `style`.
+/// The pill-shaped toast surface with leading content and a message.
 /// Presentation — positioning, timing, queueing — is `ToastHostModifier`'s
 /// job; this view only knows how to draw one `Toast`.
 struct ToastView: View {
@@ -16,8 +16,12 @@ struct ToastView: View {
                     .font(VikuFont.subheadline)
                     .foregroundStyle(.primary)
             } icon: {
-                Image(systemName: symbolName)
-                    .foregroundStyle(tint)
+                if let leadingContent = toast.leadingContent {
+                    leadingContent
+                } else {
+                    Image(systemName: symbolName)
+                        .foregroundStyle(tint)
+                }
             }
             if toast.action != nil {
                 Image(systemName: "chevron.right")
