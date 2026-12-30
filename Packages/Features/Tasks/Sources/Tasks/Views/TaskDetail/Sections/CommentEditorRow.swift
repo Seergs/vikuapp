@@ -19,9 +19,9 @@ struct CommentEditorRow: View {
         HStack(alignment: .top, spacing: VikuSpacing.sm) {
             cancelButton
 
-            VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                CommentHeader(comment: session.comment, isOwn: isOwn)
-                HStack(alignment: .bottom, spacing: VikuSpacing.sm) {
+            HStack(alignment: .bottom, spacing: VikuSpacing.sm) {
+                VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
+                    CommentHeader(comment: session.comment, isOwn: isOwn)
                     TextField(
                         String(localized: "Comment", bundle: .module), text: $session.draft, axis: .vertical,
                     )
@@ -31,16 +31,15 @@ struct CommentEditorRow: View {
                     .tint(palette.brand)
                     .focused($isFocused)
                     .accessibilityIdentifier("taskDetail.commentEditor")
-                    saveButton
-                        // As tall as a line of text, so a one-line comment doesn't grow.
-                        .padding(.vertical, 1 - VikuSpacing.xs)
+                    if let failure = session.failure {
+                        Text(verbatim: failure)
+                            .font(VikuFont.footnote)
+                            .foregroundStyle(palette.semanticDangerText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                if let failure = session.failure {
-                    Text(verbatim: failure)
-                        .font(VikuFont.footnote)
-                        .foregroundStyle(palette.semanticDangerText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                singleLineSpace
+                    .overlay { saveButton }
             }
             .padding(.horizontal, VikuSpacing.sm + VikuSpacing.xxs)
             .padding(.vertical, VikuSpacing.xs + VikuSpacing.xxs)
@@ -59,6 +58,20 @@ struct CommentEditorRow: View {
             }
         }
         .accessibilityAction(.escape, onCancel)
+    }
+
+    /// As tall as the content of a one-line comment at any text size. Centered
+    /// in it, Save sits in the middle of a short bubble and keeps that same
+    /// distance from the bottom of a longer one.
+    private var singleLineSpace: some View {
+        VStack(spacing: VikuSpacing.xxs) {
+            Text(verbatim: " ")
+                .font(CommentHeader.nameFont)
+            Text(verbatim: " ")
+                .font(VikuFont.subheadline)
+        }
+        .frame(width: 26)
+        .hidden()
     }
 
     private var cancelButton: some View {

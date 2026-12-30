@@ -234,6 +234,8 @@ private struct CommentRow: View {
 
 /// Who wrote a comment and when, shared by the bubble and its editor.
 struct CommentHeader: View {
+    static let nameFont = Font.system(size: 13.5, weight: .bold)
+
     let comment: TaskComment
     let isOwn: Bool
 
@@ -242,7 +244,7 @@ struct CommentHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
             Text(verbatim: isOwn ? String(localized: "You", bundle: .module) : comment.author.commentDisplayName)
-                .font(.system(size: 13.5, weight: .bold))
+                .font(Self.nameFont)
                 .foregroundStyle(Color.primary)
             Text(verbatim: RelativeTimeFormatter.string(for: comment.created))
                 .font(VikuFont.caption)
