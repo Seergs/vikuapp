@@ -329,6 +329,24 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `a checklist nested in another list is indented and an outer one is not`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run(#"""
+        window.editorBridge.configure(configuration);
+        const editor = window.editorBridge.editor;
+        const checklist = '<ul data-type="taskList"><li data-type="taskItem"><p>Task</p></li></ul>';
+        window.editorBridge.loadDocument(`<ol><li><p>One</p>${checklist}</li></ol>${checklist}`, 'indentation');
+        const root = editor.view.dom;
+        const left = selector => root.querySelector(selector).getBoundingClientRect().left;
+        const margin = left('ol');
+        return left('ol input') > margin && left(':scope > ul input') === margin
+            ? 'verified' : JSON.stringify([margin, left('ol input'), left(':scope > ul input')]);
+        """#, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
     func `list actions are available in paragraphs and unavailable in headings`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
