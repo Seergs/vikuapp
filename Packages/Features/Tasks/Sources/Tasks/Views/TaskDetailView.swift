@@ -35,7 +35,8 @@ public struct TaskDetailView: View {
     @State private var isShowingDeleteConfirmation = false
     @State private var blockedCompletion = BlockedCompletionGate()
     @State private var commentPendingDeletion: TaskComment?
-    @State private var commentPendingEdit: CommentEditSession?
+    @State private var commentEditSession: CommentEditSession?
+    @State private var commentEditorHeight: CGFloat = 0
     @State private var relationEditStep: RelationEditStep?
     @State private var presentedInlineQuickAdd: PresentedInlineQuickAdd?
     @State private var isChoosingAttachmentSource = false
@@ -111,7 +112,7 @@ public struct TaskDetailView: View {
             .padding(.horizontal, VikuSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .modifier(CommentComposerReveal(isFocused: isCommentComposerFocused))
+        .modifier(CommentFieldReveal(field: activeCommentField, editorHeight: commentEditorHeight))
         .background(palette.pageBackground)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -211,7 +212,7 @@ public struct TaskDetailView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(
-            isCommentComposerFocused ? .hidden : .automatic,
+            activeCommentField != nil ? .hidden : .automatic,
             for: .bottomBar,
         )
         #endif
@@ -345,12 +346,6 @@ public struct TaskDetailView: View {
             },
         )
         .task(id: viewModel.task.id) { await viewModel.refreshDescriptionDraft() }
-        .sheet(item: $commentPendingEdit) { session in
-            EditCommentSheet(session: session) { newText in
-                await viewModel.editComment(session.comment, newText: newText)
-            }
-            .vikuNativeSheetAppearance()
-        }
         // Description and comments both render rich text; their embedded
         // images load through the screen's loader and open in QuickLook.
         .richTextImageLoader(viewModel.inlineImageLoader)
@@ -415,6 +410,13 @@ public struct TaskDetailView: View {
                 commitTitleEdit()
             }
         }
+    }
+
+    private var activeCommentField: CommentFieldReveal.Field? {
+        if commentEditSession != nil {
+            return .editor
+        }
+        return isCommentComposerFocused ? .composer : nil
     }
 
     private func beginEditingTitle() {
@@ -690,7 +692,8 @@ public struct TaskDetailView: View {
 
         CommentsSection(
             viewModel: viewModel,
-            onEdit: { commentPendingEdit = CommentEditSession(comment: $0) },
+            editSession: $commentEditSession,
+            editorHeight: $commentEditorHeight,
             onDelete: { commentPendingDeletion = $0 },
             onReviewConflict: { router.push(.commentConflict(operationID: $0.operationID)) },
             isComposerFocused: $isCommentComposerFocused,
@@ -783,11 +786,18 @@ public struct TaskDetailView: View {
     }
 }
 
-/// Keeps the whole comment box visible while it is being edited. The system
-/// only reveals the text field's cursor, which leaves the box drawn around it
-/// partly behind the keyboard.
-private struct CommentComposerReveal: ViewModifier {
-    let isFocused: Bool
+/// Keeps the whole comment box visible while a comment is being written or
+/// edited. The system only reveals the text field's cursor, which leaves the
+/// box drawn around it partly behind the keyboard.
+private struct CommentFieldReveal: ViewModifier {
+    enum Field {
+        case composer
+        case editor
+    }
+
+    let field: Field?
+    let editorHeight: CGFloat
+    @State private var visibleHeight: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -801,14 +811,37 @@ private struct CommentComposerReveal: ViewModifier {
                 } action: { previousInset, inset in
                     // A shrinking inset means the keyboard is leaving, possibly under the
                     // person's finger, so the scroll position is theirs.
-                    guard isFocused, inset > previousInset else { return }
-                    withAnimation(reduceMotion ? nil : .default) {
-                        proxy.scrollTo(CommentsSection.composerID, anchor: .bottom)
-                    }
+                    guard let field, inset > previousInset else { return }
+                    reveal(field, with: proxy)
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    // Already excludes the bars and the keyboard.
+                    geometry.containerSize.height
+                } action: { _, height in
+                    visibleHeight = height
+                }
+                .onChange(of: editorHeight) { previousHeight, height in
+                    // When the comment is taller than the screen, the system keeps
+                    // the cursor visible and there is no whole box to show.
+                    guard previousHeight > 0, height > previousHeight, height < visibleHeight else { return }
+                    reveal(.editor, with: proxy)
                 }
             }
         } else {
             content
+        }
+    }
+
+    private func reveal(_ field: Field, with proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .default) {
+            switch field {
+            case .composer:
+                proxy.scrollTo(CommentsSection.composerID, anchor: .bottom)
+            case .editor:
+                // The comment is already on screen, so it only moves as far as
+                // the keyboard requires.
+                proxy.scrollTo(CommentsSection.editorID)
+            }
         }
     }
 }

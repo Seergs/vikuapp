@@ -39,6 +39,8 @@ public final class TaskDetailViewModel {
     public private(set) var comments: [TaskComment] = []
     public private(set) var commentsLastSuccessfulDownloadAt: Date?
     private var commentsAreLocalOnly = false
+    /// Server ids of comments created on this device, by their local id.
+    private var commentAliases: [EntityID: EntityID] = [:]
 
     /// Download coverage and transient refresh state are independent of local comments.
     public var commentsNotice: String? {
@@ -779,6 +781,7 @@ public final class TaskDetailViewModel {
             try Task.checkCancellation()
             guard token == commentsWriteToken else { return }
             comments = snapshot.comments
+            commentAliases = snapshot.aliases
             commentsLastSuccessfulDownloadAt = snapshot.lastSuccessfulDownloadAt
             commentsAreLocalOnly = snapshot.isLocalOnly
             commentsLoadState = .loaded
@@ -1080,6 +1083,10 @@ public final class TaskDetailViewModel {
     /// person's own even before their user is known.
     func isOwnComment(_ comment: TaskComment) -> Bool {
         comment.id.remoteValue == nil || comment.author.id == currentUserID
+    }
+
+    func commentItems(editing edited: TaskComment?) -> [CommentListItem] {
+        CommentListItem.items(for: comments, editing: edited, aliases: commentAliases)
     }
 
     /// Posts a new comment and appends it to `comments`. The local-first
