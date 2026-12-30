@@ -146,24 +146,6 @@ public struct TaskDetailView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button(
-                        viewModel.task.isDone
-                            ? String(localized: "Mark as Not Done", bundle: .module)
-                            : String(localized: "Mark as Done", bundle: .module),
-                        systemImage: viewModel.task.isDone ? "circle" : "checkmark.circle",
-                    ) {
-                        toggleDone()
-                    }
-                    Button {
-                        beginEditingDescription()
-                    } label: {
-                        Label {
-                            Text("Edit Description", bundle: .module)
-                        } icon: {
-                            Image(systemName: "pencil")
-                        }
-                    }
-                    Divider()
                     DueDateMenu(
                         currentDueDate: viewModel.task.dueDate,
                         onSelect: { date in Task { await viewModel.setDueDate(date) } },
