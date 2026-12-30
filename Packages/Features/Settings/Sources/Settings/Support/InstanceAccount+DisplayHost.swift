@@ -7,7 +7,7 @@ extension InstanceAccount {
     var displayHost: String {
         let absolute = baseURL.absoluteString
         let httpsPrefix = "https://"
-        guard baseURL.scheme?.lowercased() == "https", absolute.hasPrefix(httpsPrefix) else {
+        guard absolute.prefix(httpsPrefix.count).lowercased() == httpsPrefix else {
             return absolute
         }
         return String(absolute.dropFirst(httpsPrefix.count))

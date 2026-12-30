@@ -16,11 +16,23 @@ public struct InstanceAccount: Identifiable, Hashable, Sendable, Codable {
         case oauth
     }
 
+    /// The provider used for a legacy SSO sign-in. Older connections may have no provider recorded.
+    public struct SignInProvider: Codable, Hashable, Sendable {
+        public let key: String
+        public let name: String
+
+        public init(key: String, name: String) {
+            self.key = key
+            self.name = name
+        }
+    }
+
     public let id: UUID
     public var displayName: String
     public var baseURL: URL
     public var createdAt: Date
     public var authMethod: AuthMethod
+    public var signInProvider: SignInProvider?
     /// Server-local identity. Older beta connections bind on their first successful user lookup.
     public var userID: Int?
     public var username: String?
@@ -43,12 +55,14 @@ public struct InstanceAccount: Identifiable, Hashable, Sendable, Codable {
         needsReauthentication: Bool = false,
         userID: Int? = nil,
         username: String? = nil,
+        signInProvider: SignInProvider? = nil,
     ) {
         self.id = id
         self.displayName = displayName
         self.baseURL = baseURL
         self.createdAt = createdAt
         self.authMethod = authMethod
+        self.signInProvider = signInProvider
         self.userID = userID
         self.username = username
         self.needsReauthentication = needsReauthentication
@@ -60,6 +74,7 @@ public struct InstanceAccount: Identifiable, Hashable, Sendable, Codable {
         case baseURL
         case createdAt
         case authMethod
+        case signInProvider
         case needsReauthentication
         case userID
         case username
@@ -72,6 +87,7 @@ public struct InstanceAccount: Identifiable, Hashable, Sendable, Codable {
         self.baseURL = try container.decode(URL.self, forKey: .baseURL)
         self.createdAt = try container.decode(Date.self, forKey: .createdAt)
         self.authMethod = try container.decode(AuthMethod.self, forKey: .authMethod)
+        self.signInProvider = try container.decodeIfPresent(SignInProvider.self, forKey: .signInProvider)
         self.needsReauthentication = try container.decodeIfPresent(Bool.self, forKey: .needsReauthentication) ?? false
         self.userID = try container.decodeIfPresent(Int.self, forKey: .userID)
         self.username = try container.decodeIfPresent(String.self, forKey: .username)

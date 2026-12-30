@@ -453,49 +453,6 @@ private struct AccountSummaryRow: View {
     }
 }
 
-/// A circular profile image with initials as the local fallback.
-private struct AccountAvatarView: View {
-    let userDisplayName: String?
-    let avatar: CGImage?
-
-    @Environment(\.vikuPalette) private var palette
-    private let size: CGFloat = 34
-
-    var body: some View {
-        Circle()
-            .fill(palette.brand)
-            .frame(width: size, height: size)
-            .overlay {
-                if let avatar {
-                    Image(decorative: avatar, scale: 1)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: size, height: size)
-                        .clipShape(Circle())
-                } else {
-                    Text(verbatim: initials)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(palette.brandForeground)
-                }
-            }
-    }
-
-    private var initials: String {
-        guard let userDisplayName else { return "?" }
-        let words = userDisplayName.split(separator: " ").filter { !$0.isEmpty }
-        switch words.count {
-        case 0:
-            return "?"
-        case 1:
-            return String(words[0].prefix(2)).uppercased()
-        default:
-            let first = words[0].first.map(String.init) ?? ""
-            let second = words[1].first.map(String.init) ?? ""
-            return (first + second).uppercased()
-        }
-    }
-}
-
 /// A non-interactive settings row: tinted icon tile, title, and a trailing
 /// value — for read-only account info like the Default Project row's time
 /// zone, which has no editing flow yet and so doesn't navigate anywhere.
