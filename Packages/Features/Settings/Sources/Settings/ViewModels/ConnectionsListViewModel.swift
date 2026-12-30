@@ -157,12 +157,19 @@ public final class ConnectionsListViewModel {
     }
 
     public func setActive(_ account: InstanceAccount) async {
+        await setActive(account, presentSelection: { select in select() })
+    }
+
+    func setActive(
+        _ account: InstanceAccount,
+        presentSelection: (@MainActor () -> Void) async -> Void,
+    ) async {
         guard !isSwitching, account.id != activeAccountID else { return }
         isSwitching = true
         defer { isSwitching = false }
         do {
             try await accountStore.setActiveAccount(id: account.id)
-            activeAccountID = account.id
+            await presentSelection { activeAccountID = account.id }
             onActiveAccountChanged()
         } catch let error as VikunjaError {
             toastPresenter.show(error.displayMessage, style: .error)

@@ -1,6 +1,7 @@
 import Kanban
 import Onboarding
 import Projects
+import Settings
 import SwiftUI
 import Tasks
 import VikuDesignSystem
@@ -97,9 +98,13 @@ final class RelatedTaskPresentation {
 extension View {
     func appDestinations(
         container: AppContainer, account: InstanceAccount, onAccountsChanged: @escaping () -> Void,
+        onConnectionNameSaved: @escaping () -> Void = {},
     ) -> some View {
         navigationDestination(for: AppRoute.self) { route in
-            appDestination(route, container: container, account: account, onAccountsChanged: onAccountsChanged)
+            appDestination(
+                route, container: container, account: account, onAccountsChanged: onAccountsChanged,
+                onConnectionNameSaved: onConnectionNameSaved,
+            )
         }
     }
 }
@@ -107,10 +112,18 @@ extension View {
 @ViewBuilder
 private func appDestination(
     _ route: AppRoute, container: AppContainer, account: InstanceAccount, onAccountsChanged: @escaping () -> Void,
+    onConnectionNameSaved: @escaping () -> Void = {},
 ) -> some View {
     switch route {
     case .addConnection:
         AddConnectionDestination(container: container, onAccountsChanged: onAccountsChanged)
+    case let .editConnection(connection):
+        EditConnectionDestination(
+            container: container,
+            account: connection,
+            onAccountsChanged: onAccountsChanged,
+            onNameSaved: onConnectionNameSaved,
+        )
     case .documentationIndex:
         DocumentationIndexView()
     case let .documentationArticle(id):
@@ -133,6 +146,25 @@ private func appDestination(
         // Tab routers present this as a sheet; a stack without that handler
         // still shows the same composer.
         RelatedTaskDestination(container: container, account: account, draft: draft)
+    }
+}
+
+private struct EditConnectionDestination: View {
+    let container: AppContainer
+    let account: InstanceAccount
+    let onAccountsChanged: () -> Void
+    let onNameSaved: () -> Void
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        ConnectionFormView(
+            makeViewModel: {
+                container.makeConnectionFormViewModel(mode: .edit(account), onActiveAccountChanged: onAccountsChanged)
+            },
+            router: router,
+            onNameSaved: onNameSaved,
+        )
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 

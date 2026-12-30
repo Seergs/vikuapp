@@ -18,6 +18,8 @@ import VikunjaCore
 public enum AppRoute: Hashable, Sendable {
     /// Sets up a new connection starting with the server address.
     case addConnection
+    /// Opens the details of an existing connection.
+    case editConnection(InstanceAccount)
     /// The index of bundled guides, available without connectivity.
     case documentationIndex
     /// Bundled documentation, identified independently of language and title.
