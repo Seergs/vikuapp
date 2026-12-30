@@ -92,6 +92,7 @@ struct LocalizationTests {
         ("No comments yet.", "Aún no hay comentarios."),
         ("Edit Comment", "Editar comentario"),
         ("Write a comment...", "Escribe un comentario..."),
+        ("You", "Tú"),
         ("Comment", "Comentario"),
         ("Save", "Guardar"),
         ("New Task", "Nueva tarea"),
