@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 import SwiftUI
@@ -13,6 +14,9 @@ import VikuUI
 public final class ConnectionsListViewModel {
     public private(set) var accounts: [InstanceAccount] = []
     public private(set) var activeAccountID: InstanceAccount.ID?
+    private(set) var profileNames: [InstanceAccount.ID: String] = [:]
+    private(set) var avatars: [InstanceAccount.ID: CGImage] = [:]
+    private(set) var isSwitching = false
     public private(set) var loadState: ScreenLoadState<Void> = .idle
     /// The Vikunja server version reported by each account's own `/info`,
     /// keyed by account id. Seeded synchronously from `serverVersionCache`
@@ -32,6 +36,8 @@ public final class ConnectionsListViewModel {
     private let clientFactory: InstanceClientFactoryProtocol
     private let serverVersionCache: ServerVersionCaching
     private let toastPresenter: ToastPresenting
+    private let profileSource: (InstanceAccount) -> (AccountDisplayNameCaching, UserRepositoryProtocol)?
+    private let avatarSource: (InstanceAccount) -> (AccountAvatarCaching, UserAvatarRepositoryProtocol)?
     /// Fired after `setActive` may have changed which account is active, so
     /// the app target can rebuild the main tab shell against the new one.
     private let onActiveAccountChanged: () -> Void
@@ -41,12 +47,16 @@ public final class ConnectionsListViewModel {
         clientFactory: InstanceClientFactoryProtocol,
         serverVersionCache: ServerVersionCaching,
         toastPresenter: ToastPresenting,
+        profileSource: @escaping (InstanceAccount) -> (AccountDisplayNameCaching, UserRepositoryProtocol)? = { _ in nil },
+        avatarSource: @escaping (InstanceAccount) -> (AccountAvatarCaching, UserAvatarRepositoryProtocol)? = { _ in nil },
         onActiveAccountChanged: @escaping () -> Void,
     ) {
         self.accountStore = accountStore
         self.clientFactory = clientFactory
         self.serverVersionCache = serverVersionCache
         self.toastPresenter = toastPresenter
+        self.profileSource = profileSource
+        self.avatarSource = avatarSource
         self.onActiveAccountChanged = onActiveAccountChanged
     }
 
@@ -55,15 +65,26 @@ public final class ConnectionsListViewModel {
             loadState = .loading
         }
         do {
-            accounts = try await accountStore.fetchAccounts()
-            activeAccountID = try await accountStore.activeAccount()?.id
+            var accounts = try await accountStore.fetchAccounts()
+            let activeID = try await accountStore.activeAccount()?.id
+            try Task.checkCancellation()
+            if let index = accounts.firstIndex(where: { $0.id == activeID }), index > 0 {
+                let active = accounts.remove(at: index)
+                accounts.insert(active, at: 0)
+            }
+            self.accounts = accounts
+            activeAccountID = activeID
             for account in accounts {
                 if let cached = serverVersionCache.cachedVersion(forAccountID: account.id) {
                     serverVersions[account.id] = cached
                 }
             }
             loadState = .loaded
-            await loadServerVersions()
+            async let versions: Void = loadServerVersions()
+            await loadProfiles(for: accounts)
+            await versions
+        } catch is CancellationError {
+            return
         } catch let error as VikunjaError {
             loadState = .failure(error.displayMessage)
         } catch {
@@ -101,8 +122,44 @@ public final class ConnectionsListViewModel {
         }
     }
 
+    private func loadProfiles(for accounts: [InstanceAccount]) async {
+        await withTaskGroup(of: Void.self) { group in
+            for account in accounts {
+                group.addTask { await self.loadProfile(for: account) }
+            }
+        }
+    }
+
+    private func loadProfile(for account: InstanceAccount) async {
+        let profile = profileSource(account)
+        let avatar = avatarSource(account).map { cache, repository in
+            AccountAvatarLoader(repository: repository, cache: cache)
+        }
+        profileNames[account.id] = profile?.0.cachedDisplayName()
+        await avatar?.loadCachedImage()
+        guard !Task.isCancelled else { return }
+        avatars[account.id] = avatar?.image
+        guard !account.needsReauthentication else { return }
+
+        var username = account.username
+        if let (cache, repository) = profile, let user = try? await repository.fetchCurrentUser(), !Task.isCancelled {
+            username = user.username
+            let name = user.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let displayName = name.flatMap { $0.isEmpty ? nil : $0 } ?? user.username
+            profileNames[account.id] = displayName
+            if displayName != cache.cachedDisplayName() {
+                cache.setCachedDisplayName(displayName)
+            }
+        }
+        await avatar?.refresh(username: username)
+        guard !Task.isCancelled else { return }
+        avatars[account.id] = avatar?.image
+    }
+
     public func setActive(_ account: InstanceAccount) async {
-        guard account.id != activeAccountID else { return }
+        guard !isSwitching, account.id != activeAccountID else { return }
+        isSwitching = true
+        defer { isSwitching = false }
         do {
             try await accountStore.setActiveAccount(id: account.id)
             activeAccountID = account.id

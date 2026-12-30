@@ -304,7 +304,7 @@ struct DefaultProjectSettingsViewModelTests {
     }
 }
 
-private actor TestAvatarRepository: UserAvatarRepositoryProtocol {
+actor TestAvatarRepository: UserAvatarRepositoryProtocol {
     private var result: Result<Data?, VikunjaError> = .failure(.offline)
     private let onFetch: @Sendable () async -> Void
 
@@ -322,7 +322,7 @@ private actor TestAvatarRepository: UserAvatarRepositoryProtocol {
     }
 }
 
-private actor TestAvatarCache: AccountAvatarCaching {
+actor TestAvatarCache: AccountAvatarCaching {
     private(set) var data: Data?
 
     init(data: Data?) {
