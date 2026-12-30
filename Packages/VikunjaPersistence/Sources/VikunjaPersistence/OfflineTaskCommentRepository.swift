@@ -40,16 +40,19 @@ public actor OfflineTaskCommentRepository: TaskCommentRepositoryProtocol {
             guard let task = try Self.findTaskRow(matching: taskID, accountID: self.accountID, db: db) else {
                 throw VikunjaError.notFound
             }
-            let comments = try Self.accountRows(self.accountID, db: db)
+            let rows = try Self.accountRows(self.accountID, db: db)
                 .filter { $0.taskLocalID == task.localID }
                 .sorted(by: Self.precedes)
-                .map(Self.comment(from:))
+            let aliases = rows.compactMap { row in
+                row.remoteID.map { (EntityID.local(row.localID), EntityID.remote($0)) }
+            }
             let coverage = try TaskCommentSyncRecord
                 .filter(Column("accountID") == self.accountID && Column("taskLocalID") == task.localID)
                 .fetchOne(db)
             return TaskCommentSnapshot(
-                comments: comments, lastSuccessfulDownloadAt: coverage?.lastSuccessfulDownloadAt,
+                comments: rows.map(Self.comment(from:)), lastSuccessfulDownloadAt: coverage?.lastSuccessfulDownloadAt,
                 isLocalOnly: task.remoteID == nil,
+                aliases: Dictionary(aliases, uniquingKeysWith: { first, _ in first }),
             )
         }
     }
