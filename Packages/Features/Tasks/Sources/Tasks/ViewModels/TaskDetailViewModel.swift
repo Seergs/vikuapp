@@ -149,6 +149,8 @@ public final class TaskDetailViewModel {
     /// both — in which case it always reads `nil`.
     private let notificationSettingsStore: NotificationSettingsStore?
     private let accountID: InstanceAccount.ID?
+    /// The signed-in user's server id, or `nil` when it isn't cached yet.
+    private let currentUserID: Int?
     /// Loads images embedded in the description and comments. The view hands
     /// it to `RichTextView` through the environment; `nil` shows them as
     /// unavailable.
@@ -228,6 +230,7 @@ public final class TaskDetailViewModel {
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
         notificationSettingsStore: NotificationSettingsStore? = nil,
         accountID: InstanceAccount.ID? = nil,
+        currentUserID: Int? = nil,
         inlineImageLoader: (any InlineImageLoading)? = nil,
         syntaxStore: QuickAddSyntaxStore? = nil,
         taskChangeBroadcaster: TaskChangeBroadcasting? = nil,
@@ -251,6 +254,7 @@ public final class TaskDetailViewModel {
         self.hapticPresenter = hapticPresenter
         self.notificationSettingsStore = notificationSettingsStore
         self.accountID = accountID
+        self.currentUserID = currentUserID
         self.inlineImageLoader = inlineImageLoader
         self.syntaxStore = syntaxStore
         self.taskChangeBroadcaster = taskChangeBroadcaster
@@ -1070,6 +1074,10 @@ public final class TaskDetailViewModel {
     /// the upload never starts in that case.
     public func reportAttachmentReadFailure() {
         toastPresenter.show(String(localized: "Couldn't read that file", bundle: .module), style: .error)
+    }
+
+    func isOwnComment(_ comment: TaskComment) -> Bool {
+        comment.author.id == currentUserID
     }
 
     /// Posts a new comment and appends it to `comments`. The local-first
