@@ -9,6 +9,8 @@ import VikuUI
 /// comments only replaces the "no comments yet" placeholder — the composer
 /// stays available either way, matching the design mockup.
 struct CommentsSection: View {
+    static let composerID = "comment-composer"
+
     @Bindable var viewModel: TaskDetailViewModel
     let onEdit: (TaskComment) -> Void
     let onDelete: (TaskComment) -> Void
@@ -58,10 +60,12 @@ struct CommentsSection: View {
                     isSubmitting: isSubmitting,
                     onSubmit: submitComment,
                 )
+                // Inside the scroll target, so revealing it leaves a gap above the keyboard.
+                .padding(.bottom, VikuSpacing.md)
+                .id(Self.composerID)
             }
         }
         .animation(reduceMotion ? nil : .default, value: viewModel.commentConflicts)
-        .padding(.bottom, VikuSpacing.md)
     }
 
     private var visibleNotice: String? {
