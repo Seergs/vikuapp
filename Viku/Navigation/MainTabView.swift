@@ -73,6 +73,7 @@ struct MainTabView: View {
     @State private var settingsRouter: AppRouter
     @State private var isShowingAccountSwitcher = false
     @State private var switchedConnection: SwitchedConnection?
+    @State private var removedActiveConnection = false
     @State private var pendingConnectionRoute: AppRoute?
     @State private var connectionFormReturn: (router: AppRouter, depth: Int)?
     @State private var connectionNameRevision = 0
@@ -161,6 +162,9 @@ struct MainTabView: View {
             let router = selectedTabRouter
             connectionFormReturn = (router, router.path.count)
             router.push(route)
+        } else if removedActiveConnection {
+            removedActiveConnection = false
+            onAccountsChanged()
         } else if let connection = switchedConnection {
             switchedConnection = nil
             onAccountsChanged()
@@ -435,7 +439,7 @@ struct MainTabView: View {
                         // Let the sheet close before the shell under it is
                         // rebuilt or gives way to onboarding.
                         container.makeConnectionFormViewModel(mode: mode) {
-                            switchedConnection = true
+                            removedActiveConnection = true
                             isShowingAccountSwitcher = false
                         }
                     },
