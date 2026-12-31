@@ -14,7 +14,7 @@ final class ScenarioLaunchTests: XCTestCase {
         let application = UITestApp()
         defer { application.terminate() }
         application.launch(scenario: .empty)
-        XCTAssertTrue(application.app.staticTexts["Nothing due"].waitForExistence(timeout: 10))
+        XCTAssertTrue(application.app.staticTexts["Nothing for today"].waitForExistence(timeout: 10))
     }
 
     func testCachedScenarioRestoresSQLiteOfflineAndFreshLaunchResetsIt() {
