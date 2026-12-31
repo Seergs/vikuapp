@@ -17,7 +17,7 @@ struct ConnectionsListViewModelTests {
         hapticPresenter: FakeHapticPresenter = FakeHapticPresenter(),
         profileSource: @escaping (InstanceAccount) -> (AccountDisplayNameCaching, UserRepositoryProtocol)? = { _ in nil },
         avatarSource: @escaping (InstanceAccount) -> (AccountAvatarCaching, UserAvatarRepositoryProtocol)? = { _ in nil },
-        onActiveAccountChanged: @escaping () -> Void = {},
+        onActiveAccountChanged: @escaping (SwitchedConnection) -> Void = { _ in },
     ) -> ConnectionsListViewModel {
         ConnectionsListViewModel(
             accountStore: store,
@@ -194,7 +194,7 @@ struct ConnectionsListViewModelTests {
         try await store.addAccount(first, token: "first-token")
         try await store.addAccount(second, token: "second-token")
         var notifiedCount = 0
-        let viewModel = makeViewModel(store: store, onActiveAccountChanged: { notifiedCount += 1 })
+        let viewModel = makeViewModel(store: store, onActiveAccountChanged: { _ in notifiedCount += 1 })
         await viewModel.load()
 
         await viewModel.setActive(first)
@@ -205,12 +205,36 @@ struct ConnectionsListViewModelTests {
     }
 
     @Test
+    func `switching reports the connection name and the loaded profile`() async throws {
+        let store = FakeAccountStore()
+        let first = makeAccount(displayName: "Home")
+        let second = makeAccount(displayName: "Work")
+        try await store.addAccount(first, token: "first-token")
+        try await store.addAccount(second, token: "second-token")
+        let cache = FakeAccountDisplayNameCaching()
+        let repository = FakeUserRepository(user: User(id: 1, username: "alex", name: "Alex Rivera"))
+        var switched: [SwitchedConnection] = []
+        let viewModel = makeViewModel(
+            store: store,
+            profileSource: { $0.id == first.id ? (cache, repository) : nil },
+            onActiveAccountChanged: { switched.append($0) },
+        )
+        await viewModel.load()
+
+        await viewModel.setActive(first)
+
+        #expect(switched.map(\.connectionName) == ["Home"])
+        #expect(switched.map(\.userDisplayName) == ["Alex Rivera"])
+        #expect(switched.first?.confirmationMessage.contains("Home") == true)
+    }
+
+    @Test
     func `set active on the already active account does nothing`() async throws {
         let store = FakeAccountStore()
         let account = makeAccount()
         try await store.addAccount(account, token: "token")
         var notifiedCount = 0
-        let viewModel = makeViewModel(store: store, onActiveAccountChanged: { notifiedCount += 1 })
+        let viewModel = makeViewModel(store: store, onActiveAccountChanged: { _ in notifiedCount += 1 })
         await viewModel.load()
 
         await viewModel.setActive(account)
@@ -250,11 +274,16 @@ struct ConnectionsListViewModelTests {
         store.setActiveError = .network("offline")
         let haptics = FakeHapticPresenter()
         let toasts = FakeToastPresenter()
-        let viewModel = makeViewModel(store: store, toastPresenter: toasts, hapticPresenter: haptics)
+        var notifiedCount = 0
+        let viewModel = makeViewModel(
+            store: store, toastPresenter: toasts, hapticPresenter: haptics,
+            onActiveAccountChanged: { _ in notifiedCount += 1 },
+        )
         await viewModel.load()
 
         await viewModel.setActive(first)
 
+        #expect(notifiedCount == 0)
         #expect(viewModel.activeAccountID == second.id)
         #expect(haptics.played.isEmpty)
         #expect(toasts.shownMessages.count == 1)

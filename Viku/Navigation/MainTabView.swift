@@ -72,7 +72,7 @@ struct MainTabView: View {
     /// to the reconnect screen on this one.
     @State private var settingsRouter: AppRouter
     @State private var isShowingAccountSwitcher = false
-    @State private var switchedConnection = false
+    @State private var switchedConnection: SwitchedConnection?
     @State private var pendingConnectionRoute: AppRoute?
     @State private var connectionFormReturn: (router: AppRouter, depth: Int)?
     @State private var connectionNameRevision = 0
@@ -161,9 +161,17 @@ struct MainTabView: View {
             let router = selectedTabRouter
             connectionFormReturn = (router, router.path.count)
             router.push(route)
-        } else if switchedConnection {
-            switchedConnection = false
+        } else if let connection = switchedConnection {
+            switchedConnection = nil
             onAccountsChanged()
+            // Shown only now because the sheet would cover the root toast host.
+            container.toastCenter.show(
+                connection.confirmationMessage,
+                style: .success,
+                leadingContent: AccountAvatarView(
+                    userDisplayName: connection.userDisplayName, avatar: connection.avatar, style: .tab,
+                ),
+            )
         }
     }
 
@@ -417,8 +425,8 @@ struct MainTabView: View {
             NavigationStack {
                 ConnectionsListView(
                     makeViewModel: {
-                        container.makeConnectionsListViewModel {
-                            switchedConnection = true
+                        container.makeConnectionsListViewModel { connection in
+                            switchedConnection = connection
                             isShowingAccountSwitcher = false
                         }
                     },
