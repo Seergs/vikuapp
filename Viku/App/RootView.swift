@@ -22,6 +22,9 @@ struct RootView: View {
     @State private var isPreviewingOnboarding = false
     /// Keeps onboarding on top while the app mounts and takes over underneath.
     @State private var isLeavingOnboarding = false
+    /// Slides onboarding over the app after its last connection was removed.
+    /// The app stays mounted underneath until it's fully covered.
+    @State private var isReturningToOnboarding = false
     /// Fades the onboarding layer out once its ready card fills the screen.
     @State private var isAppRevealed = false
     @State private var arrival = AppArrival()
@@ -131,6 +134,7 @@ struct RootView: View {
     private var showsOnboarding: Bool {
         guard hasCheckedForSavedAccount else { return false }
         return connectedAccount == nil || isPreviewingOnboarding || isLeavingOnboarding
+            || isReturningToOnboarding
     }
 
     private var previewSlide: Animation {
@@ -224,15 +228,34 @@ struct RootView: View {
         guard connectedAccount?.id == id else { throw VikunjaError.notFound }
     }
 
+    private func returnToOnboarding() {
+        guard !isReturningToOnboarding else { return }
+        withAnimation(previewSlide, completionCriteria: .removed) {
+            isReturningToOnboarding = true
+        } completion: {
+            connectedAccount = nil
+            connectionRevision = nil
+            isReturningToOnboarding = false
+            AccessibilityNotification.ScreenChanged().post()
+        }
+        // Widgets and the icon badge would keep the removed account's tasks.
+        Task { await container.refreshWidgetSnapshots() }
+    }
+
     /// Re-reads the active account from the store and updates
-    /// `connectedAccount` accordingly — `nil` drops back to onboarding (e.g.
-    /// the last connection was just deleted). `Settings`' view models fire
+    /// `connectedAccount` accordingly — `nil` goes back to onboarding (the last
+    /// connection was just deleted). `Settings`' view models fire
     /// their "active account changed" callback synchronously, so
     /// `MainTabView.onAccountsChanged` wraps this in its own `Task`.
     private func refreshActiveAccount() async {
         let previousID = connectedAccount?.id
         let previousRevision = connectionRevision
-        connectedAccount = try? await container.accountStore.activeAccount()
+        let activeAccount = try? await container.accountStore.activeAccount()
+        guard activeAccount != nil || connectedAccount == nil else {
+            returnToOnboarding()
+            return
+        }
+        connectedAccount = activeAccount
         connectionRevision = connectedAccount.flatMap { container.credentialRevisions[$0.id] }
         // Refresh the cached default project once per launch and on every
         // account switch — quick-add reads the cache, never the network.

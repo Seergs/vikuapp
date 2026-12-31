@@ -276,7 +276,8 @@ editing its own address. `MainTabView` is rendered keyed by
 down and rebuilds it against the new account, since every tab's view models
 were constructed against the old account's `baseURL` and don't observe
 changes to it. Deleting the last saved account surfaces here too: the re-read
-comes back `nil` and `RootView` falls back to onboarding.
+comes back `nil` and `RootView` slides onboarding over the shell, unmounting it
+once covered.
 
 Onboarding saves the account as soon as sign-in succeeds, but `RootView` only
 re-reads it when the person leaves the confirmation screen (`prepareApp`), so

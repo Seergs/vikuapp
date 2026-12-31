@@ -1049,9 +1049,8 @@ final class AppContainer {
         try? await pushNotificationRegistering.disable(accountID: account.id)
     }
 
-    /// Backs the Developer section's way back to the real first run. Settings
-    /// otherwise keeps at least one connection. Deleting the app isn't enough,
-    /// because the Keychain outlives it.
+    /// Backs the Developer section's way back to the real first run in one
+    /// step. Deleting the app isn't enough, because the Keychain outlives it.
     func removeAllConnections() async {
         do {
             for account in try await accountStore.fetchAccounts() {

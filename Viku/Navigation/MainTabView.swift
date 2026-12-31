@@ -424,7 +424,12 @@ struct MainTabView: View {
                     },
                     nameRevision: connectionNameRevision,
                     makeConnectionFormViewModel: { mode in
-                        container.makeConnectionFormViewModel(mode: mode, onActiveAccountChanged: onAccountsChanged)
+                        // Let the sheet close before the shell under it is
+                        // rebuilt or gives way to onboarding.
+                        container.makeConnectionFormViewModel(mode: mode) {
+                            switchedConnection = true
+                            isShowingAccountSwitcher = false
+                        }
                     },
                     onAdd: { openConnectionForm(.addConnection) },
                     onEdit: { openConnectionForm(.editConnection($0)) },
