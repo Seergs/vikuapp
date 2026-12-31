@@ -29,6 +29,13 @@ struct OwnCommentTests {
         #expect(!model.isOwnComment(comment(authorID: 8)))
     }
 
+    @Test func `a comment that has not synced yet is the person's own`() {
+        let unsynced = TaskComment(
+            id: .local(UUID()), comment: "Hello", author: User(id: 0, username: ""), created: Date(), updated: Date(),
+        )
+        #expect(makeViewModel(currentUserID: nil).isOwnComment(unsynced))
+    }
+
     @Test func `no comment is treated as own while the signed-in user is unknown`() {
         #expect(!makeViewModel(currentUserID: nil).isOwnComment(comment(authorID: 7)))
     }

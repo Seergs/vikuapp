@@ -63,4 +63,42 @@ struct CommentEditSessionTests {
         session.draft = "Revised"
         #expect(session.canSave)
     }
+
+    @Test func `a successful save finishes the edit with the draft`() async {
+        let session = CommentEditSession(comment: comment(1, "Original"))
+        session.draft = "Revised"
+        var saved: [String] = []
+        let isFinished = await session.save { target, text in
+            #expect(target.id == session.comment.id)
+            #expect(session.isSaving)
+            #expect(!session.canSave)
+            saved.append(text)
+            return nil
+        }
+        #expect(isFinished)
+        #expect(saved == ["Revised"])
+        #expect(!session.isSaving)
+    }
+
+    @Test func `a failed save keeps the draft and explains why until it changes`() async {
+        let session = CommentEditSession(comment: comment(1, "Original"))
+        session.draft = "Revised"
+        #expect(await session.save { _, _ in "Couldn't update comment" } == false)
+        #expect(session.draft == "Revised")
+        #expect(session.failure == "Couldn't update comment")
+        #expect(session.canSave)
+
+        session.draft = "Revised again"
+        #expect(session.failure == nil)
+        #expect(await session.save { _, _ in nil })
+    }
+
+    @Test func `an unchanged draft is never sent`() async {
+        let session = CommentEditSession(comment: comment(1, "Original"))
+        #expect(!session.hasChanges)
+        #expect(await session.save { _, _ in
+            Issue.record("Nothing changed, so nothing should be saved")
+            return nil
+        } == false)
+    }
 }
