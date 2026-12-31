@@ -666,17 +666,14 @@ struct ProjectOverviewView: View {
 
         let visible = ProjectTaskSection.sections(from: filteredTasks, filter: filter, sort: sort)
         if visible.isEmpty {
-            VikuStatusView(
-                systemImage: "checkmark.circle",
+            VikuEmptyTasksView(
                 title: viewModel.tasks.isEmpty
                     ? String(localized: "No tasks yet", bundle: .module)
                     : String(localized: "Nothing here", bundle: .module),
                 message: viewModel.tasks.isEmpty
                     ? String(localized: "Tasks in this project will show up here.", bundle: .module)
                     : String(localized: "No tasks match this filter.", bundle: .module),
-                iconSize: 28,
             )
-            .padding(.top, VikuSpacing.lg)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)

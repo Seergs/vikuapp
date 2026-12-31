@@ -270,24 +270,10 @@ struct TodayView: View {
 
         let visible = todaySections(from: digest, excluding: favorites)
         if visible.isEmpty, favorites.matchingTasks.isEmpty {
-            let nothingDue = digest.allTasks.isEmpty
-            VikuStatusView(
-                systemImage: "checkmark.circle",
-                title: nothingDue
-                    ? String(localized: "Nothing due", bundle: .module)
-                    : String(localized: "Nothing here", bundle: .module),
-                message: nothingDue
-                    ? String(
-                        localized: "Overdue tasks and tasks due in the next seven days appear here.",
-                        bundle: .module,
-                    )
-                    : String(localized: "No tasks match this filter.", bundle: .module),
-                iconSize: 28,
-            )
-            .padding(.top, VikuSpacing.lg)
-            .listRowInsets(EdgeInsets())
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
+            emptyState(TodayEmptyState(filter: filter, digest: digest, isSearching: !searchText.isEmpty))
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
         } else {
             ForEach(visible) { section in
                 sectionHeader(section.title, count: section.tasks.count, overdueTasks: section.overdueTasks)
@@ -296,6 +282,10 @@ struct TodayView: View {
                 }
             }
         }
+    }
+
+    private func emptyState(_ state: TodayEmptyState) -> some View {
+        VikuEmptyTasksView(title: state.title, message: state.message)
     }
 
     @ViewBuilder
@@ -364,13 +354,16 @@ struct TodayView: View {
     private var pinnedContent: some View {
         let sections = pinnedSections
         if sections.isEmpty {
-            VikuStatusView(
-                systemImage: "checkmark.circle",
-                title: String(localized: "Nothing here", bundle: .module),
-                message: String(localized: "Tasks will show up here as you add them.", bundle: .module),
-                iconSize: 28,
-            )
-            .padding(.top, VikuSpacing.lg)
+            Group {
+                if searchText.isEmpty {
+                    VikuEmptyTasksView(
+                        title: String(localized: "Nothing here", bundle: .module),
+                        message: String(localized: "Tasks will show up here as you add them.", bundle: .module),
+                    )
+                } else {
+                    emptyState(.noSearchResults)
+                }
+            }
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)

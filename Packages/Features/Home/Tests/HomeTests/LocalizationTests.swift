@@ -62,6 +62,17 @@ struct LocalizationTests {
     }
 
     @Test(arguments: [
+        ("en", "one", "%lld task is waiting in the next few days."),
+        ("en", "other", "%lld tasks are waiting in the next few days."),
+        ("es", "one", "%lld tarea espera en los próximos días."),
+        ("es", "other", "%lld tareas esperan en los próximos días."),
+    ])
+    func `waiting tasks plural resolves`(locale: String, category: String, expected: String) {
+        let key = "%lld tasks are waiting in the next few days."
+        #expect(Self.pluralVariant(key, locale: locale, category: category) == expected)
+    }
+
+    @Test(arguments: [
         ("Today", "Hoy"),
         ("Favorites", "Favoritos"),
         ("Your favorite tasks appear here", "Tus tareas favoritas aparecen aquí"),
@@ -78,13 +89,22 @@ struct LocalizationTests {
         ("Cancel", "Cancelar"),
         ("Move to Project", "Mover a proyecto"),
         ("Couldn't load your tasks", "No se pudieron cargar tus tareas"),
-        ("Nothing due", "Nada por vencer"),
         ("Nothing here", "No hay nada aquí"),
+        ("Nothing for today", "Nada para hoy"),
         (
-            "Overdue tasks and tasks due in the next seven days appear here.",
-            "Aquí aparecen las tareas vencidas y las que vencen en los próximos siete días.",
+            "Nothing overdue, nothing for today or the next few days.",
+            "Nada vencido, nada para hoy ni para los próximos días.",
         ),
-        ("No tasks match this filter.", "Ninguna tarea coincide con este filtro."),
+        ("Nothing overdue", "Nada atrasado"),
+        ("You're on top of your due dates.", "Vas al día con tus fechas límite."),
+        ("Today is clear", "Hoy está libre"),
+        ("Nothing in the next few days either.", "Tampoco hay nada para los próximos días."),
+        ("The days ahead are clear", "Los próximos días están libres"),
+        (
+            "Tasks due in the next seven days will show up here.",
+            "Aquí aparecerán las tareas que venzan en los próximos siete días.",
+        ),
+        ("No tasks match your search.", "Ninguna tarea coincide con tu búsqueda."),
         ("Overdue", "Vencidas"),
         ("Upcoming", "Próximas"),
         ("All", "Todas"),

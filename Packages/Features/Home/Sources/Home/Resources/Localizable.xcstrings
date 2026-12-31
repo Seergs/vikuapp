@@ -211,32 +211,12 @@
         }
       }
     },
-    "No tasks match this filter." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ninguna tarea coincide con este filtro."
-          }
-        }
-      }
-    },
     "None" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ninguna"
-          }
-        }
-      }
-    },
-    "Nothing due" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nada por vencer"
           }
         }
       }
@@ -251,22 +231,142 @@
         }
       }
     },
+    "%lld tasks are waiting in the next few days." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task is waiting in the next few days."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks are waiting in the next few days."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tarea espera en los próximos días."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tareas esperan en los próximos días."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "No tasks match your search." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ninguna tarea coincide con tu búsqueda."
+          }
+        }
+      }
+    },
+    "Nothing for today" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada para hoy"
+          }
+        }
+      }
+    },
+    "Nothing in the next few days either." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampoco hay nada para los próximos días."
+          }
+        }
+      }
+    },
+    "Nothing overdue, nothing for today or the next few days." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada vencido, nada para hoy ni para los próximos días."
+          }
+        }
+      }
+    },
+    "You're on top of your due dates." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vas al día con tus fechas límite."
+          }
+        }
+      }
+    },
+    "Nothing overdue" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada atrasado"
+          }
+        }
+      }
+    },
+    "Tasks due in the next seven days will show up here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí aparecerán las tareas que venzan en los próximos siete días."
+          }
+        }
+      }
+    },
+    "The days ahead are clear" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los próximos días están libres"
+          }
+        }
+      }
+    },
+    "Today is clear" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoy está libre"
+          }
+        }
+      }
+    },
     "Overdue" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vencidas"
-          }
-        }
-      }
-    },
-    "Overdue tasks and tasks due in the next seven days appear here." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aquí aparecen las tareas vencidas y las que vencen en los próximos siete días."
           }
         }
       }
