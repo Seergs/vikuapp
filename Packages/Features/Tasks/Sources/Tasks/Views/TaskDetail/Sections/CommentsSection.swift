@@ -19,6 +19,9 @@ struct CommentsSection: View {
     let onDelete: (TaskComment) -> Void
     let onReviewConflict: (TaskCommentConflictReference) -> Void
     var isComposerFocused: FocusState<Bool>.Binding
+    /// Counts the comments posted from this screen, so the screen can tell them
+    /// apart from comments that arrive through a sync.
+    @Binding var postedCommentCount: Int
     @State private var draft = ""
     @State private var isSubmitting = false
 
@@ -50,6 +53,7 @@ struct CommentsSection: View {
                     let conflict = viewModel.commentConflicts[comment.id]
                     CommentRow(
                         comment: comment,
+                        isOwn: viewModel.isOwnComment(comment),
                         conflict: conflict?.conflict,
                         onReviewConflict: { conflict.map(onReviewConflict) },
                         onCopy: copy,
@@ -70,6 +74,8 @@ struct CommentsSection: View {
             }
         }
         .animation(reduceMotion ? nil : .default, value: viewModel.commentConflicts)
+        // Matches the scroll that keeps the composer in view, so both move together.
+        .animation(reduceMotion ? nil : .default, value: postedCommentCount)
     }
 
     private var visibleNotice: String? {
@@ -89,7 +95,9 @@ struct CommentsSection: View {
         isSubmitting = true
         Task {
             defer { isSubmitting = false }
-            if await viewModel.addComment(submittedDraft), draft == submittedDraft {
+            guard await viewModel.addComment(submittedDraft) else { return }
+            postedCommentCount += 1
+            if draft == submittedDraft {
                 draft = ""
             }
         }
@@ -98,6 +106,7 @@ struct CommentsSection: View {
 
 private struct CommentRow: View {
     let comment: TaskComment
+    let isOwn: Bool
     let conflict: TaskCommentConflict?
     let onReviewConflict: () -> Void
     let onCopy: (String) -> Void
@@ -115,7 +124,12 @@ private struct CommentRow: View {
     }
 
     private var initials: String {
-        let letters = displayName.split(separator: " ").prefix(2).compactMap(\.first)
+        let words = displayName.split(separator: " ")
+        // Matches the signed-in user's avatar in Settings.
+        if isOwn, words.count == 1 {
+            return String(words[0].prefix(2)).uppercased()
+        }
+        let letters = words.prefix(2).compactMap(\.first)
         return String(letters).uppercased()
     }
 
@@ -124,17 +138,17 @@ private struct CommentRow: View {
 
         HStack(alignment: .top, spacing: VikuSpacing.sm) {
             Circle()
-                .fill(palette.fieldBackground)
+                .fill(isOwn ? palette.brand : palette.fieldBackground)
                 .frame(width: 30, height: 30)
                 .overlay {
                     Text(verbatim: initials)
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(palette.textSecondary)
+                        .foregroundStyle(isOwn ? palette.brandForeground : palette.textSecondary)
                 }
 
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
-                    Text(verbatim: displayName)
+                    Text(verbatim: isOwn ? String(localized: "You", bundle: .module) : displayName)
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(Color.primary)
                     Text(verbatim: RelativeTimeFormatter.string(for: comment.created))
@@ -244,7 +258,14 @@ private struct CommentComposer: View {
                 .accessibilityIdentifier("taskDetail.commentDraft")
                 .foregroundStyle(Color.primary)
                 .submitLabel(.send)
-                .onSubmit(onSubmit)
+                .onSubmit {
+                    // Return ends editing by default. Keep the keyboard up so
+                    // several comments can be written in a row.
+                    if canSubmit {
+                        isFocused.wrappedValue = true
+                    }
+                    onSubmit()
+                }
                 .focused(isFocused)
                 .padding(.leading, VikuSpacing.sm)
                 .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)

@@ -792,8 +792,9 @@ extension OfflineTaskRepository: TaskDescriptionDraftRepositoryProtocol {
             guard let stored = try TaskDescriptionDraftRecord.find(for: row, db: db), stored.draft == draft else {
                 throw TaskDescriptionDraftError.draftChanged
             }
-            if row.description != draft.html {
-                guard row.description == originalHTML else {
+            let currentHTML = TaskDescriptionDraft.canonicalHTML(row.description)
+            if currentHTML != TaskDescriptionDraft.canonicalHTML(draft.html) {
+                guard currentHTML == TaskDescriptionDraft.canonicalHTML(originalHTML) else {
                     throw TaskDescriptionDraftError.descriptionChanged(currentHTML: row.description)
                 }
                 let baseline = try TaskEditBaseline.capture(row, db: db)

@@ -285,6 +285,43 @@ final class TaskDetailNavigationTests: XCTestCase {
         XCTAssertTrue(addLabels.waitForExistence(timeout: 5))
     }
 
+    func testCommentComposerStaysAboveKeyboardAfterPostingSeveralComments() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch()
+        _ = today.openTask("UI Test: Review overdue")
+
+        let app = application.app
+        let keyboard = app.keyboards.firstMatch
+        let draft = app.textFields["taskDetail.commentDraft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        for _ in 0 ..< 5 where !draft.isHittable {
+            app.swipeUp()
+        }
+        draft.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+
+        for index in 1 ... 6 {
+            let comment = "Comment number \(index)"
+            // Alternates both ways to send, since Return ends editing by default.
+            if index.isMultiple(of: 2) {
+                draft.typeText(comment + "\n")
+            } else {
+                draft.typeText(comment)
+                app.buttons["Send Comment"].tap()
+            }
+            XCTAssertTrue(app.staticTexts[comment].waitForExistence(timeout: 5))
+            let isAboveKeyboard = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    keyboard.exists && draft.frame.maxY <= keyboard.frame.minY
+                },
+                object: nil,
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [isAboveKeyboard], timeout: 5), .completed)
+        }
+    }
+
     func testImageOnlyDescriptionOffersSeparatePreviewAndEditor() {
         continueAfterFailure = false
         let application = UITestApp()

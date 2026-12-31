@@ -133,7 +133,7 @@ final class DescriptionEditSession: Identifiable {
         case let .snapshotPending(documentID, isPending) where documentID == document.id && phase == .ready:
             hasPendingSnapshot = isPending
         case let .changed(documentID, html) where documentID == document.id && phase == .ready && !isDiscarding:
-            updateDraft(canonicalHTML(html))
+            updateDraft(TaskDescriptionDraft.canonicalHTML(html))
             persistDraft()
         case let .failed(documentID) where documentID == document.id:
             hasPendingSnapshot = false
@@ -207,16 +207,12 @@ final class DescriptionEditSession: Identifiable {
     }
 
     private func updateDraft(_ html: String?) {
-        guard canonicalHTML(originalHTML) != html else {
+        guard TaskDescriptionDraft.canonicalHTML(originalHTML) != html else {
             draft = nil
             return
         }
         if draft == nil || draft?.html != html {
             draft = TaskDescriptionDraft(originalHTML: originalHTML, html: html)
         }
-    }
-
-    private func canonicalHTML(_ html: String?) -> String? {
-        html == "<p></p>" || html?.isEmpty == true ? nil : html
     }
 }
