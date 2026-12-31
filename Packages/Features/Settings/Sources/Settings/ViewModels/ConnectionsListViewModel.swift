@@ -36,6 +36,7 @@ public final class ConnectionsListViewModel {
     private let clientFactory: InstanceClientFactoryProtocol
     private let serverVersionCache: ServerVersionCaching
     private let toastPresenter: ToastPresenting
+    private let hapticPresenter: HapticFeedbackPresenting
     private let profileSource: (InstanceAccount) -> (AccountDisplayNameCaching, UserRepositoryProtocol)?
     private let avatarSource: (InstanceAccount) -> (AccountAvatarCaching, UserAvatarRepositoryProtocol)?
     /// Fired after `setActive` may have changed which account is active, so
@@ -47,6 +48,7 @@ public final class ConnectionsListViewModel {
         clientFactory: InstanceClientFactoryProtocol,
         serverVersionCache: ServerVersionCaching,
         toastPresenter: ToastPresenting,
+        hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
         profileSource: @escaping (InstanceAccount) -> (AccountDisplayNameCaching, UserRepositoryProtocol)? = { _ in nil },
         avatarSource: @escaping (InstanceAccount) -> (AccountAvatarCaching, UserAvatarRepositoryProtocol)? = { _ in nil },
         onActiveAccountChanged: @escaping () -> Void,
@@ -55,6 +57,7 @@ public final class ConnectionsListViewModel {
         self.clientFactory = clientFactory
         self.serverVersionCache = serverVersionCache
         self.toastPresenter = toastPresenter
+        self.hapticPresenter = hapticPresenter
         self.profileSource = profileSource
         self.avatarSource = avatarSource
         self.onActiveAccountChanged = onActiveAccountChanged
@@ -169,7 +172,10 @@ public final class ConnectionsListViewModel {
         defer { isSwitching = false }
         do {
             try await accountStore.setActiveAccount(id: account.id)
-            await presentSelection { activeAccountID = account.id }
+            await presentSelection {
+                activeAccountID = account.id
+                hapticPresenter.play(.success)
+            }
             onActiveAccountChanged()
         } catch let error as VikunjaError {
             toastPresenter.show(error.displayMessage, style: .error)
