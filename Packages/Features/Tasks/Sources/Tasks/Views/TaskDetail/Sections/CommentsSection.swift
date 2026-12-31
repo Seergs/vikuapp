@@ -13,9 +13,13 @@ import UIKit
 /// stays available either way, matching the design mockup.
 struct CommentsSection: View {
     static let composerID = "comment-composer"
+    static let editorID = "comment-editor"
 
     @Bindable var viewModel: TaskDetailViewModel
-    let onEdit: (TaskComment) -> Void
+    /// The comment being edited in place, if any.
+    @Binding var editSession: CommentEditSession?
+    /// Lets the screen follow the field as its text grows.
+    @Binding var editorHeight: CGFloat
     let onDelete: (TaskComment) -> Void
     let onReviewConflict: (TaskCommentConflictReference) -> Void
     var isComposerFocused: FocusState<Bool>.Binding
@@ -24,6 +28,9 @@ struct CommentsSection: View {
     @Binding var postedCommentCount: Int
     @State private var draft = ""
     @State private var isSubmitting = false
+    @FocusState private var isEditorFocused: Bool
+    /// Keeps the last edited row above its neighbors while the scrim fades out.
+    @State private var raisedCommentID: EntityID?
 
     @Environment(\.vikuPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,17 +56,8 @@ struct CommentsSection: View {
                         .foregroundStyle(palette.textTertiary)
                 }
 
-                ForEach(comments) { comment in
-                    let conflict = viewModel.commentConflicts[comment.id]
-                    CommentRow(
-                        comment: comment,
-                        isOwn: viewModel.isOwnComment(comment),
-                        conflict: conflict?.conflict,
-                        onReviewConflict: { conflict.map(onReviewConflict) },
-                        onCopy: copy,
-                        onEdit: { onEdit(comment) },
-                        onDelete: { onDelete(comment) },
-                    )
+                ForEach(viewModel.commentItems(editing: editSession?.comment)) { item in
+                    row(for: item)
                 }
 
                 CommentComposer(
@@ -76,6 +74,78 @@ struct CommentsSection: View {
         .animation(reduceMotion ? nil : .default, value: viewModel.commentConflicts)
         // Matches the scroll that keeps the composer in view, so both move together.
         .animation(reduceMotion ? nil : .default, value: postedCommentCount)
+    }
+
+    private func row(for item: CommentListItem) -> some View {
+        let session = editSession.flatMap { $0.comment.id == item.id ? $0 : nil }
+        return Group {
+            if let session {
+                CommentEditorRow(
+                    session: session,
+                    isOwn: viewModel.isOwnComment(session.comment),
+                    isFocused: $isEditorFocused,
+                    onSave: { save(session) },
+                    onCancel: { finishEditing(session) },
+                )
+                // Taller than the row, so revealing it clears the focus border.
+                .background {
+                    Color.clear
+                        .id(Self.editorID)
+                        .padding(.vertical, -VikuSpacing.md)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editorHeight = $0 }
+                .onDisappear { editorHeight = 0 }
+            } else {
+                let conflict = viewModel.commentConflicts[item.comment.id]
+                CommentRow(
+                    comment: item.comment,
+                    isOwn: viewModel.isOwnComment(item.comment),
+                    conflict: conflict?.conflict,
+                    onReviewConflict: { conflict.map(onReviewConflict) },
+                    onCopy: copy,
+                    onEdit: { beginEditing(item.comment) },
+                    onDelete: { onDelete(item.comment) },
+                )
+            }
+        }
+        .transition(.opacity)
+        .background {
+            if let session {
+                CommentEditingScrim {
+                    // A stray tap must not throw away what was typed.
+                    if !session.hasChanges {
+                        finishEditing(session)
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .zIndex(session != nil || item.id == raisedCommentID ? 1 : 0)
+    }
+
+    private func beginEditing(_ comment: TaskComment) {
+        raisedCommentID = comment.id
+        withAnimation(reduceMotion ? nil : .default) {
+            editSession = CommentEditSession(comment: comment)
+        }
+    }
+
+    private func save(_ session: CommentEditSession) {
+        Task {
+            if await session.save(using: { await viewModel.editComment($0, newText: $1) }) {
+                finishEditing(session)
+            }
+        }
+    }
+
+    private func finishEditing(_ session: CommentEditSession) {
+        guard !session.isSaving, editSession?.id == session.id else { return }
+        // A field that is fading out would hold the keyboard until it is gone,
+        // and hiding it only then moves the content a second time.
+        isEditorFocused = false
+        withAnimation(reduceMotion ? nil : .default) {
+            editSession = nil
+        }
     }
 
     private var visibleNotice: String? {
@@ -115,16 +185,8 @@ private struct CommentRow: View {
 
     @Environment(\.vikuPalette) private var palette
 
-    private var displayName: String {
-        let name = comment.author.name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let name, !name.isEmpty {
-            return name
-        }
-        return comment.author.username
-    }
-
     private var initials: String {
-        let words = displayName.split(separator: " ")
+        let words = comment.author.commentDisplayName.split(separator: " ")
         // Matches the signed-in user's avatar in Settings.
         if isOwn, words.count == 1 {
             return String(words[0].prefix(2)).uppercased()
@@ -147,19 +209,7 @@ private struct CommentRow: View {
                 }
 
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
-                HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
-                    Text(verbatim: isOwn ? String(localized: "You", bundle: .module) : displayName)
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundStyle(Color.primary)
-                    Text(verbatim: RelativeTimeFormatter.string(for: comment.created))
-                        .font(VikuFont.caption)
-                        .foregroundStyle(palette.textTertiary)
-                    if comment.isEdited {
-                        Text("Edited", bundle: .module)
-                            .font(VikuFont.caption)
-                            .foregroundStyle(palette.textTertiary)
-                    }
-                }
+                CommentHeader(comment: comment, isOwn: isOwn)
                 RichTextView(blocks: blocks, baseFont: VikuFont.subheadline)
                     .foregroundStyle(palette.textSecondary)
                 if let conflict {
@@ -181,28 +231,74 @@ private struct CommentRow: View {
                     onCopy(text)
                 }
             }
-            if conflict == nil {
-                Button(String(localized: "Edit", bundle: .module), systemImage: "pencil", action: onEdit)
-            } else {
-                // Editing now would replace the saved text unseen.
-                Button(
-                    String(localized: "Review", bundle: .module),
-                    systemImage: "arrow.triangle.branch",
-                    action: onReviewConflict,
-                )
+            if isOwn {
+                ownCommentActions
             }
-            // `role: .destructive` alone renders blue here, not red: the tab
-            // bar's brand tint leaks into the context menu, so an explicit
-            // `.tint` is what forces the red, mirroring `ProjectTaskRow`'s
-            // context menu in `Features/Projects`.
-            Button(
-                String(localized: "Delete", bundle: .module),
-                systemImage: "trash",
-                role: .destructive,
-                action: onDelete,
-            )
-            .tint(palette.semanticDanger)
         }
+    }
+
+    /// Only the author may edit or delete a comment, whatever their access to
+    /// the project.
+    @ViewBuilder
+    private var ownCommentActions: some View {
+        if conflict == nil {
+            Button(String(localized: "Edit", bundle: .module), systemImage: "pencil", action: onEdit)
+                .accessibilityIdentifier("taskDetail.editComment")
+        } else {
+            // Editing now would replace the saved text unseen.
+            Button(
+                String(localized: "Review", bundle: .module),
+                systemImage: "arrow.triangle.branch",
+                action: onReviewConflict,
+            )
+        }
+        // `role: .destructive` alone renders blue here, not red: the tab
+        // bar's brand tint leaks into the context menu, so an explicit
+        // `.tint` is what forces the red, mirroring `ProjectTaskRow`'s
+        // context menu in `Features/Projects`.
+        Button(
+            String(localized: "Delete", bundle: .module),
+            systemImage: "trash",
+            role: .destructive,
+            action: onDelete,
+        )
+        .tint(palette.semanticDanger)
+    }
+}
+
+/// Who wrote a comment and when, shared by the bubble and its editor.
+struct CommentHeader: View {
+    static let nameFont = Font.system(size: 13.5, weight: .bold)
+
+    let comment: TaskComment
+    let isOwn: Bool
+
+    @Environment(\.vikuPalette) private var palette
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs) {
+            Text(verbatim: isOwn ? String(localized: "You", bundle: .module) : comment.author.commentDisplayName)
+                .font(Self.nameFont)
+                .foregroundStyle(Color.primary)
+            Text(verbatim: RelativeTimeFormatter.string(for: comment.created))
+                .font(VikuFont.caption)
+                .foregroundStyle(palette.textTertiary)
+            if comment.isEdited {
+                Text("Edited", bundle: .module)
+                    .font(VikuFont.caption)
+                    .foregroundStyle(palette.textTertiary)
+            }
+        }
+    }
+}
+
+private extension User {
+    var commentDisplayName: String {
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let name, !name.isEmpty {
+            return name
+        }
+        return username
     }
 }
 

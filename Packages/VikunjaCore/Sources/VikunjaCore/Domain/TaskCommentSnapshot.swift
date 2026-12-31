@@ -8,10 +8,17 @@ public struct TaskCommentSnapshot: Sendable {
     public let lastSuccessfulDownloadAt: Date?
     /// A task not yet created on the server has no remote conversation to download.
     public let isLocalOnly: Bool
+    /// Server ids of comments created on this device, by the local id they had
+    /// before syncing, so a screen can keep following one across that change.
+    public let aliases: [EntityID: EntityID]
 
-    public init(comments: [TaskComment], lastSuccessfulDownloadAt: Date?, isLocalOnly: Bool = false) {
+    public init(
+        comments: [TaskComment], lastSuccessfulDownloadAt: Date?, isLocalOnly: Bool = false,
+        aliases: [EntityID: EntityID] = [:],
+    ) {
         self.comments = comments
         self.lastSuccessfulDownloadAt = lastSuccessfulDownloadAt
         self.isLocalOnly = isLocalOnly
+        self.aliases = aliases
     }
 }

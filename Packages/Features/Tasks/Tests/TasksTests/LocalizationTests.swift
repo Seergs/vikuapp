@@ -93,7 +93,6 @@ struct LocalizationTests {
         ("Copy", "Copiar"),
         ("Delete", "Eliminar"),
         ("Comment copied", "Comentario copiado"),
-        ("Edit Comment", "Editar comentario"),
         ("Write a comment...", "Escribe un comentario..."),
         ("You", "Tú"),
         ("Comment", "Comentario"),

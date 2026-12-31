@@ -162,6 +162,20 @@ struct OfflineTaskCommentRepositoryTests {
     }
 
     @Test
+    func `snapshot links a synced comment to the id it had before syncing`() async throws {
+        let fixture = try await makeRepository(online: false)
+        try await seedTask(in: fixture, remoteID: 5)
+        let created = try await fixture.repository.addComment("Hello", toTask: 5)
+        #expect(try await fixture.repository.fetchCommentSnapshot(taskID: 5).aliases.isEmpty)
+
+        try await fixture.engine.drainCommentMutations()
+        let snapshot = try await fixture.repository.fetchCommentSnapshot(taskID: 5)
+        let synced = try #require(snapshot.comments.first)
+        #expect(synced.id.remoteValue != nil)
+        #expect(snapshot.aliases[created.id] == synced.id)
+    }
+
+    @Test
     func `creation seconds take precedence over server IDs and pending comments retain local order`() async throws {
         let fixture = try await makeRepository(online: false)
         let task = try await seedTask(in: fixture, remoteID: 5)

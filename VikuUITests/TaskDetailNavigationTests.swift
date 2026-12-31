@@ -322,6 +322,42 @@ final class TaskDetailNavigationTests: XCTestCase {
         }
     }
 
+    func testOwnCommentIsEditedInPlace() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        let today = application.launch()
+        _ = today.openTask("UI Test: Review overdue")
+
+        let app = application.app
+        let draft = app.textFields["taskDetail.commentDraft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        for _ in 0 ..< 5 where !draft.isHittable {
+            app.swipeUp()
+        }
+        draft.tap()
+        draft.typeText("First version")
+        app.buttons["Send Comment"].tap()
+
+        let comment = app.staticTexts["First version"]
+        XCTAssertTrue(comment.waitForExistence(timeout: 5))
+        comment.press(forDuration: 1)
+        let edit = app.buttons["taskDetail.editComment"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+
+        // A growing field is a text view to XCUITest.
+        let editor = app.descendants(matching: .any)["taskDetail.commentEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["taskDetail.saveCommentEdit"].isEnabled)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        editor.typeText(" edited")
+        app.buttons["taskDetail.saveCommentEdit"].tap()
+
+        XCTAssertTrue(app.staticTexts["First version edited"].waitForExistence(timeout: 5))
+        XCTAssertFalse(editor.exists)
+    }
+
     func testImageOnlyDescriptionOffersSeparatePreviewAndEditor() {
         continueAfterFailure = false
         let application = UITestApp()
