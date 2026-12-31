@@ -47,16 +47,22 @@ final class AppIconBadgeCenter: AppIconBadgeStoring {
 
     /// `state` is whatever `TodaySnapshotLoader.loadState()` just produced —
     /// overdue-plus-due-today (`TodayWidgetContent.pendingCount`) becomes the
-    /// icon's number. Clears the badge when the preference is off. Otherwise,
-    /// states without content (`.notConnected`/`.needsAuth`/`.unavailable`)
-    /// preserve the previous count through transient failures.
+    /// icon's number. Clears the badge when the preference is off or no
+    /// connection is left. Other states without content
+    /// (`.needsAuth`/`.unavailable`) preserve the previous count through transient failures.
     func updateBadge(from state: TodayWidgetState) async {
         guard isEnabled else {
             await clearBadgeIfDisabled()
             return
         }
-        guard case let .content(content) = state else { return }
-        await writeBadgeCount(content.pendingCount)
+        switch state {
+        case let .content(content):
+            await writeBadgeCount(content.pendingCount)
+        case .notConnected:
+            await writeBadgeCount(0)
+        default:
+            return
+        }
     }
 
     private func clearBadgeIfDisabled() async {

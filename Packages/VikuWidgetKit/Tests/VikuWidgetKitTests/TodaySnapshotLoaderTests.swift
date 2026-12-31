@@ -89,6 +89,15 @@ struct TodaySnapshotLoaderTests {
         #expect(await disconnected.loadState() == .notConnected)
     }
 
+    @Test func `data left by a removed connection is never shown`() async {
+        let loader = TodaySnapshotLoader(
+            accountStore: FakeAccountStore(account: nil, token: nil),
+            localSnapshotProvider: FakeLocalTaskSnapshotProvider(snapshot: snapshot()), now: { Self.now },
+        )
+        #expect(await loader.loadState() == .notConnected)
+        #expect(await loader.loadLocalState() == .notConnected)
+    }
+
     @Test func `interaction reload uses fresh local data without starting another sync`() async {
         let loader = TodaySnapshotLoader(
             accountStore: FakeAccountStore(account: TestSupport.account(), token: "token"),
