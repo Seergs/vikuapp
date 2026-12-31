@@ -1185,6 +1185,127 @@ test('format panel indents checklist items and reports when indentation is avail
   editor.destroy()
 })
 
+// Describes lists as nested arrays, so tests can compare structure without markup.
+function outline(list) {
+  return [list.matches('[data-type="taskList"]') ? 'task' : list.localName, ...[...list.children].map(item => {
+    const content = item.querySelector(':scope > div') ?? item
+    const nested = [...content.children].filter(child => child.matches('ul, ol')).map(outline)
+    const text = content.querySelector(':scope > p').textContent
+    return nested.length ? [text, ...nested] : text
+  })]
+}
+
+function listSession(html, text) {
+  const messages = []
+  window.editorBridge.editor = null
+  window.webkit = { messageHandlers: { editorState: { postMessage: state => messages.push(state) } } }
+  mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })
+  const bridge = window.editorBridge
+  const { editor } = bridge
+  editor.setOptions({ editorProps: { handleScrollToSelection: () => true } })
+  editor.view.coordsAtPos = () => ({ top: 20, bottom: 40 })
+  bridge.loadDocument(html, 'lists')
+  editor.state.doc.descendants((node, position) => {
+    if (node.isText && node.text === text) editor.commands.setTextSelection(position + 1)
+  })
+  return {
+    editor,
+    state: () => messages.at(-1),
+    run: name => bridge.execute(name, 'lists'),
+    lists: () => [...parse(editor.getHTML()).body.children].filter(node => node.matches('ul, ol')).map(outline),
+    caret: () => [editor.state.selection.$head.parent.textContent, editor.state.selection.$head.parentOffset],
+  }
+}
+
+const task = (text, nested = '') => `<li data-type="taskItem"><p>${text}</p>${nested}</li>`
+const item = (text, nested = '') => `<li><p>${text}</p>${nested}</li>`
+const taskList = items => `<ul data-type="taskList">${items}</ul>`
+
+test('the base toolbar reports list indentation only where it applies', () => {
+  const first = listSession(`<ul>${item('One')}${item('Two')}</ul>`, 'One')
+  assert.ok(!first.state().availableCommands.includes('indent'))
+  first.editor.destroy()
+  const second = listSession(`<ul>${item('One')}${item('Two')}</ul>`, 'Two')
+  assert.equal(second.state().formatPanelOpen, false)
+  assert.ok(second.state().availableCommands.includes('indent'))
+  assert.equal(second.run('indent'), true)
+  assert.deepEqual(second.lists(), [['ul', ['One', ['ul', 'Two']]]])
+  assert.equal(second.run('outdent'), true)
+  assert.deepEqual(second.lists(), [['ul', 'One', 'Two']])
+  second.editor.destroy()
+  const paragraph = listSession('<p>Text</p>', 'Text')
+  assert.ok(!paragraph.state().availableCommands.some(name => ['indent', 'outdent'].includes(name)))
+  paragraph.editor.destroy()
+})
+
+test('lists convert to checklists and back without losing nested items', () => {
+  for (const tag of ['ul', 'ol']) {
+    const html = `<${tag}>${item('A')}${item('B', `<ul>${item('B1')}${item('B2')}</ul>`)}${item('C')}</${tag}>`
+    const session = listSession(html, 'B')
+    const original = session.lists()
+    assert.ok(session.state().availableCommands.includes('taskList'))
+    assert.equal(session.run('taskList'), true)
+    assert.deepEqual(session.lists(), [['task', 'A', ['B', ['ul', 'B1', 'B2']], 'C']])
+    assert.deepEqual(session.caret(), ['B', 1])
+    const ids = checklistItems(session.editor).map(node => node.dataset.taskId)
+    assert.ok(ids.every(Boolean))
+    assert.equal(new Set(ids).size, 3)
+
+    const command = tag === 'ul' ? 'bulletList' : 'orderedList'
+    assert.ok(session.state().availableCommands.includes(command))
+    assert.equal(session.run(command), true)
+    assert.deepEqual(session.lists(), original)
+    session.editor.destroy()
+  }
+})
+
+test('converting a nested list leaves its parent alone and can be undone', () => {
+  const session = listSession(`<ul>${item('A', `<ul>${item('A1')}${item('A2')}</ul>`)}${item('B')}</ul>`, 'A2')
+  session.run('taskList')
+  assert.deepEqual(session.lists(), [['ul', ['A', ['task', 'A1', 'A2']], 'B']])
+  session.run('undo')
+  assert.deepEqual(session.lists(), [['ul', ['A', ['ul', 'A1', 'A2']], 'B']])
+  session.editor.destroy()
+})
+
+test('a checklist started on an extra line of an item leaves the outer list alone', () => {
+  const session = listSession('<ol><li><p>One</p></li><li><p>Two</p><p>Extra</p></li><li><p>Three</p></li></ol>', 'Extra')
+  assert.ok(session.state().availableCommands.includes('taskList'))
+  assert.equal(session.run('taskList'), true)
+  assert.deepEqual(session.lists(), [['ol', 'One', ['Two', ['task', 'Extra']], 'Three']])
+  assert.deepEqual(session.caret(), ['Extra', 1])
+  session.editor.destroy()
+})
+
+test('a converted list joins neighbors of the same kind', () => {
+  const session = listSession(`${taskList(task('A'))}<ul>${item('B')}</ul>${taskList(task('C'))}`, 'B')
+  session.run('taskList')
+  assert.deepEqual(session.lists(), [['task', 'A', 'B', 'C']])
+  assert.deepEqual(session.caret(), ['B', 1])
+  session.editor.destroy()
+})
+
+test('indentation acts on the closest item when list kinds are mixed', () => {
+  const session = listSession(
+    taskList(task('A') + task('B', `<ul>${item('B1')}${item('B2')}</ul>`)), 'B2')
+  session.run('indent')
+  assert.deepEqual(session.lists(), [['task', 'A', ['B', ['ul', ['B1', ['ul', 'B2']]]]]])
+  session.editor.destroy()
+})
+
+test('outdenting from another kind of list keeps the item, its kind and the numbering', () => {
+  const session = listSession(`<ol>${item('One')}${item('Two', taskList(task('X') + task('Y') + task('Z')))}${item('Three')}</ol>`, 'Y')
+  assert.ok(session.state().availableCommands.includes('outdent'))
+  assert.equal(session.run('outdent'), true)
+  assert.deepEqual(session.lists(), [
+    ['ol', 'One', ['Two', ['task', 'X']]], ['task', ['Y', ['task', 'Z']]], ['ol', 'Three'],
+  ])
+  assert.deepEqual(session.caret(), ['Y', 1])
+  assert.equal(parse(session.editor.getHTML()).querySelectorAll('ol')[1].start, 3)
+  session.editor.state.doc.check()
+  session.editor.destroy()
+})
+
 test('the link form targets the captured selection and keeps formatting and undo history', async () => {
   window.editorBridge.editor = null
   mountEditor({ language: 'en', editorLabel: 'Rich text editor', isEditable: true, theme: {} })

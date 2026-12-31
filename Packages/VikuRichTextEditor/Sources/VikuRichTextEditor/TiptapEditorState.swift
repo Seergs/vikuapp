@@ -31,8 +31,13 @@ struct TiptapEditorState: Decodable, Equatable {
         availableCommands.contains(.bulletList) || availableCommands.contains(.orderedList)
     }
 
+    var isInList: Bool {
+        !active.isDisjoint(with: [.bulletList, .orderedList, .taskList])
+    }
+
     enum ToolbarMode {
         case base
+        case list
         case codeBlock
         case text
         case table
@@ -50,7 +55,10 @@ struct TiptapEditorState: Decodable, Equatable {
         if hasTextSelection {
             return .text
         }
-        return inTable ? .table : .base
+        if inTable {
+            return .table
+        }
+        return isInList ? .list : .base
     }
 }
 

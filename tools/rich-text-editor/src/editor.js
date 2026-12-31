@@ -14,6 +14,7 @@ import { CopyableCodeBlock } from './code-block.js'
 import { canonicalLanguage } from './code-highlighter.js'
 import { applyLink, linkContext } from './link.js'
 import { EditorTable, installTableControls, moveTableAxis } from './table.js'
+import { listItemType, outdent, toggleList } from './list.js'
 import {
   IdentifiedTaskItem, ReplyBlockquote, ColoredTableCell, ColoredTableHeader,
   ExistingUserMention, additionalLinkProtocols,
@@ -104,9 +105,9 @@ const commands = {
   underline: chain => chain.toggleUnderline(),
   strike: chain => chain.toggleStrike(),
   code: chain => chain.toggleCode(),
-  bulletList: chain => chain.toggleBulletList(),
-  orderedList: chain => chain.toggleOrderedList(),
-  taskList: chain => chain.toggleTaskList(),
+  bulletList: (chain, editor) => toggleList(chain, editor, 'bulletList'),
+  orderedList: (chain, editor) => toggleList(chain, editor, 'orderedList'),
+  taskList: (chain, editor) => toggleList(chain, editor, 'taskList'),
   blockquote: chain => chain.toggleBlockquote(),
   codeBlock: chain => chain.toggleCodeBlock(),
   horizontalRule: chain => chain.setHorizontalRule(),
@@ -126,14 +127,17 @@ const commands = {
   undo: chain => chain.undo(),
   redo: chain => chain.redo(),
   indent: (chain, editor) => chain.sinkListItem(listItemType(editor)),
-  outdent: (chain, editor) => chain.liftListItem(listItemType(editor)),
+  outdent: (chain, editor) => outdent(chain, editor),
 }
 
 const marksAndBlocks = [
   'bold', 'italic', 'underline', 'strike', 'code', 'bulletList', 'orderedList',
   'taskList', 'blockquote', 'codeBlock',
 ]
-const baseCommands = ['taskList', 'bulletList', 'orderedList', 'table', 'codeBlock', 'blockquote', 'horizontalRule']
+const baseCommands = [
+  'taskList', 'bulletList', 'orderedList', 'indent', 'outdent',
+  'table', 'codeBlock', 'blockquote', 'horizontalRule',
+]
 const textCommands = ['bold', 'italic', 'strike', 'code']
 const panelCommands = [...marksAndBlocks, 'indent', 'outdent']
 const tableCommands = [
@@ -176,10 +180,6 @@ function toggleFirstRowHeader({ tr, dispatch }) {
     }
   }
   return true
-}
-
-function listItemType(editor) {
-  return editor.isActive('taskItem') ? 'taskItem' : 'listItem'
 }
 
 // Tiptap's isEmpty ignores structure, so an empty checklist, list, heading or
