@@ -155,7 +155,7 @@ public struct ConnectionsListView: View {
                 Image(systemName: "pencil")
             }
         }
-        .tint(palette.brand)
+        .tint(.gray)
     }
 
     private func edit(_ account: InstanceAccount) {
