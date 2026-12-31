@@ -47,6 +47,7 @@ public struct TaskDetailView: View {
     @State private var descriptionPendingEdit: DescriptionEditSession?
     @FocusState private var focusedField: EditableField?
     @FocusState private var isCommentComposerFocused: Bool
+    @State private var postedCommentCount = 0
 
     private enum EditableField: Hashable {
         case title
@@ -112,7 +113,11 @@ public struct TaskDetailView: View {
             .padding(.horizontal, VikuSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .modifier(CommentFieldReveal(field: activeCommentField, editorHeight: commentEditorHeight))
+        .modifier(CommentFieldReveal(
+            field: activeCommentField,
+            editorHeight: commentEditorHeight,
+            postedCommentCount: postedCommentCount,
+        ))
         .background(palette.pageBackground)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -147,24 +152,6 @@ public struct TaskDetailView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button(
-                        viewModel.task.isDone
-                            ? String(localized: "Mark as Not Done", bundle: .module)
-                            : String(localized: "Mark as Done", bundle: .module),
-                        systemImage: viewModel.task.isDone ? "circle" : "checkmark.circle",
-                    ) {
-                        toggleDone()
-                    }
-                    Button {
-                        beginEditingDescription()
-                    } label: {
-                        Label {
-                            Text("Edit Description", bundle: .module)
-                        } icon: {
-                            Image(systemName: "pencil")
-                        }
-                    }
-                    Divider()
                     DueDateMenu(
                         currentDueDate: viewModel.task.dueDate,
                         onSelect: { date in Task { await viewModel.setDueDate(date) } },
@@ -697,6 +684,7 @@ public struct TaskDetailView: View {
             onDelete: { commentPendingDeletion = $0 },
             onReviewConflict: { router.push(.commentConflict(operationID: $0.operationID)) },
             isComposerFocused: $isCommentComposerFocused,
+            postedCommentCount: $postedCommentCount,
         )
     }
 
@@ -753,7 +741,10 @@ public struct TaskDetailView: View {
                     },
                     onTextTap: beginEditingDescription,
                 )
-                richText.foregroundStyle(palette.textSecondary)
+                richText
+                    .foregroundStyle(palette.textSecondary)
+                    // The tap gesture isn't announced, so VoiceOver gets a named action.
+                    .accessibilityAction(named: Text("Edit Description", bundle: .module), beginEditingDescription)
 
                 if !richText.hasTextTapTarget {
                     Button(action: beginEditingDescription) {
@@ -788,7 +779,9 @@ public struct TaskDetailView: View {
 
 /// Keeps the whole comment box visible while a comment is being written or
 /// edited. The system only reveals the text field's cursor, which leaves the
-/// box drawn around it partly behind the keyboard.
+/// box drawn around it partly behind the keyboard. Posting a comment also
+/// pushes the box down by the height of the new row, without any keyboard
+/// change to react to.
 private struct CommentFieldReveal: ViewModifier {
     enum Field {
         case composer
@@ -797,6 +790,7 @@ private struct CommentFieldReveal: ViewModifier {
 
     let field: Field?
     let editorHeight: CGFloat
+    let postedCommentCount: Int
     @State private var visibleHeight: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -819,6 +813,10 @@ private struct CommentFieldReveal: ViewModifier {
                     geometry.containerSize.height
                 } action: { _, height in
                     visibleHeight = height
+                }
+                .onChange(of: postedCommentCount) {
+                    guard field == .composer else { return }
+                    reveal(.composer, with: proxy)
                 }
                 .onChange(of: editorHeight) { previousHeight, height in
                     // When the comment is taller than the screen, the system keeps
