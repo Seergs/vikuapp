@@ -3083,16 +3083,6 @@
         }
       }
     },
-    "You need at least one connection" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Necesitas al menos una conexión"
-          }
-        }
-      }
-    },
     "You'll be redirected to your provider's sign-in page to finish." : {
       "localizations" : {
         "es" : {
@@ -3489,6 +3479,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Desactivar"
+          }
+        }
+      }
+    },
+    "This is your only connection, so you'll go back to the welcome screen. Your tasks stay on the server, but changes that haven't synced will be lost." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es tu única conexión, así que volverás a la pantalla de bienvenida. Tus tareas seguirán en el servidor, pero se perderán los cambios sin sincronizar."
           }
         }
       }

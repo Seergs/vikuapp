@@ -40,6 +40,9 @@ public struct CalendarSnapshotLoader: Sendable {
             guard var connection = try await WidgetConnection.resolve(accountID, in: accountStore) else {
                 return .accountRemoved
             }
+            // Without an account, the local store would fall back to whatever
+            // a removed connection left behind.
+            guard !connection.isDisconnected else { return .notConnected }
             var snapshot = await localSnapshotProvider.loadSnapshot(accountID: connection.account?.id)
             var failed = false
             var needsAuth = connection.account?.needsReauthentication == true
@@ -47,9 +50,7 @@ public struct CalendarSnapshotLoader: Sendable {
                !isRecent(snapshot?.lastPulledAt) {
                 do { try await synchronize(account.id) } catch {
                     failed = !(error is CancellationError)
-                    if let error = error as? VikunjaError {
-                        needsAuth = needsAuth || error == .unauthorized || error == .sessionExpired
-                    }
+                    needsAuth = needsAuth || WidgetConnection.isAuthFailure(error)
                 }
                 if let accountID {
                     guard let current = try await WidgetConnection.resolve(accountID, in: accountStore) else {

@@ -106,7 +106,9 @@ public struct ConnectionsListView: View {
                         isDeleting = false
                         deletion = nil
                     }
-                    if await form.deleteConnection() {
+                    // The list goes away with the last connection. Reloading
+                    // would flash it empty on the way out.
+                    if await form.deleteConnection(), !form.isLastConnection {
                         reloadRevision += 1
                     }
                 }
@@ -117,9 +119,7 @@ public struct ConnectionsListView: View {
                 Text("Cancel", bundle: .module)
             }
         } message: { form in
-            if form.notificationsEnabledForThisConnection {
-                Text("This will also turn off push notifications and delete its webhooks.", bundle: .module)
-            }
+            ConnectionRemovalMessage(viewModel: form)
         }
     }
 
@@ -131,8 +131,12 @@ public struct ConnectionsListView: View {
     private func connectionActions(_ account: InstanceAccount) -> some View {
         Button {
             guard !isBusy else { return }
-            deletion = makeConnectionFormViewModel(.edit(account))
-            isConfirmingDeletion = true
+            let form = makeConnectionFormViewModel(.edit(account))
+            Task {
+                await form.prepareDeletion()
+                deletion = form
+                isConfirmingDeletion = true
+            }
         } label: {
             Label {
                 Text("Delete", bundle: .module)

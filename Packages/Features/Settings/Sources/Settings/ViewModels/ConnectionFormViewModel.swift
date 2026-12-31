@@ -323,6 +323,10 @@ public final class ConnectionFormViewModel {
     /// moment to appear and the screen would otherwise look stuck.
     public private(set) var isDeleting = false
 
+    /// Whether the connection being edited is the only one saved, so removing
+    /// it leads back to onboarding. Resolved by `prepareDeletion()`.
+    public private(set) var isLastConnection = false
+
     public var canSave: Bool {
         if isEditing, !isReauthenticating {
             return !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSaving
@@ -610,10 +614,15 @@ public final class ConnectionFormViewModel {
         return notificationSettingsStore.settings(for: account.id).isEnabled
     }
 
+    /// Finds out what removing this connection means before asking to confirm it.
+    public func prepareDeletion() async {
+        guard let accounts = try? await accountStore.fetchAccounts() else { return }
+        isLastConnection = accounts.count == 1
+    }
+
     /// Deletes the connection being edited. No-op outside `.edit` mode.
-    /// Refuses (with a toast) to delete the last remaining connection —
-    /// there always has to be one active account for the main tab shell to
-    /// render against.
+    /// Removing the last one leaves no active account, which the app target
+    /// answers by going back to onboarding.
     @discardableResult
     public func deleteConnection() async -> Bool {
         guard case let .edit(account) = mode else { return false }
@@ -622,14 +631,6 @@ public final class ConnectionFormViewModel {
         nameDebounceTask?.cancel()
         await nameSaveTask?.value
         do {
-            let remaining = try await accountStore.fetchAccounts()
-            guard remaining.count > 1 else {
-                toastPresenter.show(
-                    String(localized: "You need at least one connection", bundle: .module),
-                    style: .error,
-                )
-                return false
-            }
             let activeID = try await accountStore.activeAccount()?.id
             // Tear down notifications before removing the account — the
             // credential needed to delete the webhook server-side goes away

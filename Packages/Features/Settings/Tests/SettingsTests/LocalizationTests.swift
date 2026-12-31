@@ -192,7 +192,10 @@ struct LocalizationTests {
         ("Label deleted", "Etiqueta eliminada"),
         ("Connection updated", "Conexión actualizada"),
         ("Connection added", "Conexión agregada"),
-        ("You need at least one connection", "Necesitas al menos una conexión"),
+        (
+            "This is your only connection, so you'll go back to the welcome screen. Your tasks stay on the server, but changes that haven't synced will be lost.",
+            "Es tu única conexión, así que volverás a la pantalla de bienvenida. Tus tareas seguirán en el servidor, pero se perderán los cambios sin sincronizar.",
+        ),
         ("Connection removed", "Conexión eliminada"),
         ("Notifications", "Notificaciones"),
         ("Push Notifications", "Notificaciones push"),

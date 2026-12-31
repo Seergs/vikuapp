@@ -78,6 +78,28 @@ final class ConnectionIdentityTests: XCTestCase {
         XCTAssertEqual(active.value as? String, "ACTIVE")
     }
 
+    func testRemovingTheLastConnectionReturnsToOnboarding() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch().assertFixtureVisible()
+        let app = application.app
+        _ = AppPage(app: app).showSettings()
+        app.buttons["Change"].tap()
+        let row = app.buttons.containing(.staticText, identifier: "UI Test Account").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeLeft()
+        app.buttons["Delete"].tap()
+        let message = app.alerts.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", "This is your only connection"),
+        ).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        app.alerts.buttons["Remove Connection"].tap()
+
+        XCTAssertTrue(app.buttons["Connect my server"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+    }
+
     private func editConnection(_ name: String, in app: XCUIApplication) {
         let row = app.buttons.containing(.staticText, identifier: name).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))

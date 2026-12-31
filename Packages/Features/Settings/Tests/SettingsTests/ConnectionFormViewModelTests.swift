@@ -725,18 +725,37 @@ struct ConnectionFormViewModelTests {
     }
 
     @Test
-    func `delete connection refuses to remove the last account`() async throws {
+    func `deleting the last connection leaves no account and notifies the app`() async throws {
         let store = FakeAccountStore()
         let account = makeAccount()
         try await store.addAccount(account, token: "token")
-        let toastPresenter = FakeToastPresenter()
-        let viewModel = makeViewModel(mode: .edit(account), store: store, toastPresenter: toastPresenter)
+        var notifiedCount = 0
+        let viewModel = makeViewModel(
+            mode: .edit(account), store: store, onActiveAccountChanged: { notifiedCount += 1 },
+        )
 
+        await viewModel.prepareDeletion()
+        #expect(viewModel.isLastConnection)
         let didDelete = await viewModel.deleteConnection()
 
-        #expect(didDelete == false)
-        #expect(try await store.fetchAccounts() == [account])
-        #expect(toastPresenter.shownMessages.map(\.message) == ["You need at least one connection"])
+        #expect(didDelete)
+        #expect(viewModel.isLastConnection)
+        #expect(try await store.fetchAccounts().isEmpty)
+        #expect(try await store.activeAccount() == nil)
+        #expect(notifiedCount == 1)
+    }
+
+    @Test
+    func `a connection with others saved is not the last one`() async throws {
+        let store = FakeAccountStore()
+        let first = makeAccount(displayName: "Home")
+        try await store.addAccount(first, token: "first-token")
+        try await store.addAccount(makeAccount(displayName: "Work"), token: "second-token")
+        let viewModel = makeViewModel(mode: .edit(first), store: store)
+
+        await viewModel.prepareDeletion()
+
+        #expect(!viewModel.isLastConnection)
     }
 
     @Test

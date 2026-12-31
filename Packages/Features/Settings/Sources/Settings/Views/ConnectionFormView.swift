@@ -193,7 +193,10 @@ public struct ConnectionFormView: View {
         Button(role: .destructive) {
             Task {
                 if await viewModel.deleteConnection() {
-                    router.pop()
+                    // Onboarding covers this screen after the last connection.
+                    if !viewModel.isLastConnection {
+                        router.pop()
+                    }
                 } else {
                     viewModel.flushNameSave(onSaved: onNameSaved)
                 }
@@ -206,11 +209,8 @@ public struct ConnectionFormView: View {
         }
     }
 
-    @ViewBuilder
     private var deleteConfirmationMessage: some View {
-        if viewModel.notificationsEnabledForThisConnection {
-            Text("This will also turn off push notifications and delete its webhooks.", bundle: .module)
-        }
+        ConnectionRemovalMessage(viewModel: viewModel)
     }
 
     private var formFields: some View {
@@ -851,7 +851,10 @@ public struct ConnectionFormView: View {
 
     private var deleteConnectionButton: some View {
         Button(role: .destructive) {
-            isConfirmingDelete = true
+            Task {
+                await viewModel.prepareDeletion()
+                isConfirmingDelete = true
+            }
         } label: {
             HStack(spacing: VikuSpacing.sm) {
                 if viewModel.isDeleting {
