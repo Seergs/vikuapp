@@ -342,7 +342,7 @@ final class TaskDetailNavigationTests: XCTestCase {
         let comment = app.staticTexts["First version"]
         XCTAssertTrue(comment.waitForExistence(timeout: 5))
         comment.press(forDuration: 1)
-        let edit = app.buttons["Edit Comment"]
+        let edit = app.buttons["taskDetail.editComment"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         edit.tap()
 
