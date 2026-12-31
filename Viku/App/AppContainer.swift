@@ -955,6 +955,7 @@ final class AppContainer {
             clientFactory: clientFactory,
             serverVersionCache: serverVersionStore,
             toastPresenter: toastCenter,
+            hapticPresenter: hapticCenter,
             profileSource: { [weak self] account in
                 guard let self else { return nil }
                 return (

@@ -14,6 +14,7 @@ struct ConnectionsListViewModelTests {
         clientFactory: FakeInstanceClientFactory = FakeInstanceClientFactory(),
         serverVersionCache: FakeServerVersionCaching = FakeServerVersionCaching(),
         toastPresenter: FakeToastPresenter = FakeToastPresenter(),
+        hapticPresenter: FakeHapticPresenter = FakeHapticPresenter(),
         profileSource: @escaping (InstanceAccount) -> (AccountDisplayNameCaching, UserRepositoryProtocol)? = { _ in nil },
         avatarSource: @escaping (InstanceAccount) -> (AccountAvatarCaching, UserAvatarRepositoryProtocol)? = { _ in nil },
         onActiveAccountChanged: @escaping () -> Void = {},
@@ -23,6 +24,7 @@ struct ConnectionsListViewModelTests {
             clientFactory: clientFactory,
             serverVersionCache: serverVersionCache,
             toastPresenter: toastPresenter,
+            hapticPresenter: hapticPresenter,
             profileSource: profileSource,
             avatarSource: avatarSource,
             onActiveAccountChanged: onActiveAccountChanged,
@@ -214,5 +216,47 @@ struct ConnectionsListViewModelTests {
         await viewModel.setActive(account)
 
         #expect(notifiedCount == 0)
+    }
+
+    @Test
+    func `switching accounts taps once as the selection moves`() async throws {
+        let store = FakeAccountStore()
+        let first = makeAccount(displayName: "Home")
+        let second = makeAccount(displayName: "Work")
+        try await store.addAccount(first, token: "first-token")
+        try await store.addAccount(second, token: "second-token")
+        let haptics = FakeHapticPresenter()
+        let viewModel = makeViewModel(store: store, hapticPresenter: haptics)
+        await viewModel.load()
+
+        await viewModel.setActive(second)
+        #expect(haptics.played.isEmpty)
+
+        await viewModel.setActive(first, presentSelection: { select in
+            #expect(haptics.played.isEmpty)
+            select()
+            #expect(haptics.played == [.success])
+        })
+        #expect(haptics.played == [.success])
+    }
+
+    @Test
+    func `a failed account switch does not play the success haptic`() async throws {
+        let store = FakeAccountStore()
+        let first = makeAccount(displayName: "Home")
+        let second = makeAccount(displayName: "Work")
+        try await store.addAccount(first, token: "first-token")
+        try await store.addAccount(second, token: "second-token")
+        store.setActiveError = .network("offline")
+        let haptics = FakeHapticPresenter()
+        let toasts = FakeToastPresenter()
+        let viewModel = makeViewModel(store: store, toastPresenter: toasts, hapticPresenter: haptics)
+        await viewModel.load()
+
+        await viewModel.setActive(first)
+
+        #expect(viewModel.activeAccountID == second.id)
+        #expect(haptics.played.isEmpty)
+        #expect(toasts.shownMessages.count == 1)
     }
 }
