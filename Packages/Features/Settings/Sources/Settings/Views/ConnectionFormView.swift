@@ -372,8 +372,10 @@ public struct ConnectionFormView: View {
                         Text("Sign In", bundle: .module)
                         if reauthenticationStartedFromBanner, loading.isVisible, reauthenticationSheet == nil {
                             ProgressView()
+                                .tint(palette.brandForeground)
                         }
                     }
+                    .foregroundStyle(palette.brandForeground)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(palette.brand)
@@ -840,6 +842,7 @@ public struct ConnectionFormView: View {
                 }
             }
             .font(VikuFont.headline)
+            .foregroundStyle(viewModel.canSave ? palette.brandForeground : palette.textTertiary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, VikuSpacing.sm + VikuSpacing.xs)
         }

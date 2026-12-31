@@ -155,7 +155,7 @@ public struct ConnectionsListView: View {
                 Image(systemName: "pencil")
             }
         }
-        .tint(palette.brand)
+        .tint(.gray)
     }
 
     private func edit(_ account: InstanceAccount) {
@@ -201,6 +201,7 @@ public struct ConnectionsListView: View {
 
                     Image(systemName: "checkmark")
                         .font(VikuFont.caption2.weight(.bold))
+                        .imageScale(.small)
                         .foregroundStyle(palette.brandForeground)
                         .frame(width: checkSize, height: checkSize)
                         .background(palette.brand, in: Circle())
