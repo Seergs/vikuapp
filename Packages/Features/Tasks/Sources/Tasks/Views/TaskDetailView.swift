@@ -46,6 +46,7 @@ public struct TaskDetailView: View {
     @State private var descriptionPendingEdit: DescriptionEditSession?
     @FocusState private var focusedField: EditableField?
     @FocusState private var isCommentComposerFocused: Bool
+    @State private var postedCommentCount = 0
 
     private enum EditableField: Hashable {
         case title
@@ -111,7 +112,10 @@ public struct TaskDetailView: View {
             .padding(.horizontal, VikuSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .modifier(CommentComposerReveal(isFocused: isCommentComposerFocused))
+        .modifier(CommentComposerReveal(
+            isFocused: isCommentComposerFocused,
+            postedCommentCount: postedCommentCount,
+        ))
         .background(palette.pageBackground)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -146,24 +150,6 @@ public struct TaskDetailView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
-                    Button(
-                        viewModel.task.isDone
-                            ? String(localized: "Mark as Not Done", bundle: .module)
-                            : String(localized: "Mark as Done", bundle: .module),
-                        systemImage: viewModel.task.isDone ? "circle" : "checkmark.circle",
-                    ) {
-                        toggleDone()
-                    }
-                    Button {
-                        beginEditingDescription()
-                    } label: {
-                        Label {
-                            Text("Edit Description", bundle: .module)
-                        } icon: {
-                            Image(systemName: "pencil")
-                        }
-                    }
-                    Divider()
                     DueDateMenu(
                         currentDueDate: viewModel.task.dueDate,
                         onSelect: { date in Task { await viewModel.setDueDate(date) } },
@@ -694,6 +680,7 @@ public struct TaskDetailView: View {
             onDelete: { commentPendingDeletion = $0 },
             onReviewConflict: { router.push(.commentConflict(operationID: $0.operationID)) },
             isComposerFocused: $isCommentComposerFocused,
+            postedCommentCount: $postedCommentCount,
         )
     }
 
@@ -750,7 +737,10 @@ public struct TaskDetailView: View {
                     },
                     onTextTap: beginEditingDescription,
                 )
-                richText.foregroundStyle(palette.textSecondary)
+                richText
+                    .foregroundStyle(palette.textSecondary)
+                    // The tap gesture isn't announced, so VoiceOver gets a named action.
+                    .accessibilityAction(named: Text("Edit Description", bundle: .module), beginEditingDescription)
 
                 if !richText.hasTextTapTarget {
                     Button(action: beginEditingDescription) {
@@ -785,9 +775,11 @@ public struct TaskDetailView: View {
 
 /// Keeps the whole comment box visible while it is being edited. The system
 /// only reveals the text field's cursor, which leaves the box drawn around it
-/// partly behind the keyboard.
+/// partly behind the keyboard. Posting a comment also pushes the box down by
+/// the height of the new row, without any keyboard change to react to.
 private struct CommentComposerReveal: ViewModifier {
     let isFocused: Bool
+    let postedCommentCount: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -802,13 +794,21 @@ private struct CommentComposerReveal: ViewModifier {
                     // A shrinking inset means the keyboard is leaving, possibly under the
                     // person's finger, so the scroll position is theirs.
                     guard isFocused, inset > previousInset else { return }
-                    withAnimation(reduceMotion ? nil : .default) {
-                        proxy.scrollTo(CommentsSection.composerID, anchor: .bottom)
-                    }
+                    revealComposer(with: proxy)
+                }
+                .onChange(of: postedCommentCount) {
+                    guard isFocused else { return }
+                    revealComposer(with: proxy)
                 }
             }
         } else {
             content
+        }
+    }
+
+    private func revealComposer(with proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .default) {
+            proxy.scrollTo(CommentsSection.composerID, anchor: .bottom)
         }
     }
 }

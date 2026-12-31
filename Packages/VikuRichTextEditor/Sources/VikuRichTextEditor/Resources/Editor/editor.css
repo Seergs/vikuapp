@@ -181,6 +181,8 @@ blockquote {
 .tiptap li:not([data-type="taskItem"]) > p + p,
 .tiptap li:not([data-type="taskItem"]) + li { margin-block-start: var(--space-xs); }
 .tiptap ul[data-type="taskList"] { padding-inline-start: 0; list-style: none; }
+/* A checklist inside another checklist is already indented by its parent's checkbox. */
+.tiptap li:not([data-type="taskItem"]) > ul[data-type="taskList"] { padding-inline-start: var(--space-md); }
 li[data-type="taskItem"] {
   --checkbox-size: 1.25em;
   display: flex;

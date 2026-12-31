@@ -16,6 +16,9 @@ struct CommentsSection: View {
     let onDelete: (TaskComment) -> Void
     let onReviewConflict: (TaskCommentConflictReference) -> Void
     var isComposerFocused: FocusState<Bool>.Binding
+    /// Counts the comments posted from this screen, so the screen can tell them
+    /// apart from comments that arrive through a sync.
+    @Binding var postedCommentCount: Int
     @State private var draft = ""
     @State private var isSubmitting = false
 
@@ -67,6 +70,8 @@ struct CommentsSection: View {
             }
         }
         .animation(reduceMotion ? nil : .default, value: viewModel.commentConflicts)
+        // Matches the scroll that keeps the composer in view, so both move together.
+        .animation(reduceMotion ? nil : .default, value: postedCommentCount)
     }
 
     private var visibleNotice: String? {
@@ -79,7 +84,9 @@ struct CommentsSection: View {
         isSubmitting = true
         Task {
             defer { isSubmitting = false }
-            if await viewModel.addComment(submittedDraft), draft == submittedDraft {
+            guard await viewModel.addComment(submittedDraft) else { return }
+            postedCommentCount += 1
+            if draft == submittedDraft {
                 draft = ""
             }
         }
@@ -230,7 +237,14 @@ private struct CommentComposer: View {
                 .accessibilityIdentifier("taskDetail.commentDraft")
                 .foregroundStyle(Color.primary)
                 .submitLabel(.send)
-                .onSubmit(onSubmit)
+                .onSubmit {
+                    // Return ends editing by default. Keep the keyboard up so
+                    // several comments can be written in a row.
+                    if canSubmit {
+                        isFocused.wrappedValue = true
+                    }
+                    onSubmit()
+                }
                 .focused(isFocused)
                 .padding(.leading, VikuSpacing.sm)
                 .padding(.vertical, VikuSpacing.sm + VikuSpacing.xxs)
