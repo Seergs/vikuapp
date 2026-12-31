@@ -5,8 +5,10 @@ import VikunjaCore
 public actor VikunjaCapabilityProvider: CapabilityProvider {
     private static let minimumAPIV2Version = ServerVersion(major: 2, minor: 4, patch: 0)
     private static let minimumOAuthServerVersion = ServerVersion(major: 2, minor: 3, patch: 0)
+    private static let minimumTrashVersion = ServerVersion(major: 2, minor: 8, patch: 0)
 
     private let client: APIClient
+    private let versionMemory: ServerVersionMemory?
     private var cachedInfo: VikunjaServerInfo?
     /// Coalesces concurrent first callers into one request. Actors are
     /// reentrant across `await`, so without this, N concurrent callers that
@@ -17,8 +19,9 @@ public actor VikunjaCapabilityProvider: CapabilityProvider {
     /// `PasswordSessionRefresher.coordinatedRefresh`).
     private var inFlight: Task<VikunjaServerInfo, Error>?
 
-    public init(client: APIClient) {
+    public init(client: APIClient, versionMemory: ServerVersionMemory? = nil) {
         self.client = client
+        self.versionMemory = versionMemory
     }
 
     public func serverInfo() async throws -> VikunjaServerInfo {
@@ -33,6 +36,7 @@ public actor VikunjaCapabilityProvider: CapabilityProvider {
         defer { inFlight = nil }
         let info = try await task.value
         cachedInfo = info
+        await versionMemory?.save(info.version)
         return info
     }
 
@@ -56,7 +60,9 @@ public actor VikunjaCapabilityProvider: CapabilityProvider {
     }
 
     public func supports(_ feature: VikunjaFeature) async -> Bool {
-        guard let info = try? await serverInfo() else { return false }
+        guard let info = try? await serverInfo() else {
+            return feature == .trash ? await rememberedVersionSupportsTrash() : false
+        }
         switch feature {
         case .caldav:
             return info.caldavEnabled
@@ -74,6 +80,20 @@ public actor VikunjaCapabilityProvider: CapabilityProvider {
         case .oauthServer:
             guard let version = ServerVersion(info.version) else { return false }
             return version >= Self.minimumOAuthServerVersion
+        case .trash:
+            return Self.supportsTrash(info.version)
         }
+    }
+
+    /// Deleting works offline, so whether it can be undone has to be known
+    /// offline too: the last version this account reported answers for a
+    /// server that can't be reached.
+    private func rememberedVersionSupportsTrash() async -> Bool {
+        guard let version = await versionMemory?.load() else { return false }
+        return Self.supportsTrash(version)
+    }
+
+    private static func supportsTrash(_ version: String) -> Bool {
+        ServerVersion(version).map { $0 >= minimumTrashVersion } ?? false
     }
 }
