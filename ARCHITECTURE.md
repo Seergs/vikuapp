@@ -1274,6 +1274,43 @@ recovery entry. The recovery entry is excluded from upload and field-conflict
 resolution. Pending Sync can show and copy the saved text or discard that entry.
 This flow works with servers that do not have a task trash.
 
+## Deleting and the trash
+
+Vikunja 2.8.0 and later move deleted tasks and projects to a trash for 30 days
+(`CapabilityProvider.supports(.trash)`); older servers delete them for good. The
+trash is only available in v2. Whether a deletion can be undone has to be known
+offline, so for this one feature `VikunjaCapabilityProvider` falls back to the
+last version the account reported (`ServerVersionMemory`), which every sync pass
+refreshes.
+
+Deleting hides the item and queues a `delete`, on every server. Work already
+queued for it is kept behind that entry, so dropping the entry brings everything
+back. With a trash, edits, labels and comments upload before the deletion, so a
+later restore includes them; a project's deletion runs in a last phase, after
+everything inside it. Bulk changes, relations and Kanban moves are not uploaded
+first: they return if the deletion is undone before it is sent, and go away with
+the item otherwise. Without a trash, all of that work waits and is dropped when
+the deletion succeeds. An item that was never uploaded is removed right away.
+
+`TrashManaging` is the contract for undoing. Each item has at most one entry in
+the queue for going into or out of the trash (`TrashQueue`). Undoing a deletion
+that was never sent removes the entry. The drain marks a deletion as sent
+(`TrashablePayload.isSent`) right before its request; from then on, undoing it
+turns the entry into a `restore`, even while the request is in flight. A response
+only changes the local copy if the entry still asks for the same thing.
+
+Restores drain first. The server's answer to a restore can't tell a purged item
+from one that was never deleted, so the drain reads the item afterwards: if it
+exists the restore is done, otherwise the entry is dropped. Until a sent deletion
+or a restore settles, `TrashHolds` keeps other work on that task or project
+subtree in the queue, and pulls leave its cached rows alone, because the server
+answers as if they did not exist.
+
+The server rejects an API token that lacks access to the trash with the same 401
+as an invalid one. The trash repository checks the token with
+`GET /api/v2/token/test` to report `missingTokenPermission` instead of asking the
+person to sign in again.
+
 ## Project edit merging
 
 A queued project edit carries `baseFields`, the project's fields when the edit
