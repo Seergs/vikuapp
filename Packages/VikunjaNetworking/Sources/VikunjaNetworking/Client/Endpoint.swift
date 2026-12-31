@@ -1,4 +1,5 @@
 import Foundation
+import VikunjaCore
 
 public struct Endpoint: Sendable {
     public enum Method: String, Sendable {
@@ -17,6 +18,10 @@ public struct Endpoint: Sendable {
     /// replaying a queued write never fails on work that is already done. Only
     /// for requests that ignore the response body.
     private(set) var alreadyAppliedCode: VikunjaErrorCode?
+
+    /// Rejections that mean something more specific for this request than
+    /// their HTTP status does.
+    private(set) var errorsByCode: [VikunjaErrorCode: VikunjaError] = [:]
 
     public let path: String
     public let method: Method
@@ -63,6 +68,12 @@ public struct Endpoint: Sendable {
     func succeeding(on code: VikunjaErrorCode) -> Endpoint {
         var endpoint = self
         endpoint.alreadyAppliedCode = code
+        return endpoint
+    }
+
+    func failing(with error: VikunjaError, on code: VikunjaErrorCode) -> Endpoint {
+        var endpoint = self
+        endpoint.errorsByCode[code] = error
         return endpoint
     }
 

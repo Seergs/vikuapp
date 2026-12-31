@@ -40,6 +40,13 @@ public extension VikunjaError {
             String(localized: "This account needs a two-factor code.", bundle: .module)
         case .sessionExpired:
             String(localized: "Your session expired. Sign in again to continue.", bundle: .module)
+        case .parentProjectInTrash:
+            String(localized: "Its project is in the trash. Restore the project first.", bundle: .module)
+        case .missingTokenPermission:
+            String(
+                localized: "Your API token doesn't allow this. Create one with more permissions in Vikunja.",
+                bundle: .module,
+            )
         }
     }
 

@@ -8,6 +8,9 @@ enum VikunjaErrorCode: Int {
     case relationAlreadyExists = 4008
     case relationDoesNotExist = 4009
     case commentDoesNotExist = 4015
+    case projectInTrash = 3018
+    case parentProjectInTrash = 3019
+    case taskNotInTrash = 4042
     case labelAlreadyOnTask = 8001
     case labelDoesNotExist = 8002
     case savedFilterDoesNotExist = 11001

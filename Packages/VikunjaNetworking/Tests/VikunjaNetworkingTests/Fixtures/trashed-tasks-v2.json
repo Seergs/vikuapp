@@ -1,0 +1,55 @@
+{
+  "$schema": "http://127.0.0.1:3477/api/v2/schemas/PaginatedTrashedTask.json",
+  "items": [
+    {
+      "id": 1,
+      "title": "Buy milk",
+      "description": "",
+      "project_id": 2,
+      "done": false,
+      "done_at": "0001-01-01T00:00:00Z",
+      "due_date": "0001-01-01T00:00:00Z",
+      "reminders": null,
+      "repeat_after": 0,
+      "repeat_mode": 0,
+      "priority": 0,
+      "start_date": "0001-01-01T00:00:00Z",
+      "end_date": "0001-01-01T00:00:00Z",
+      "assignees": null,
+      "labels": null,
+      "hex_color": "",
+      "percent_done": 0,
+      "identifier": "#1",
+      "index": 1,
+      "related_tasks": {},
+      "attachments": null,
+      "cover_image_attachment_id": 0,
+      "is_favorite": false,
+      "created": "2026-12-31T23:52:50Z",
+      "updated": "2026-12-31T23:52:50Z",
+      "deleted_at": "2026-12-31T23:52:50Z",
+      "bucket_id": 0,
+      "position": 0,
+      "reactions": null,
+      "created_by": {
+        "id": 1,
+        "name": "",
+        "username": "tester",
+        "created": "2026-12-31T23:52:50Z",
+        "updated": "2026-12-31T23:52:50Z"
+      },
+      "deleted_by": {
+        "id": 1,
+        "name": "",
+        "username": "tester",
+        "created": "2026-12-31T23:52:50Z",
+        "updated": "2026-12-31T23:52:50Z"
+      },
+      "can_delete_permanently": true
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "per_page": 50,
+  "total_pages": 1
+}

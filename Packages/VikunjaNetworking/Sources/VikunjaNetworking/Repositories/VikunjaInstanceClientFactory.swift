@@ -12,6 +12,10 @@ public struct VikunjaInstanceClientFactory: InstanceClientFactoryProtocol {
         VikunjaCapabilityProvider(client: URLSessionAPIClient(baseURL: baseURL))
     }
 
+    public func makeCapabilityProvider(baseURL: URL, versionMemory: ServerVersionMemory) -> CapabilityProvider {
+        VikunjaCapabilityProvider(client: URLSessionAPIClient(baseURL: baseURL), versionMemory: versionMemory)
+    }
+
     public func makeAuthService(baseURL: URL) -> AuthServiceProtocol {
         let client = URLSessionAPIClient(baseURL: baseURL)
         return VikunjaAuthServiceSwitch(
@@ -157,5 +161,13 @@ public struct VikunjaInstanceClientFactory: InstanceClientFactoryProtocol {
             v2: VikunjaFilterRepositoryV2(client: client),
             capabilityProvider: VikunjaCapabilityProvider(client: client),
         )
+    }
+
+    /// No v1/v2 switch: the trash only exists in v2.
+    public func makeTrashRepository(
+        baseURL: URL,
+        tokenProvider: @escaping @Sendable () async throws -> String?,
+    ) -> TrashRepositoryProtocol? {
+        VikunjaTrashRepository(client: URLSessionAPIClient(baseURL: baseURL, authTokenProvider: tokenProvider))
     }
 }

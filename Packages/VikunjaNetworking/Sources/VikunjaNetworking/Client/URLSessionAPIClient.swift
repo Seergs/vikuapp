@@ -158,19 +158,39 @@ public actor URLSessionAPIClient: APIClient {
             throw VikunjaError.unauthorized
         case 400 ... 499 where endpoint.alreadyAppliedCode?.matches(data) == true:
             return (data, httpResponse)
-        case 404:
-            throw VikunjaError.notFound
-        case 412 where ["/api/v1/login", "/api/v2/login"].contains(endpoint.path):
-            throw VikunjaError.totpRequired
-        case 412 where (try? JSONDecoder().decode(ProblemDetailDTO.self, from: data).code) == 10004:
-            throw VikunjaError.bucketFull
         default:
-            let message = Self.errorMessage(data, response: httpResponse)
-            Self.logFailedResponse(data, statusCode: httpResponse.statusCode, endpoint: endpoint)
-            let error = VikunjaError.server(message: message, statusCode: httpResponse.statusCode)
-            guard RetryPolicy.isRetryable(statusCode: httpResponse.statusCode) else { throw error }
-            throw RetryableFailure(underlying: error, retryAfter: Self.retryAfterSeconds(from: httpResponse))
+            throw Self.knownRejection(httpResponse.statusCode, data: data, endpoint: endpoint)
+                ?? Self.unexpectedFailure(httpResponse, data: data, endpoint: endpoint)
         }
+    }
+
+    /// Rejections with an error of their own, which are part of normal use and
+    /// not logged as failures.
+    private static func knownRejection(_ statusCode: Int, data: Data, endpoint: Endpoint) -> VikunjaError? {
+        if let rejection = endpoint.errorsByCode.first(where: { $0.key.matches(data) }) {
+            return rejection.value
+        }
+        switch statusCode {
+        case 404:
+            return .notFound
+        case 412 where ["/api/v1/login", "/api/v2/login"].contains(endpoint.path):
+            return .totpRequired
+        case 412 where (try? JSONDecoder().decode(ProblemDetailDTO.self, from: data).code) == 10004:
+            return .bucketFull
+        default:
+            return nil
+        }
+    }
+
+    private static func unexpectedFailure(
+        _ response: HTTPURLResponse, data: Data, endpoint: Endpoint,
+    ) -> any Error {
+        logFailedResponse(data, statusCode: response.statusCode, endpoint: endpoint)
+        let error = VikunjaError.server(
+            message: errorMessage(data, response: response), statusCode: response.statusCode,
+        )
+        guard RetryPolicy.isRetryable(statusCode: response.statusCode) else { return error }
+        return RetryableFailure(underlying: error, retryAfter: retryAfterSeconds(from: response))
     }
 
     private static func retryAfterSeconds(from response: HTTPURLResponse) -> TimeInterval? {

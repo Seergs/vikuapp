@@ -49,6 +49,16 @@
         }
       }
     },
+    "Its project is in the trash. Restore the project first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su proyecto está en la papelera. Restaura primero el proyecto."
+          }
+        }
+      }
+    },
     "To use another server, add a new connection." : {
       "localizations" : {
         "en" : {
@@ -379,6 +389,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vikunja no está disponible temporalmente (HTTP %lld)."
+          }
+        }
+      }
+    },
+    "Your API token doesn't allow this. Create one with more permissions in Vikunja." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu token de API no permite esta acción. Crea uno con más permisos en Vikunja."
           }
         }
       }

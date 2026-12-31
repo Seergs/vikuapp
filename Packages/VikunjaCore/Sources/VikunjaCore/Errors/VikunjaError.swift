@@ -29,4 +29,11 @@ public enum VikunjaError: Error, Equatable, Sendable {
     /// whether renewal is possible. Thrown by `PasswordSessionRefresher`
     /// instead of its usual silent fall-back-to-the-stale-token behavior.
     case sessionExpired
+    /// The project this item belongs to is in the server's trash, so it has to
+    /// be restored first.
+    case parentProjectInTrash
+    /// The API token is valid but wasn't given access to this action. The
+    /// server answers 401 for both, so this is only thrown after confirming
+    /// that the token still works.
+    case missingTokenPermission
 }
