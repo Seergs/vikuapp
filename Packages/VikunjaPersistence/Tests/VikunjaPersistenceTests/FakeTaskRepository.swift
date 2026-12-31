@@ -78,6 +78,7 @@ final class FakeTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepository
     /// to `tasks`, like a real server would list it back on the very next
     /// `fetchTasks()` call. Stamps `updated` like a real create response
     /// would, so conflict-detection tests have something to compare against.
+    /// A missing description comes back as an empty string, also like the server.
     func create(_ task: VikunjaTask) async throws -> VikunjaTask {
         if let createError {
             throw createError
@@ -88,7 +89,7 @@ final class FakeTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepository
         let created = VikunjaTask(
             id: .remote(remoteID),
             title: task.title,
-            description: task.description,
+            description: task.description ?? "",
             isDone: task.isDone,
             dueDate: task.dueDate,
             priority: task.priority,

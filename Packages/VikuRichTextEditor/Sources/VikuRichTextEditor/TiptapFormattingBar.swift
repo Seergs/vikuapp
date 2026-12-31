@@ -40,6 +40,17 @@ struct TiptapFormattingBar: View {
                 linkButton
                 insertMenu
                 Spacer(minLength: 0)
+            case .list:
+                formatButton
+                separator
+                ViewThatFits(in: .horizontal) {
+                    listActions
+                    ScrollView(.horizontal) {
+                        listActions
+                    }
+                    .scrollIndicators(.hidden)
+                }
+                Spacer(minLength: 0)
             case .codeBlock:
                 formatButton
                 separator
@@ -83,6 +94,17 @@ struct TiptapFormattingBar: View {
             commandButton(.strike)
             commandButton(.code)
             linkButton
+        }
+    }
+
+    /// Indentation takes the link button's place, so the link moves to the insert menu.
+    private var listActions: some View {
+        HStack(spacing: 0) {
+            commandButton(.taskList)
+            listsMenu
+            commandButton(.outdent)
+            commandButton(.indent)
+            insertMenu
         }
     }
 
@@ -286,6 +308,19 @@ struct TiptapFormattingBar: View {
 
     private var insertMenu: some View {
         Menu {
+            if state.toolbarMode == .list {
+                Button {
+                    onCommand(.beginLink)
+                } label: {
+                    Label {
+                        linkTitle
+                    } icon: {
+                        Image(systemName: "link")
+                    }
+                }
+                .disabled(!state.canLink)
+                .accessibilityIdentifier("descriptionEditor.link")
+            }
             menuCommand(.table)
             if let imageMenu {
                 Menu {

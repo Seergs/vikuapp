@@ -329,6 +329,46 @@ struct BundledEditorTests {
     }
 
     @Test
+    func `lists show their own toolbar until text is selected or another mode applies`() throws {
+        func mode(
+            _ active: String, selection: Bool = false, table: Bool = false, panel: Bool = false,
+        ) throws -> TiptapEditorState.ToolbarMode {
+            let json = """
+            {"focused": true, "toolbarActive": true, "isEmpty": false, "formatPanelOpen": \(panel),
+             "hasTextSelection": \(selection), "canLink": true, "editingLink": false, "inTable": \(table),
+             "hasHeaderRow": false, "active": [\(active)], "availableCommands": [], "availableBlockStyles": [],
+             "blockStyle": 0, "documentID": "\(UUID().uuidString)", "codeBlock": null}
+            """
+            return try JSONDecoder().decode(TiptapEditorState.self, from: Data(json.utf8)).toolbarMode
+        }
+        for list in [#""bulletList""#, #""orderedList""#, #""taskList""#] {
+            #expect(try mode(list) == .list)
+        }
+        #expect(try mode("") == .base)
+        #expect(try mode(#""bulletList""#, selection: true) == .text)
+        #expect(try mode(#""bulletList""#, table: true) == .table)
+        #expect(try mode(#""bulletList""#, panel: true) == .format)
+    }
+
+    @Test
+    func `a checklist nested in another list is indented and an outer one is not`() async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        let result = try await host.run(#"""
+        window.editorBridge.configure(configuration);
+        const editor = window.editorBridge.editor;
+        const checklist = '<ul data-type="taskList"><li data-type="taskItem"><p>Task</p></li></ul>';
+        window.editorBridge.loadDocument(`<ol><li><p>One</p>${checklist}</li></ol>${checklist}`, 'indentation');
+        const root = editor.view.dom;
+        const left = selector => root.querySelector(selector).getBoundingClientRect().left;
+        const margin = left('ol');
+        return left('ol input') > margin && left(':scope > ul input') === margin
+            ? 'verified' : JSON.stringify([margin, left('ol input'), left(':scope > ul input')]);
+        """#, arguments: Self.configuration.arguments)
+        #expect(result == "verified")
+    }
+
+    @Test
     func `list actions are available in paragraphs and unavailable in headings`() async throws {
         let host = WebViewTestHost()
         try await host.load(#require(TiptapAssets.indexURL))
