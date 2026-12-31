@@ -5,7 +5,10 @@ import VikunjaCore
 @testable import VikuRichTextEditor
 import WebKit
 
+/// `.serialized`: every web view runs its own web content process. Loading them all at once
+/// starves a CI runner, and WebKit then delivers resize and focus events seconds late.
 @MainActor
+@Suite(.serialized)
 struct BundledEditorTests {
     @Test
     func `bundled editor preserves Vikunja metadata and assigns unique checklist IDs`() async throws {
@@ -422,7 +425,12 @@ struct BundledEditorTests {
         const {selection} = editor.state;
         const caret = editor.view.coordsAtPos(selection.head);
         const {height, offsetTop} = visualViewport;
-        if (height - toolbarHeight !== 325 || caret.bottom > offsetTop + height - toolbarHeight + 1) return 'waiting';
+        if (height - toolbarHeight !== 325 || caret.bottom > offsetTop + height - toolbarHeight + 1) {
+            return 'waiting: ' + JSON.stringify({
+                height, offsetTop, toolbarHeight, caretBottom: caret.bottom, scrollY: window.scrollY,
+                head: selection.head, focused: editor.view.hasFocus(), scrollRequests: window.editorScrollRequests,
+            });
+        }
         const behavior = reversesNativeScroll || window.matchMedia('(prefers-reduced-motion: reduce)').matches
             ? 'auto' : 'smooth';
         return window.editorScrollRequests === 1 && window.editorScrollBehavior === behavior && selection.empty &&
@@ -432,7 +440,7 @@ struct BundledEditorTests {
         let revealDeadline = ContinuousClock.now + .seconds(3)
         let arguments: [String: Any] = ["toolbarHeight": toolbarHeight, "reversesNativeScroll": reversesNativeScroll]
         var result = try await host.run(measureReveal, arguments: arguments)
-        while result == "waiting", ContinuousClock.now < revealDeadline {
+        while result.hasPrefix("waiting"), ContinuousClock.now < revealDeadline {
             try await Task.sleep(for: .milliseconds(20))
             result = try await host.run(measureReveal, arguments: arguments)
         }
