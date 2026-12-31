@@ -17,6 +17,7 @@ public struct AccountAvatarView: View {
 
     public enum Style {
         case tab
+        case switcher
         case compact
         case header
         case neutral
@@ -25,6 +26,7 @@ public struct AccountAvatarView: View {
     private var size: CGFloat {
         switch style {
         case .tab: VikuImageSize.profileTabAvatarSide
+        case .switcher: VikuImageSize.settingsRowIconSide + VikuSpacing.xs
         case .header: VikuSpacing.xxl + VikuSpacing.lg
         case .compact, .neutral: VikuImageSize.settingsRowIconSide
         }

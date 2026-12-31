@@ -2093,6 +2093,26 @@
         }
       }
     },
+    "Edit" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editar"
+          }
+        }
+      }
+    },
+    "Swipe left on a connection to edit or delete it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desliza una conexión a la izquierda para editarla o eliminarla."
+          }
+        }
+      }
+    },
     "Edit %@" : {
       "localizations" : {
         "es" : {

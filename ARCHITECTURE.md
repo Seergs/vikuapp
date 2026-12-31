@@ -470,11 +470,11 @@ APIs, while every package floors at `.iOS(.v17)` for portability (see
 `CLAUDE.md` § Conventions). `AppTab` is also the one enum allowed to know about
 every Feature's tab at once — Features themselves never reference each other.
 
-No root-level account switcher exists outside Settings — switching, adding,
-editing, and removing connections is a `Features/Settings` concern
-(`ConnectionsListView`/`ConnectionFormView`, see §5) rather than top-level
-navigation state; `RootView` only reacts to the *result* via
-`onAccountsChanged`.
+The Profile tab uses the active connection's cached avatar with an initials
+fallback. Holding Profile or tapping Change in Settings opens the account
+switcher above the current tab. Swiping a row reveals edit and remove actions.
+Adding and editing close the switcher before pushing the form onto the current
+tab's stack. Returning from a form reopens the switcher.
 
 ---
 

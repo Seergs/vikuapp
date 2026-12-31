@@ -12,9 +12,7 @@ final class ConnectionIdentityTests: XCTestCase {
         let connections = app.buttons["Change"]
         XCTAssertTrue(connections.waitForExistence(timeout: 5))
         connections.tap()
-        let edit = app.buttons["Edit UI Test Account"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 5))
-        edit.tap()
+        editConnection("UI Test Account", in: app)
         XCTAssertTrue(app.navigationBars["Connection"].waitForExistence(timeout: 5))
         let address = app.staticTexts["connection.summary.address"]
         XCTAssertEqual(address.label, "ui-testing.invalid")
@@ -44,9 +42,7 @@ final class ConnectionIdentityTests: XCTestCase {
         name.typeText(" Renamed")
         XCTAssertTrue(app.staticTexts["UI Test Account Renamed"].waitForExistence(timeout: 5))
         app.navigationBars["Connection"].buttons["BackButton"].tap()
-        let renamed = app.buttons["Edit UI Test Account Renamed"]
-        XCTAssertTrue(renamed.waitForExistence(timeout: 5))
-        renamed.tap()
+        editConnection("UI Test Account Renamed", in: app)
 
         assertTokenReplacement(in: app, reauthenticate: reauthenticate)
 
@@ -57,6 +53,36 @@ final class ConnectionIdentityTests: XCTestCase {
         XCTAssertTrue(delete.isHittable)
         delete.tap()
         XCTAssertTrue(app.buttons["Remove Connection"].waitForExistence(timeout: 5))
+    }
+
+    func testSwipeCanRemoveAnInactiveConnectionAfterConfirmation() {
+        continueAfterFailure = false
+        let application = UITestApp()
+        defer { application.terminate() }
+        application.launch(scenario: .multiAccount).assertFixtureVisible()
+        let app = application.app
+        _ = AppPage(app: app).showSettings()
+        app.buttons["Change"].tap()
+        let row = app.buttons.containing(.staticText, identifier: "UI Test Second Account").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeLeft()
+        app.buttons["Delete"].tap()
+        app.alerts.buttons["Cancel"].tap()
+        XCTAssertTrue(row.exists)
+
+        row.swipeLeft()
+        app.buttons["Delete"].tap()
+        app.alerts.buttons["Remove Connection"].tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        let active = app.buttons.containing(.staticText, identifier: "UI Test Account").firstMatch
+        XCTAssertEqual(active.value as? String, "ACTIVE")
+    }
+
+    private func editConnection(_ name: String, in app: XCUIApplication) {
+        let row = app.buttons.containing(.staticText, identifier: name).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeLeft()
+        app.buttons["Edit"].tap()
     }
 
     func testExpiredConnectionShowsBannerBeforeTheNameSection() {

@@ -249,9 +249,6 @@ struct MainTabView: View {
                             onAccountsChanged()
                         },
                         onChangeConnection: showAccountSwitcher,
-                        makeConnectionsListViewModel: {
-                            container.makeConnectionsListViewModel(onActiveAccountChanged: onAccountsChanged)
-                        },
                         makeConnectionFormViewModel: { mode in
                             container.makeConnectionFormViewModel(mode: mode, onActiveAccountChanged: onAccountsChanged)
                         },
@@ -426,7 +423,9 @@ struct MainTabView: View {
                         }
                     },
                     nameRevision: connectionNameRevision,
-                    isPresentedAsSheet: true,
+                    makeConnectionFormViewModel: { mode in
+                        container.makeConnectionFormViewModel(mode: mode, onActiveAccountChanged: onAccountsChanged)
+                    },
                     onAdd: { openConnectionForm(.addConnection) },
                     onEdit: { openConnectionForm(.editConnection($0)) },
                 )
