@@ -2103,6 +2103,16 @@
         }
       }
     },
+    "Switched to %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiaste a %@"
+          }
+        }
+      }
+    },
     "Swipe left on a connection to edit or delete it." : {
       "localizations" : {
         "es" : {

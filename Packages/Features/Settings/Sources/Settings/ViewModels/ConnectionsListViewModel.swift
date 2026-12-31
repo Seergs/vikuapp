@@ -40,8 +40,9 @@ public final class ConnectionsListViewModel {
     private let profileSource: (InstanceAccount) -> (AccountDisplayNameCaching, UserRepositoryProtocol)?
     private let avatarSource: (InstanceAccount) -> (AccountAvatarCaching, UserAvatarRepositoryProtocol)?
     /// Fired after `setActive` may have changed which account is active, so
-    /// the app target can rebuild the main tab shell against the new one.
-    private let onActiveAccountChanged: () -> Void
+    /// the app target can rebuild the main tab shell against the new one
+    /// and confirm the switch.
+    private let onActiveAccountChanged: (SwitchedConnection) -> Void
 
     public init(
         accountStore: AccountStoreProtocol,
@@ -51,7 +52,7 @@ public final class ConnectionsListViewModel {
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
         profileSource: @escaping (InstanceAccount) -> (AccountDisplayNameCaching, UserRepositoryProtocol)? = { _ in nil },
         avatarSource: @escaping (InstanceAccount) -> (AccountAvatarCaching, UserAvatarRepositoryProtocol)? = { _ in nil },
-        onActiveAccountChanged: @escaping () -> Void,
+        onActiveAccountChanged: @escaping (SwitchedConnection) -> Void,
     ) {
         self.accountStore = accountStore
         self.clientFactory = clientFactory
@@ -176,7 +177,11 @@ public final class ConnectionsListViewModel {
                 activeAccountID = account.id
                 hapticPresenter.play(.success)
             }
-            onActiveAccountChanged()
+            onActiveAccountChanged(SwitchedConnection(
+                connectionName: account.displayName,
+                userDisplayName: profileNames[account.id] ?? account.username ?? account.displayName,
+                avatar: avatars[account.id],
+            ))
         } catch let error as VikunjaError {
             toastPresenter.show(error.displayMessage, style: .error)
         } catch {

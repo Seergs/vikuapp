@@ -949,7 +949,9 @@ final class AppContainer {
         )
     }
 
-    func makeConnectionsListViewModel(onActiveAccountChanged: @escaping () -> Void) -> ConnectionsListViewModel {
+    func makeConnectionsListViewModel(
+        onActiveAccountChanged: @escaping (SwitchedConnection) -> Void,
+    ) -> ConnectionsListViewModel {
         ConnectionsListViewModel(
             accountStore: accountStore,
             clientFactory: clientFactory,
