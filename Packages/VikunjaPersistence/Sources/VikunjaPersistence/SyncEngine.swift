@@ -41,6 +41,9 @@ public actor SyncEngine {
     /// `nil` for engine instances that do not drain saved-filter writes.
     let filterRepository: FilterRepositoryProtocol?
 
+    /// `nil` for engine instances that do not restore from the trash.
+    let trashRepository: TrashRepositoryProtocol?
+
     /// `InstanceAccount.id` — every row this engine reads or writes is
     /// scoped to this one account, since `LocalStore`'s tables hold every
     /// saved account's data together rather than one database file each.
@@ -58,6 +61,7 @@ public actor SyncEngine {
         commentRepository: TaskCommentRepositoryProtocol? = nil,
         filterRepository: FilterRepositoryProtocol? = nil,
         userRepository: UserRepositoryProtocol? = nil,
+        trashRepository: TrashRepositoryProtocol? = nil,
         accountID: UUID,
         bucketRepository: BucketRepositoryProtocol? = nil,
         capabilityProvider: CapabilityProvider = NoopCapabilityProvider(),
@@ -74,6 +78,7 @@ public actor SyncEngine {
         self.commentRepository = commentRepository
         self.filterRepository = filterRepository
         self.userRepository = userRepository
+        self.trashRepository = trashRepository
         self.accountID = accountID
         self.onKanbanCreationRejected = onKanbanCreationRejected
     }
@@ -93,6 +98,7 @@ public actor SyncEngine {
             { try await self.pullTasks() },
             { try await self.drainTaskMutations() },
             { try await self.drainCommentMutations() },
+            { try await self.drainProjectDeletions() },
         ]
         var firstError: (any Error)?
         for phase in phases {
@@ -285,7 +291,7 @@ public actor SyncEngine {
         guard (error as? VikunjaError) != .offline else { throw error }
         try? await localStore.write { db in
             guard var row = try MutationQueueRecord.fetchOne(db, key: item.id),
-                  row.payload == item.payload else { return }
+                  row.payload == item.payload, row.operation == item.operation else { return }
             row.retryCount += 1
             row.recordFailure(error)
             row.status = .failed

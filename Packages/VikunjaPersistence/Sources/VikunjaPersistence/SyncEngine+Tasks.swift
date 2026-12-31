@@ -47,7 +47,12 @@ extension SyncEngine {
         var fetchedProjectLocalIDs: Set<UUID> = []
         var virtualSnapshots: [VirtualTaskSnapshot] = []
         var firstError: (any Error)?
-        for projectRow in projectRows {
+        // A project in the trash answers as missing. Its tasks stay cached
+        // until its deletion or restore settles.
+        let heldProjects = try await localStore.read { db in
+            try TrashHolds(accountID: self.accountID, db: db).projectIDs
+        }
+        for projectRow in projectRows where !heldProjects.contains(projectRow.localID) {
             guard let remoteProjectID = projectRow.remoteID else { continue }
             do {
                 let tasks = try await taskRepository.fetchTasks(projectID: .remote(remoteProjectID))
@@ -94,10 +99,14 @@ extension SyncEngine {
         let present = Set(result.tasks.compactMap(\.id.remoteValue))
         let candidates = try await localStore.read { db in
             let pending = try UnavailableTaskRecovery.pendingItems(accountID: self.accountID, db: db)
+            let heldProjects = try TrashHolds(accountID: self.accountID, db: db).projectIDs
             return try TaskRecord.filter(Column("accountID") == self.accountID).fetchAll(db)
                 .compactMap { row in
+                    // Missing is expected for a task waiting to leave the trash.
                     guard let remoteID = row.remoteID, !present.contains(remoteID),
-                          pending[row.localID] != nil else { return nil as Int? }
+                          !heldProjects.contains(row.projectLocalID),
+                          let items = pending[row.localID],
+                          !items.contains(where: { $0.operation == .restore }) else { return nil as Int? }
                     return remoteID
                 }
         }
@@ -176,7 +185,9 @@ extension SyncEngine {
             // Older pulls could remove the cached task underneath an existing
             // conflict. Its queued payload is still useful for recovering edits.
             for (localID, items) in pending where !localIDs.contains(localID) {
-                guard !items.contains(where: { $0.entityType == .task && $0.operation == .delete }) else { continue }
+                guard !items.contains(where: {
+                    $0.entityType == .task && [.delete, .restore].contains($0.operation)
+                }) else { continue }
                 try UnavailableTaskRecovery.retain(items, taskLocalID: localID, title: nil, db: db)
             }
             let localIDByRemoteID = Self.reserveTaskLocalIDs(for: remoteTasks, existing: localRows)
@@ -409,8 +420,10 @@ extension SyncEngine {
                         && (onlyTaskID == nil || $0.targetLocalID == targetLocalID)
                         && ($0.status == .pending || $0.status == .failed) && !$0.needsConflictResolution
                 }
-                .sorted { ($0.id ?? 0) < ($1.id ?? 0) }
+                .sorted { ($0.trashDrainOrder, $0.id ?? 0) < ($1.trashDrainOrder, $1.id ?? 0) }
         }
+        guard !items.isEmpty else { return }
+        let uploadsBeforeDeleting = await uploadsWorkBeforeDeleting()
         var flaggedNewConflict = false
         var drainedBatches: Set<UUID> = []
         for snapshot in items {
@@ -419,7 +432,8 @@ extension SyncEngine {
             // request was in flight. Always drain its current durable value.
             guard let item = try await localStore.read({ db in
                 try MutationQueueRecord.fetchOne(db, key: snapshot.id)
-            }), item.status != .inFlight, !item.needsConflictResolution else { continue }
+            }), item.status != .inFlight, !item.needsConflictResolution,
+            try await !isHeldByTrash(item, uploadsBeforeDeleting: uploadsBeforeDeleting) else { continue }
             if item.operation.isBulkTaskChange {
                 let intent = try TaskBulkIntent(item: item)
                 if drainedBatches.insert(intent.batchID).inserted, try await drainTaskBulkBatch(intent.batchID) {
@@ -438,7 +452,14 @@ extension SyncEngine {
         }
     }
 
-    private func drainTask(_ item: MutationQueueRecord) async throws -> DrainOutcome {
+    private func drainTask(_ queued: MutationQueueRecord) async throws -> DrainOutcome {
+        var item = queued
+        if item.operation == .delete {
+            // Comments drain after tasks, but these have to arrive first.
+            try await drainCommentMutations(taskLocalID: item.targetLocalID)
+            guard let claimed = try await claimDeletion(item) else { return .skipped }
+            item = claimed
+        }
         do {
             switch item.operation {
             case .setCompletion, .setDueDate: return .skipped
@@ -447,6 +468,7 @@ extension SyncEngine {
             case .create: return try await drainTaskCreate(item)
             case .update: return try await drainTaskUpdate(item)
             case .delete: return try await drainTaskDelete(item)
+            case .restore: return try await drainTaskRestore(item)
             case .addLabel: return try await drainTaskLabelMutation(item, isAdding: true)
             case .removeLabel: return try await drainTaskLabelMutation(item, isAdding: false)
             case .addRelation: return try await drainTaskRelationMutation(item, isAdding: true)
@@ -599,6 +621,9 @@ extension SyncEngine {
             // An earlier attempt or another client already completed the deletion.
         }
         try await localStore.write { db in
+            // Undone while the request was in flight: the queued restore needs
+            // the local copy.
+            guard try TrashQueue.isCurrent(item, db: db) else { return }
             let pending = try UnavailableTaskRecovery.pendingItems(accountID: self.accountID, db: db)
             let items = pending[item.targetLocalID] ?? []
             if let row = try TaskRecord.fetchOne(db, key: item.targetLocalID) {

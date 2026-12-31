@@ -586,8 +586,9 @@ struct KanbanMovementTests {
         #expect(await fixture.remote.moved.isEmpty)
         #expect(try await queue(fixture).first?.needsConflictResolution == true)
         try await fixture.tasks.delete(id: .remote(100))
-        #expect(try await queue(fixture).map(\.operation) == [.delete])
+        #expect(try await queue(fixture).map(\.operation) == [.moveBucket, .delete])
         try await fixture.engine.drainTaskMutations()
+        #expect(await fixture.remote.moved.isEmpty)
         #expect(try await queue(fixture).isEmpty)
     }
 

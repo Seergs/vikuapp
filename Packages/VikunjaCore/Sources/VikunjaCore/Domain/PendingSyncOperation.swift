@@ -16,6 +16,7 @@ public enum PendingSyncAction: String, Hashable, Sendable {
     case create
     case update
     case delete
+    case restore
     case addLabel
     case removeLabel
     case addRelation

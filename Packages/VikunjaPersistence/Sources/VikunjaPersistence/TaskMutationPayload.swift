@@ -31,11 +31,16 @@ struct TaskCreateOrUpdatePayload: Codable, Equatable, Sendable {
     var kanbanCreatedOnline: Bool?
 }
 
-/// What a queued `delete` needs to address the row server-side, since the
-/// local row may already be gone by drain time.
-struct TaskDeletePayload: Codable, Equatable, Sendable {
+/// What a queued `delete` or `restore` of a task or project needs to address
+/// it server-side, since the local row may already be gone by drain time.
+struct TrashablePayload: Codable, Equatable, Sendable {
     var remoteID: Int
+    /// Whether the deletion was ever sent, so the server may already have the
+    /// item in its trash. Missing until then and in older queues.
+    var isSent: Bool?
 }
+
+typealias TaskDeletePayload = TrashablePayload
 
 /// What a queued `addLabel`/`removeLabel` needs to resolve the label side at
 /// drain time, the same way `TaskCreateOrUpdatePayload.projectLocalID` does
@@ -115,7 +120,7 @@ struct TaskBulkIntent: Equatable, Sendable {
                 batchID: payload.batchID, change: .dueDate(payload.dueDate),
                 baseUpdatedAt: payload.baseUpdatedAt, baseFields: payload.baseFields,
             )
-        case .create, .update, .delete, .addLabel, .removeLabel, .addRelation, .removeRelation,
+        case .create, .update, .delete, .restore, .addLabel, .removeLabel, .addRelation, .removeRelation,
              .moveBucket, .setTaskPosition:
             throw VikunjaError.decoding("Queue item \(item.operation.rawValue) is not a bulk task change.")
         }

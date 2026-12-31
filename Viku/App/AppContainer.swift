@@ -272,6 +272,7 @@ final class AppContainer {
             accountStore: accountStore,
             clientFactory: clientFactory,
             reachability: reachabilityMonitor,
+            serverVersionCache: serverVersionStore,
             tokenProvider: { account in { try await sessionRefresher.validToken(for: account) } },
             onKanbanCreationRejected: { [toastCenter] accountID in
                 guard await (try? accountStore.activeAccount())?.id == accountID else { return }

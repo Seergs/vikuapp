@@ -24,8 +24,4 @@ struct ProjectCreateOrUpdatePayload: Codable, Equatable, Sendable {
     var baseFields: ProjectEditableFields?
 }
 
-/// What a queued `delete` needs to address the row server-side, since the
-/// local row may already be gone by drain time.
-struct ProjectDeletePayload: Codable, Equatable, Sendable {
-    var remoteID: Int
-}
+typealias ProjectDeletePayload = TrashablePayload

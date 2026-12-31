@@ -214,11 +214,10 @@ struct ProjectSubtreeDeletionTests {
         _ = try await comments.addComment("Offline comment", toTask: task.id)
 
         try await fixture.repository.delete(id: 1)
-        let queue = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
-        #expect(queue.count == 2)
-        #expect(queue.allSatisfy { $0.entityType == .project })
         try await fixture.engine.drainProjectMutations()
 
+        let queue = try await fixture.store.read { db in try MutationQueueRecord.fetchAll(db) }
+        #expect(queue.isEmpty)
         #expect(fixture.network.createdProjects.isEmpty)
         #expect(fixture.network.updatedProjects.map(\.id) == [.remote(4)])
         let taskRows = try await fixture.store.read { db in try TaskRecord.fetchAll(db) }

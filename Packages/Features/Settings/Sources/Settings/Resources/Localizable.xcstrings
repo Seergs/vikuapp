@@ -257,6 +257,16 @@
         }
       }
     },
+    "Restored" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurado"
+          }
+        }
+      }
+    },
     "Show Favorites in Today" : {
       "localizations" : {
         "es" : {

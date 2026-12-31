@@ -191,7 +191,8 @@ extension SyncEngine {
                     || (($0.id ?? 0) < (item.id ?? 0)
                         && ($0.operation.isBulkTaskChange || [.update, .moveBucket].contains($0.operation))))
         }
-        return blocked ? nil : row
+        guard !blocked else { return nil }
+        return try TrashHolds(accountID: item.accountID, db: db).holds(item, db: db) ? nil : row
     }
 
     /// Re-read after network verification: edits, deletes, and new dependencies

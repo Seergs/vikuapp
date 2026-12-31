@@ -277,50 +277,47 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
 
     public func delete(id: EntityID) async throws {
         try await localStore.write { db in
-            let rows = try Self.accountRows(self.accountID, db: db)
-            guard let row = Self.findRow(matching: id, in: rows) else { throw VikunjaError.notFound }
-
-            // Any other mutation still pending (or failed but retryable)
-            // against this row, or against one of its comments (which the FK
-            // cascade removes with the task), is moot once it's being
-            // deleted. Without the comment ids too, a queued comment create
-            // would defer forever against a task row that no longer exists.
-            let commentLocalIDs = try Set(
-                TaskCommentRecord.fetchAll(db)
-                    .filter { $0.accountID == self.accountID && $0.taskLocalID == row.localID }
-                    .map(\.localID),
-            )
-            try MutationQueueRecord.fetchAll(db)
-                .filter {
-                    $0.accountID == self.accountID
-                        && ($0.targetLocalID == row.localID || commentLocalIDs.contains($0.targetLocalID))
-                        && ($0.status == .pending || $0.status == .failed)
-                }
-                .forEach { try $0.delete(db) }
-
-            guard let remoteID = row.remoteID else {
-                // Never synced - nothing server-side to delete.
-                try TaskRelationDeletion.removeReferences(to: row, db: db)
-                try row.delete(db)
-                return
-            }
-            let payload = TaskDeletePayload(remoteID: remoteID)
-            var item = try MutationQueueRecord(
-                id: nil,
-                accountID: self.accountID,
-                entityType: .task,
-                operation: .delete,
-                targetLocalID: row.localID,
-                payload: Self.encode(payload),
-                createdAt: Date(),
-                retryCount: 0,
-                lastError: nil,
-                status: .pending,
-                needsConflictResolution: false,
-            )
-            try item.insert(db)
+            _ = try Self.queueDeletion(id: id, accountID: self.accountID, db: db)
         }
         await triggerDrainIfOnline()
+    }
+
+    /// Hides the task and queues its deletion. Work already queued for it
+    /// stays behind the deletion, so undoing it brings back the task as it was.
+    /// Returns the task's server ID, or `nil` when it was never uploaded and
+    /// is gone for good.
+    static func queueDeletion(id: EntityID, accountID: UUID, db: Database) throws -> Int? {
+        let rows = try accountRows(accountID, db: db)
+        guard let row = findRow(matching: id, in: rows) else { throw VikunjaError.notFound }
+        guard let remoteID = row.remoteID else {
+            // Never synced - nothing server-side to delete.
+            try discardMutations(for: row, db: db)
+            try TaskRelationDeletion.removeReferences(to: row, db: db)
+            try row.delete(db)
+            return nil
+        }
+        try TrashQueue.queueDeletion(
+            entityType: .task, localID: row.localID, remoteID: remoteID, accountID: accountID, db: db,
+        )
+        return remoteID
+    }
+
+    /// Includes the task's comments, which the FK cascade removes with it:
+    /// without them, a queued comment create would defer forever against a
+    /// task row that no longer exists.
+    private static func discardMutations(for row: TaskRecord, db: Database) throws {
+        let commentLocalIDs = try Set(
+            TaskCommentRecord.fetchAll(db)
+                .filter { $0.accountID == row.accountID && $0.taskLocalID == row.localID }
+                .map(\.localID),
+        )
+        try MutationQueueRecord.fetchAll(db)
+            .filter {
+                $0.accountID == row.accountID
+                    && ($0.targetLocalID == row.localID || commentLocalIDs.contains($0.targetLocalID))
+                    && ($0.status == .pending || $0.status == .failed)
+            }
+            .forEach { try $0.delete(db) }
     }
 
     public func searchTasks(query: String) async throws -> [VikunjaTask] {
@@ -589,7 +586,7 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
                 }
             case .removeLabel:
                 labels.removeAll { $0.id == labelID }
-            case .create, .update, .delete, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
+            case .create, .update, .delete, .restore, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
                  .setCompletion, .setDueDate:
                 break
             }
@@ -681,7 +678,7 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
                 relationsByKind[mutation.kind] = relations
             case .removeRelation:
                 relationsByKind[mutation.kind]?.removeAll { $0.id == otherID }
-            case .create, .update, .delete, .addLabel, .removeLabel, .moveBucket, .setTaskPosition,
+            case .create, .update, .delete, .restore, .addLabel, .removeLabel, .moveBucket, .setTaskPosition,
                  .setCompletion, .setDueDate:
                 break
             }

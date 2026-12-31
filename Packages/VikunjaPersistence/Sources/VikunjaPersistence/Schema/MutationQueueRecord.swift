@@ -33,6 +33,8 @@ enum MutationOperation: String, Codable, Sendable {
     case create
     case update
     case delete
+    /// Takes a task or project back out of the server's trash.
+    case restore
     case addLabel
     case removeLabel
     case addRelation

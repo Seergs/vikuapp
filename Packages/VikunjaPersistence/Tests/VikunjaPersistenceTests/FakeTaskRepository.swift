@@ -36,6 +36,7 @@ final class FakeTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepository
     }
 
     var deleteError: Error?
+    var beforeDeleteResponse: (@Sendable () async throws -> Void)?
     var searchError: Error?
     private(set) var createdTasks: [VikunjaTask] = []
     private(set) var updatedTasks: [VikunjaTask] = []
@@ -144,6 +145,7 @@ final class FakeTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepository
     }
 
     func delete(id: EntityID) async throws {
+        try await beforeDeleteResponse?()
         if let deleteError {
             throw deleteError
         }

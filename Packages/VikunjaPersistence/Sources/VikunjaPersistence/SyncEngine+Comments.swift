@@ -127,6 +127,11 @@ extension SyncEngine {
     /// synced yet is deferred until a later pass, exactly like a task
     /// referencing an unsynced project.
     public func drainCommentMutations() async throws {
+        try await drainCommentMutations(taskLocalID: nil)
+    }
+
+    /// `taskLocalID` limits the drain to one task's comments.
+    func drainCommentMutations(taskLocalID: UUID?) async throws {
         guard let commentRepository else { return }
         let items = try await localStore.read { db in
             try MutationQueueRecord.fetchAll(db)
@@ -134,10 +139,14 @@ extension SyncEngine {
                     $0.accountID == self.accountID && $0.entityType == .comment
                         && ($0.status == .pending || $0.status == .failed) && !$0.needsConflictResolution
                 }
+                .filter { try taskLocalID == nil || TrashHolds.taskLocalID(ofComment: $0) == taskLocalID }
                 .sorted { $0.createdAt < $1.createdAt }
         }
+        guard !items.isEmpty else { return }
+        let uploadsBeforeDeleting = await uploadsWorkBeforeDeleting()
         for item in items {
             try Task.checkCancellation()
+            guard try await !isHeldByTrash(item, uploadsBeforeDeleting: uploadsBeforeDeleting) else { continue }
             _ = try await drainComment(item, repository: commentRepository)
         }
     }
@@ -150,7 +159,7 @@ extension SyncEngine {
             case .create: return try await drainCommentCreate(item, repository: repository)
             case .update: return try await drainCommentUpdate(item, repository: repository)
             case .delete: return try await drainCommentDelete(item, repository: repository)
-            case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
+            case .restore, .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
                  .setCompletion, .setDueDate:
                 // Comment rows only ever queue create/update/delete.
                 return .skipped

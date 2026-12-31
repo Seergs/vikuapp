@@ -14,6 +14,8 @@ struct StoredSyncFailure: Codable, Sendable {
         case timeout
         case decoding
         case sessionExpired
+        case parentProjectInTrash
+        case missingTokenPermission
         case other
     }
 
@@ -63,6 +65,12 @@ struct StoredSyncFailure: Codable, Sendable {
         case VikunjaError.sessionExpired:
             self.kind = .sessionExpired
             self.detail = String(describing: error)
+        case VikunjaError.parentProjectInTrash:
+            self.kind = .parentProjectInTrash
+            self.detail = String(describing: error)
+        case VikunjaError.missingTokenPermission:
+            self.kind = .missingTokenPermission
+            self.detail = String(describing: error)
         default:
             self.kind = .other
             self.detail = String(describing: error)
@@ -103,6 +111,8 @@ struct StoredSyncFailure: Codable, Sendable {
         case .network: return VikunjaError.network(detail).displayMessage
         case .timeout: return VikunjaError.timeout.displayMessage
         case .sessionExpired: return VikunjaError.sessionExpired.displayMessage
+        case .parentProjectInTrash: return VikunjaError.parentProjectInTrash.displayMessage
+        case .missingTokenPermission: return VikunjaError.missingTokenPermission.displayMessage
         case .decoding:
             return String(localized: "The server response could not be read.", bundle: .module)
         case .other:

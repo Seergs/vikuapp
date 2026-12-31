@@ -114,6 +114,7 @@ extension MutationOperation {
         case .create: .create
         case .update, .setCompletion, .setDueDate, .setTaskPosition: .update
         case .delete: .delete
+        case .restore: .restore
         case .addLabel: .addLabel
         case .removeLabel: .removeLabel
         case .addRelation: .addRelation

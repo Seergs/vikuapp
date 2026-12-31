@@ -118,7 +118,7 @@ extension SyncEngine {
             case .create: try await drainLabelCreate(item)
             case .update: try await drainLabelUpdate(item, serverLabels: &serverLabels)
             case .delete: try await drainLabelDelete(item)
-            case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
+            case .restore, .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
                  .setCompletion, .setDueDate:
                 // Only ever queued against `entityType: .task` - unreachable
                 // here since `drainLabelMutations()` filters to `.label`.

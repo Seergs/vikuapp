@@ -79,8 +79,8 @@ public extension SyncEngine {
                         }
                         try item.delete(db)
                     }
-                case .create, .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
-                     .setCompletion, .setDueDate:
+                case .create, .restore, .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket,
+                     .setTaskPosition, .setCompletion, .setDueDate:
                     throw DrainError.invalidPayload
                 }
             } catch {

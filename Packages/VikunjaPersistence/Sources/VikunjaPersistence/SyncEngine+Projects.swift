@@ -32,6 +32,8 @@ extension SyncEngine {
                 accountID: self.accountID, entityType: .project, db: db,
             ).union(Self.queuedTargetLocalIDs(accountID: self.accountID, entityType: .filter, db: db))
                 .union(deletedLocalIDs)
+                // The server doesn't list a project until its restore arrives.
+                .union(TrashHolds(accountID: self.accountID, db: db).projectIDs)
 
             try Self.upsertRows(
                 for: remoteProjects, accountID: self.accountID, localIDByRemoteID: localIDByRemoteID,
@@ -256,35 +258,70 @@ extension SyncEngine {
     /// it to the server's real state in the same pass that discovered the
     /// conflict, rather than leaving the discarded local edit on screen
     /// until whatever the next unrelated sync trigger happens to be.
+    ///
+    /// When the server has a trash, deletions wait for
+    /// `drainProjectDeletions()` instead.
     public func drainProjectMutations() async throws {
-        let items = try await localStore.read { db in
+        let queued = try await queuedProjectMutations()
+        guard !queued.isEmpty else { return }
+        let uploadsBeforeDeleting = await uploadsWorkBeforeDeleting()
+        let items = queued.filter { !uploadsBeforeDeleting || $0.operation != .delete }
+        var needsPull = false
+        var restored = false
+        for item in items {
+            try Task.checkCancellation()
+            guard try await !isHeldByTrash(item, uploadsBeforeDeleting: uploadsBeforeDeleting) else { continue }
+            // Evaluate each drain before checking its outcome; a `where` filter
+            // would skip the work that determines whether there is a conflict.
+            let outcome = try await drain(item)
+            restored = restored || (item.operation == .restore && outcome == .pushed)
+            needsPull = needsPull || outcome == .conflicted
+        }
+        if restored {
+            // Brings back the restored projects and their sub-projects before
+            // tasks are pulled.
+            try await pullProjects()
+        } else if needsPull {
+            try? await pullProjects()
+        }
+    }
+
+    /// Deletes projects once everything queued inside them had its chance to
+    /// upload, so the server's trash keeps that work too. Without a trash,
+    /// `drainProjectMutations()` already handled them.
+    func drainProjectDeletions() async throws {
+        let items = try await queuedProjectMutations().filter { $0.operation == .delete }
+        guard !items.isEmpty, await uploadsWorkBeforeDeleting() else { return }
+        for item in items {
+            try Task.checkCancellation()
+            guard try await !isHeldByTrash(item, uploadsBeforeDeleting: true) else { continue }
+            _ = try await drain(item)
+        }
+    }
+
+    private func queuedProjectMutations() async throws -> [MutationQueueRecord] {
+        try await localStore.read { db in
             try MutationQueueRecord.fetchAll(db)
                 .filter {
                     $0.accountID == self.accountID && $0.entityType == .project
                         && ($0.status == .pending || $0.status == .failed) && !$0.needsConflictResolution
                 }
-                .sorted { $0.createdAt < $1.createdAt }
-        }
-        var flaggedNewConflict = false
-        for item in items {
-            try Task.checkCancellation()
-            // Evaluate each drain before checking its outcome; a `where` filter
-            // would skip the work that determines whether there is a conflict.
-            if try await drain(item) == .conflicted {
-                flaggedNewConflict = true
-            }
-        }
-        if flaggedNewConflict {
-            try? await pullProjects()
+                .sorted { ($0.trashDrainOrder, $0.createdAt) < ($1.trashDrainOrder, $1.createdAt) }
         }
     }
 
-    private func drain(_ item: MutationQueueRecord) async throws -> DrainOutcome {
+    private func drain(_ queued: MutationQueueRecord) async throws -> DrainOutcome {
+        var item = queued
+        if item.operation == .delete {
+            guard let claimed = try await claimDeletion(item) else { return .skipped }
+            item = claimed
+        }
         do {
             switch item.operation {
             case .create: return try await drainCreate(item)
             case .update: return try await drainUpdate(item)
             case .delete: return try await drainDelete(item)
+            case .restore: return try await drainProjectRestore(item)
             case .addLabel, .removeLabel, .addRelation, .removeRelation, .moveBucket, .setTaskPosition,
                  .setCompletion, .setDueDate:
                 // Only ever queued against `entityType: .task` - unreachable
@@ -400,6 +437,9 @@ extension SyncEngine {
             // its response. Already absent is a successful delete too.
         }
         try await localStore.write { db in
+            // Undone while the request was in flight: the queued restore needs
+            // the local copy.
+            guard try TrashQueue.isCurrent(item, db: db) else { return }
             try ProjectSubtree.remove(rootID: item.targetLocalID, accountID: self.accountID, db: db)
             try item.delete(db)
         }

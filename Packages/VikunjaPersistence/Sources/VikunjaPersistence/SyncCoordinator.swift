@@ -9,6 +9,7 @@ public actor SyncCoordinator {
     private let accountStore: AccountStoreProtocol
     private let clientFactory: InstanceClientFactoryProtocol
     private let reachability: ReachabilityMonitoring
+    private let serverVersionCache: ServerVersionCaching?
     private let onAccountDataChanged: @Sendable () async -> Void
     private let onKanbanCreationRejected: @Sendable (UUID) async -> Void
     private let tokenProvider: @Sendable (InstanceAccount) -> @Sendable () async throws -> String?
@@ -42,6 +43,7 @@ public actor SyncCoordinator {
         accountStore: AccountStoreProtocol,
         clientFactory: InstanceClientFactoryProtocol,
         reachability: ReachabilityMonitoring,
+        serverVersionCache: ServerVersionCaching? = nil,
         tokenProvider: @escaping @Sendable (InstanceAccount) -> @Sendable () async throws -> String?,
         onKanbanCreationRejected: @escaping @Sendable (UUID) async -> Void = { _ in },
         onAccountDataChanged: @escaping @Sendable () async -> Void = {},
@@ -50,6 +52,7 @@ public actor SyncCoordinator {
         self.accountStore = accountStore
         self.clientFactory = clientFactory
         self.reachability = reachability
+        self.serverVersionCache = serverVersionCache
         self.tokenProvider = tokenProvider
         self.onKanbanCreationRejected = onKanbanCreationRejected
         self.onAccountDataChanged = onAccountDataChanged
@@ -294,6 +297,10 @@ public actor SyncCoordinator {
             let needsPass = workByAccount[accountID]?.needsAnotherPass ?? false
             workByAccount[accountID]?.needsAnotherPass = false
             if needsPass {
+                if serverVersionCache != nil {
+                    // Reading it is what stores it for offline use.
+                    _ = try? await engine.capabilityProvider.serverInfo()
+                }
                 do {
                     try await engine.synchronize()
                     acknowledgeAuthenticationRefresh(authenticationRevision, accountID: accountID)
@@ -443,6 +450,16 @@ public actor SyncCoordinator {
         }
     }
 
+    private func makeCapabilityProvider(_ account: InstanceAccount) -> CapabilityProvider {
+        guard let serverVersionCache else {
+            return clientFactory.makeCapabilityProvider(baseURL: account.baseURL)
+        }
+        return clientFactory.makeCapabilityProvider(
+            baseURL: account.baseURL,
+            versionMemory: ServerVersionMemory(cache: serverVersionCache, accountID: account.id),
+        )
+    }
+
     private func makeEngine(_ account: InstanceAccount, store: LocalStore? = nil) -> SyncEngine {
         let resolvedTokenProvider = tokenProvider(account)
         let projectRepository = clientFactory.makeProjectRepository(
@@ -483,11 +500,14 @@ public actor SyncCoordinator {
             userRepository: clientFactory.makeUserRepository(
                 baseURL: account.baseURL, tokenProvider: resolvedTokenProvider,
             ),
+            trashRepository: clientFactory.makeTrashRepository(
+                baseURL: account.baseURL, tokenProvider: resolvedTokenProvider,
+            ),
             accountID: account.id,
             bucketRepository: clientFactory.makeBucketRepository(
                 baseURL: account.baseURL, tokenProvider: resolvedTokenProvider,
             ),
-            capabilityProvider: clientFactory.makeCapabilityProvider(baseURL: account.baseURL),
+            capabilityProvider: makeCapabilityProvider(account),
             onKanbanCreationRejected: onKanbanCreationRejected,
         )
     }

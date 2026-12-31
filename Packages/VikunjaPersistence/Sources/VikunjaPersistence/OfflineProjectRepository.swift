@@ -156,37 +156,40 @@ public actor OfflineProjectRepository: ProjectRepositoryProtocol {
 
     public func delete(id: EntityID) async throws {
         try await localStore.write { db in
-            let rows = try Self.accountRows(self.accountID, db: db)
-            guard let row = Self.findRow(matching: id, in: rows) else { throw VikunjaError.notFound }
-
-            let subtreeIDs = ProjectSubtree.localIDs(rootIDs: [row.localID], rows: rows)
-            try ProjectSubtree.discardMutations(projectIDs: subtreeIDs, accountID: self.accountID, db: db)
-
-            let remoteRoots = ProjectSubtree.remoteRoots(rootID: row.localID, rows: rows)
-            let retainedIDs = ProjectSubtree.localIDs(rootIDs: Set(remoteRoots.map(\.localID)), rows: rows)
-            for deletedRow in rows where subtreeIDs.contains(deletedRow.localID)
-                && !retainedIDs.contains(deletedRow.localID) {
-                try deletedRow.delete(db)
-            }
-            for root in remoteRoots {
-                guard let remoteID = root.remoteID else { continue }
-                var item = try MutationQueueRecord(
-                    id: nil,
-                    accountID: self.accountID,
-                    entityType: .project,
-                    operation: .delete,
-                    targetLocalID: root.localID,
-                    payload: Self.encode(ProjectDeletePayload(remoteID: remoteID)),
-                    createdAt: Date(),
-                    retryCount: 0,
-                    lastError: nil,
-                    status: .pending,
-                    needsConflictResolution: false,
-                )
-                try item.insert(db)
-            }
+            _ = try Self.queueDeletion(id: id, accountID: self.accountID, db: db)
         }
         await triggerDrainIfOnline()
+    }
+
+    /// Hides the project's whole subtree and queues its deletion. Work already
+    /// queued inside it stays behind the deletion, so undoing it brings back
+    /// everything as it was. Returns the project's server ID, or `nil` when it
+    /// was never uploaded and is gone for good.
+    static func queueDeletion(id: EntityID, accountID: UUID, db: Database) throws -> Int? {
+        let rows = try accountRows(accountID, db: db)
+        guard let row = findRow(matching: id, in: rows) else { throw VikunjaError.notFound }
+        if let remoteID = row.remoteID {
+            try TrashQueue.queueDeletion(
+                entityType: .project, localID: row.localID, remoteID: remoteID, accountID: accountID, db: db,
+            )
+            return remoteID
+        }
+
+        let subtreeIDs = ProjectSubtree.localIDs(rootIDs: [row.localID], rows: rows)
+        try ProjectSubtree.discardMutations(projectIDs: subtreeIDs, accountID: accountID, db: db)
+        let remoteRoots = ProjectSubtree.remoteRoots(rootID: row.localID, rows: rows)
+        let retainedIDs = ProjectSubtree.localIDs(rootIDs: Set(remoteRoots.map(\.localID)), rows: rows)
+        for deletedRow in rows where subtreeIDs.contains(deletedRow.localID)
+            && !retainedIDs.contains(deletedRow.localID) {
+            try deletedRow.delete(db)
+        }
+        for root in remoteRoots {
+            guard let remoteID = root.remoteID else { continue }
+            try TrashQueue.queueDeletion(
+                entityType: .project, localID: root.localID, remoteID: remoteID, accountID: accountID, db: db,
+            )
+        }
+        return nil
     }
 
     private func triggerDrainIfOnline() async {
