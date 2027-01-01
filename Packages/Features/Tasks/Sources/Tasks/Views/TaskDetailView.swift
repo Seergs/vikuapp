@@ -23,6 +23,7 @@ public struct TaskDetailView: View {
     /// never imports `Projects` or knows what screen a route resolves to.
     @Environment(AppRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vikuPalette) private var palette
     @Environment(\.pendingSyncStatuses) private var pendingSyncStatuses
@@ -118,6 +119,7 @@ public struct TaskDetailView: View {
             editorHeight: commentEditorHeight,
             postedCommentCount: postedCommentCount,
         ))
+        .environment(\.openURL, openLink)
         .background(palette.pageBackground)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -448,6 +450,23 @@ public struct TaskDetailView: View {
         }
     }
 
+    /// Opens a linked task in place, and every other link as usual.
+    private var openLink: OpenURLAction {
+        OpenURLAction { url in
+            guard let linked = viewModel.linkedTask(at: url) else { return .systemAction }
+            // A link to this same task has nowhere to go.
+            guard linked.id != viewModel.task.id else { return .handled }
+            Task {
+                if let (task, project) = await viewModel.loadLinkedTask(linked) {
+                    router.push(.taskDetail(task, project))
+                } else {
+                    openURL(url)
+                }
+            }
+            return .handled
+        }
+    }
+
     private func openAttachment(_ attachment: TaskAttachment) {
         Task {
             attachmentPreviewURL = await viewModel.attachmentPreviewURL(for: attachment)
@@ -735,6 +754,7 @@ public struct TaskDetailView: View {
             if !blocks.isEmpty {
                 let richText = RichTextView(
                     blocks: blocks,
+                    taskLinks: viewModel.taskLinks,
                     taskTogglingEnabled: !viewModel.isUpdatingDescriptionCheckbox,
                     onTaskToggle: { index in
                         Task { await viewModel.toggleDescriptionCheckbox(at: index, in: description) }
@@ -854,5 +874,6 @@ private struct TaskDetailLoading: ViewModifier {
             .task { await viewModel.observeConflict() }
             .task { await viewModel.observeCommentConflicts() }
             .task { await viewModel.loadAttachments() }
+            .task(id: viewModel.taskLinkSources) { await viewModel.refreshTaskLinks() }
     }
 }
