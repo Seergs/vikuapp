@@ -52,10 +52,10 @@ struct DatabaseMigrationsTests {
             INSERT INTO project (localID, accountID, remoteID, title, isArchived, isFavorite, position, hexColor)
             VALUES (?, ?, 1, 'Project', 0, 0, 70, '')
             """, arguments: [projectID, accountID])
-            try TaskRecord(
-                localID: taskID, accountID: accountID, remoteID: 5, title: "Task", description: nil,
-                isDone: false, dueDate: nil, priority: 0, projectLocalID: projectID, serverUpdatedAt: nil,
-            ).insert(db)
+            try db.execute(sql: """
+            INSERT INTO task (localID, accountID, remoteID, title, isDone, priority, projectLocalID)
+            VALUES (?, ?, 5, 'Task', 0, 0, ?)
+            """, arguments: [taskID, accountID, projectID])
             try relation.insert(db)
         }
         try migrator.migrate(database)

@@ -70,6 +70,10 @@ struct TaskDTO: Codable {
     /// `null` there means the task has none. Never written by
     /// `TaskMapper.toDTO`/`.merge`, so it stays out of update bodies.
     var attachments: [TaskAttachmentDTO]?
+    /// Server-set, read-only: the project's prefix and the task's number in
+    /// it. Never written by `TaskMapper.toDTO`/`.merge`.
+    var identifier: String?
+    var index: Int?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -83,6 +87,8 @@ struct TaskDTO: Codable {
         case updated
         case position
         case attachments
+        case identifier
+        case index
         case dueDate = "due_date"
         case projectId = "project_id"
         case relatedTasks = "related_tasks"

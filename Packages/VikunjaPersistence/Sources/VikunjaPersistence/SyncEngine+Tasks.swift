@@ -281,6 +281,11 @@ extension SyncEngine {
                 // protected here (that's core fields only), so this still
                 // refreshes freely - same reasoning as `serverUpdatedAt`.
                 existing.labelRemoteIDs = labelRemoteIDs
+                // The server's identifier names its own project, which a
+                // queued move may have left behind.
+                if existing.projectLocalID == projectLocalID {
+                    existing.identifier = task.identifier
+                }
                 try existing.save(db)
                 // Pulls observe the server; they never change an edit's base.
                 // That base lives in its payload until a known write succeeds.
@@ -301,6 +306,7 @@ extension SyncEngine {
                 projectLocalID: projectLocalID,
                 serverUpdatedAt: task.updated,
                 labelRemoteIDs: labelRemoteIDs,
+                identifier: task.identifier,
             )
             // The task row has to exist before its relations: `taskRelation`
             // has a foreign key on `task.localID`, so inserting a relation
@@ -850,6 +856,8 @@ extension SyncEngine {
                 if let projectID {
                     row.projectLocalID = projectID
                 }
+                // Not every write response reports it.
+                row.identifier = task.identifier ?? (projectChanged ? nil : row.identifier)
                 row.isDone = task.isDone
                 row.dueDate = task.dueDate
                 if completionChanged || projectChanged {

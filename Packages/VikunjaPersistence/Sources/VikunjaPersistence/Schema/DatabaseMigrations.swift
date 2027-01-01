@@ -69,6 +69,13 @@ enum DatabaseMigrations {
         migrator.registerMigration("addAutomaticKanbanMembership", migrate: addAutomaticKanbanMembership)
         migrator.registerMigration("addUnavailableTaskRecovery", migrate: addUnavailableTaskRecovery)
         migrator.registerMigration("createTaskDescriptionDraft", migrate: createTaskDescriptionDraft)
+        migrator.registerMigration("addTaskIdentifier", migrate: addTaskIdentifier)
+    }
+
+    private static func addTaskIdentifier(_ db: Database) throws {
+        try db.alter(table: "task") { table in
+            table.add(column: "identifier", .text)
+        }
     }
 
     private static func createTaskDescriptionDraft(_ db: Database) throws {

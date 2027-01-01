@@ -33,6 +33,18 @@ enum TaskMapper {
         return result
     }
 
+    /// Some server versions report "-12" rather than "#12" for a task in a
+    /// project without a prefix. A blank identifier stays unknown instead of
+    /// becoming "#12": responses to a write can leave it out even when the
+    /// project has a prefix.
+    private static func identifier(from dto: TaskDTO) -> String? {
+        guard let identifier = dto.identifier, !identifier.isEmpty else { return nil }
+        if let index = dto.index, identifier == "-\(index)" {
+            return "#\(index)"
+        }
+        return identifier
+    }
+
     static func toDomain(_ dto: TaskDTO) -> VikunjaTask {
         VikunjaTask(
             id: .remote(dto.id),
@@ -50,6 +62,7 @@ enum TaskMapper {
             reminders: (dto.reminders ?? []).map(ReminderMapper.toDomain),
             updated: dto.updated,
             attachments: dto.attachments?.map(AttachmentMapper.toDomain),
+            identifier: identifier(from: dto),
         )
     }
 

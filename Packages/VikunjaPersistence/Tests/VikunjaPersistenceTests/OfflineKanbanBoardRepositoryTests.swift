@@ -229,10 +229,10 @@ struct OfflineKanbanBoardRepositoryTests {
                 isArchived: false, isFavorite: false, parentProjectLocalID: nil, position: 0,
                 hexColor: "", serverUpdatedAt: nil,
             ).insert(db)
-            try TaskRecord(
-                localID: taskID, accountID: accountID, remoteID: 100, title: "Keep this task", description: nil,
-                isDone: false, dueDate: nil, priority: 0, projectLocalID: projectID, serverUpdatedAt: nil,
-            ).insert(db)
+            try db.execute(sql: """
+            INSERT INTO task (localID, accountID, remoteID, title, isDone, priority, projectLocalID)
+            VALUES (?, ?, 100, 'Keep this task', 0, 0, ?)
+            """, arguments: [taskID, accountID, projectID])
             try db.execute(sql: """
             INSERT INTO kanbanView (localID, accountID, projectLocalID, remoteID, mode, filterQuery, lastCompletePullAt)
             VALUES (?, ?, ?, 10, ?, '', ?)
@@ -275,10 +275,10 @@ struct OfflineKanbanBoardRepositoryTests {
             INSERT INTO project (localID, accountID, remoteID, title, isArchived, isFavorite, position, hexColor)
             VALUES (?, ?, 1, 'Existing', 0, 0, 0, '')
             """, arguments: [projectID, accountID])
-            try TaskRecord(
-                localID: UUID(), accountID: accountID, remoteID: 1, title: "Keep me", description: nil,
-                isDone: false, dueDate: nil, priority: 0, projectLocalID: projectID, serverUpdatedAt: nil,
-            ).insert(db)
+            try db.execute(sql: """
+            INSERT INTO task (localID, accountID, remoteID, title, isDone, priority, projectLocalID)
+            VALUES (?, ?, 1, 'Keep me', 0, 0, ?)
+            """, arguments: [UUID(), accountID, projectID])
         }
         try migrator.migrate(db)
         #expect(try db.read { try TaskRecord.fetchAll($0).map(\.title) } == ["Keep me"])
