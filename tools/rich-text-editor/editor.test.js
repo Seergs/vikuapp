@@ -1364,6 +1364,17 @@ test('links at a caret use literal display text and support editing and removal'
     assert.deepEqual(bridge.beginLink('caret'), { href: null, atCaret: true })
     assert.equal(bridge.finishLink('caret', 'https://example.test/guide', ''), 'applied')
     assert.equal(parse(editor.getHTML()).querySelector('a').textContent, 'https://example.test/guide')
+
+    bridge.loadDocument('<p>See <strong><a href="https://example.test/tasks/1">https://example.test/tasks/1</a></strong> now</p>', 'address')
+    editor.commands.setTextSelection(8)
+    assert.equal(bridge.beginLink('address').href, 'https://example.test/tasks/1')
+    assert.equal(bridge.finishLink('address', 'https://example.test/tasks/22', ''), 'applied')
+    const moved = parse(editor.getHTML())
+    assert.equal(moved.querySelector('strong a, a strong').textContent, 'https://example.test/tasks/22')
+    assert.equal(moved.querySelector('a').getAttribute('href'), 'https://example.test/tasks/22')
+    assert.equal(moved.querySelector('p').textContent, 'See https://example.test/tasks/22 now')
+    editor.commands.undo()
+    assert.equal(parse(editor.getHTML()).querySelector('a').textContent, 'https://example.test/tasks/1')
   } finally {
     editor.destroy()
     bridge.editor = null
