@@ -70,7 +70,6 @@ private extension String {
 struct RichTextTaskLinkPill: View {
     let href: String
     let task: RichTextTaskLink
-    let baseFont: Font
 
     @Environment(\.openURL) private var openURL
     @Environment(\.vikuPalette) private var palette
@@ -89,7 +88,6 @@ struct RichTextTaskLinkPill: View {
             HStack(alignment: .firstTextBaseline, spacing: VikuSpacing.xs + VikuSpacing.xxs) {
                 if let identifier = task.identifier {
                     Text(verbatim: identifier)
-                        .font(VikuFont.footnote)
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
                         .layoutPriority(1)
@@ -102,11 +100,13 @@ struct RichTextTaskLinkPill: View {
                     .multilineTextAlignment(.leading)
                 if task.isDone {
                     Image(systemName: "checkmark")
-                        .font(VikuFont.caption.weight(.semibold))
+                        .font(VikuFont.caption2.weight(.semibold))
                         .foregroundStyle(palette.textSecondary)
                 }
             }
-            .font(baseFont)
+            // The border and padding already add weight, so the text stays
+            // smaller than the paragraphs around it.
+            .font(VikuFont.footnote)
             .padding(.horizontal, VikuSpacing.sm + VikuSpacing.xxs)
             .padding(.vertical, VikuSpacing.xs)
             .background(palette.fieldBackground, in: shape)

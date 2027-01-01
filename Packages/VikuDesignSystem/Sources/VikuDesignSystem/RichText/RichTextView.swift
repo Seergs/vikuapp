@@ -141,7 +141,7 @@ private struct RichTextBlockView: View {
         switch block {
         case let .paragraph(runs):
             if let link = runs.loneTaskLink(in: taskLinks) {
-                RichTextTaskLinkPill(href: link.href, task: link.task, baseFont: baseFont)
+                RichTextTaskLinkPill(href: link.href, task: link.task)
             } else {
                 paragraph(runs)
             }
