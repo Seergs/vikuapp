@@ -101,6 +101,15 @@ struct LocalizationTests {
     }
 
     @Test(arguments: [
+        ("Relation added", "Relación agregada"),
+        ("Task deleted", "Tarea eliminada"),
+        ("Task moved to %@", "Tarea movida a %@"),
+    ])
+    func `task list toasts have the expected Spanish translation`(key: String, expected: String) {
+        #expect(Self.es(key) == expected)
+    }
+
+    @Test(arguments: [
         ("That doesn't look like a valid instance address.", "Eso no parece una dirección de instancia válida."),
         ("That address uses an insecure http connection.", "Esa dirección usa una conexión http insegura."),
         (
