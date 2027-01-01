@@ -34,6 +34,21 @@ public struct RichTextEditor: View {
         }
     }
 
+    /// Another way to choose a link's address than typing it. The link sheet
+    /// offers it as a row and pushes `content`, which reports the chosen
+    /// address through the `insertRichTextLink` environment action.
+    public struct LinkPicker {
+        let title: String
+        let systemImage: String
+        let content: AnyView
+
+        public init(title: String, systemImage: String, @ViewBuilder content: () -> some View) {
+            self.title = title
+            self.systemImage = systemImage
+            self.content = AnyView(content())
+        }
+    }
+
     public enum Event: Sendable, Equatable {
         case ready(documentID: UUID)
         /// True while WebKit has an edit newer than the latest emitted HTML.
@@ -55,6 +70,7 @@ public struct RichTextEditor: View {
     private let imageInsertion: ImageInsertion?
     private let finalizationRequest: UUID?
     private let imageMenu: AnyView?
+    private let linkPicker: LinkPicker?
     private let hapticPresenter: HapticFeedbackPresenting
     private let onEvent: @MainActor (Event) -> Void
 
@@ -88,6 +104,7 @@ public struct RichTextEditor: View {
         imageInsertion: ImageInsertion? = nil,
         finalizationRequest: UUID? = nil,
         imageMenu: AnyView? = nil,
+        linkPicker: LinkPicker? = nil,
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
         onEvent: @escaping @MainActor (Event) -> Void,
     ) {
@@ -99,6 +116,7 @@ public struct RichTextEditor: View {
         self.imageInsertion = imageInsertion
         self.finalizationRequest = finalizationRequest
         self.imageMenu = imageMenu
+        self.linkPicker = linkPicker
         self.hapticPresenter = hapticPresenter
         self.onEvent = onEvent
     }
@@ -159,7 +177,9 @@ public struct RichTextEditor: View {
         }
         .sheet(isPresented: $showsLinkSheet, onDismiss: resumeAfterLink) {
             if let linkContext {
-                TiptapLinkSheet(context: linkContext, result: $linkResult, isSubmitting: linkRequestPending) {
+                TiptapLinkSheet(
+                    context: linkContext, result: $linkResult, picker: linkPicker, isSubmitting: linkRequestPending,
+                ) {
                     showsLinkSheet = false
                 } onSubmit: { url, label in
                     linkRequestPending = true

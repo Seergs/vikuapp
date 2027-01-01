@@ -148,6 +148,8 @@ This is what protects the app when Vikunja's API changes:
 - `VikuRichTextEditor` → depends only on `VikuDesignSystem`. Its SwiftUI API
   accepts an HTML snapshot and emits document-scoped readiness, edits, and
   failures. The caller owns persistence, synchronization, and recovery.
+  It knows nothing about tasks: TaskDetail passes a `LinkPicker` view for
+  choosing an existing task, and the editor only receives the chosen address.
   Tiptap, WebKit, and the bridge stay internal to the package.
 - `Features/*` → depend on `VikunjaCore` (protocols + models), `VikuNavigation`,
   `VikuDesignSystem`, and shared UI packages as each needs. None **ever** import
