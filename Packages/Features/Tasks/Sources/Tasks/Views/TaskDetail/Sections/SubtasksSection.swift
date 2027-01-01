@@ -6,7 +6,6 @@ import VikunjaCore
 struct SubtasksSection: View {
     let subtasks: [TaskRelation]
     let color: Color
-    let onAdd: () -> Void
     let onTap: (TaskRelation) -> Void
     let onToggleDone: (TaskRelation) -> Void
     let onRemove: (TaskRelation) -> Void
@@ -16,10 +15,6 @@ struct SubtasksSection: View {
             SectionBlock(
                 title: String(localized: "Subtasks", bundle: .module),
                 count: "\(subtasks.filter(\.isDone).count)/\(subtasks.count)",
-                trailing: AnyView(SectionHeaderButton(
-                    title: String(localized: "Add", bundle: .module),
-                    action: onAdd,
-                )),
             ) {
                 SubtasksCard(
                     subtasks: subtasks,

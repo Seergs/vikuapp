@@ -736,7 +736,7 @@ public final class TaskDetailViewModel {
     /// this view model's own repositories — same reasoning as
     /// `makeDuplicateTaskViewModel()`. `prefilledTitle` is whatever the user
     /// had already typed into the picker's search field; `relationKind` is
-    /// `.subtask` from the Subtasks section's own "Add" button, or whichever
+    /// `.subtask` from the toolbar's "Add Subtask" button, or whichever
     /// kind `RelationKindPickerSheet` returned for the generic Relations
     /// flow. The returned view model's `onTaskCreated` links the newly
     /// created task back to this one via `addRelation`, suppressing that

@@ -12,25 +12,9 @@ struct RemindersSection: View {
 
     var body: some View {
         if !reminders.isEmpty {
-            SectionBlock(
-                title: String(localized: "Reminders", bundle: .module),
-                trailing: AnyView(
-                    Button(action: onOpen) {
-                        Label {
-                            Text("Manage", bundle: .module)
-                        } icon: {
-                            Image(systemName: "chevron.right")
-                                .font(VikuFont.caption)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(palette.brand)
-                    .textCase(nil)
-                    .accessibilityIdentifier("taskDetail.reminders"),
-                ),
-            ) {
+            SectionBlock(title: String(localized: "Reminders", bundle: .module)) {
                 VStack(spacing: VikuSpacing.sm) {
-                    ForEach(Array(reminders.enumerated()), id: \.offset) { _, reminder in
+                    ForEach(Array(reminders.enumerated()), id: \.offset) { index, reminder in
                         Button(action: onOpen) {
                             TaskReminderLabel(reminder: reminder)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -39,6 +23,7 @@ struct RemindersSection: View {
                                 .background(palette.cardBackground, in: RoundedRectangle(cornerRadius: VikuRadius.sm))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("taskDetail.reminder.\(index)")
                     }
                     if let deliveryWarning {
                         ReminderDeliveryWarningBanner(warning: deliveryWarning)

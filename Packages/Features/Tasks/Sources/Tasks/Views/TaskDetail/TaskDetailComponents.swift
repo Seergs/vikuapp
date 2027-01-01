@@ -111,7 +111,6 @@ struct InfoRow: View {
 struct SectionBlock<Content: View>: View {
     let title: String
     var count: String?
-    var trailing: AnyView = .init(EmptyView())
     @ViewBuilder let content: Content
 
     @Environment(\.vikuPalette) private var palette
@@ -126,7 +125,6 @@ struct SectionBlock<Content: View>: View {
                         .fontWeight(.regular)
                 }
                 Spacer(minLength: 0)
-                trailing
             }
             .font(VikuFont.footnote)
             .foregroundStyle(palette.textSecondary)
@@ -135,47 +133,19 @@ struct SectionBlock<Content: View>: View {
 
             content
         }
+        // Keeps the spacing above the section out of its tap area.
+        .contentShape(Rectangle())
         .padding(.top, VikuSpacing.xl)
-    }
-}
-
-/// The add or edit action next to a section heading.
-struct SectionHeaderButton: View {
-    let title: String
-    var systemImage = "plus"
-    let action: () -> Void
-
-    @Environment(\.vikuPalette) private var palette
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: VikuSpacing.xxs) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 11, weight: .semibold))
-                Text(verbatim: title)
-            }
-            .foregroundStyle(palette.brand)
-        }
-        .buttonStyle(.plain)
-        .textCase(nil)
     }
 }
 
 struct LabelsWrap: View {
     let labels: [VikunjaCore.Label]
 
-    private func accessibilityID(for id: EntityID) -> String {
-        switch id {
-        case let .remote(id): "taskDetail.label.remote.\(id)"
-        case let .local(id): "taskDetail.label.local.\(id.uuidString)"
-        }
-    }
-
     var body: some View {
         FlowLayout(spacing: VikuSpacing.sm - VikuSpacing.xxs) {
             ForEach(labels) { label in
                 VikuLabelChip(label: label, size: .regular)
-                    .accessibilityIdentifier(accessibilityID(for: label.id))
             }
         }
     }
