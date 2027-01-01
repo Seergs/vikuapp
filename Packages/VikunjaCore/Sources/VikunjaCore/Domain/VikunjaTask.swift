@@ -36,6 +36,10 @@ public struct VikunjaTask: Identifiable, Equatable, Hashable, Sendable {
     /// "no attachments". Attachments are still mutated through
     /// `TaskAttachmentRepositoryProtocol`; this only lets a sync cache them.
     public var attachments: [TaskAttachment]?
+    /// The short name people use for the task, such as "VIKU-367", or "#12"
+    /// in a project without a prefix. Assigned by the server, so `nil` until
+    /// it reports one.
+    public var identifier: String?
 
     public init(
         id: EntityID,
@@ -53,6 +57,7 @@ public struct VikunjaTask: Identifiable, Equatable, Hashable, Sendable {
         reminders: [TaskReminder] = [],
         updated: Date? = nil,
         attachments: [TaskAttachment]? = nil,
+        identifier: String? = nil,
     ) {
         self.id = id
         self.title = title
@@ -69,6 +74,7 @@ public struct VikunjaTask: Identifiable, Equatable, Hashable, Sendable {
         self.reminders = reminders
         self.updated = updated
         self.attachments = attachments
+        self.identifier = identifier
     }
 
     /// Whether this task is still waiting on an incomplete `dependsOn` task.
