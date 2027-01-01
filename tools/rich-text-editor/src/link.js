@@ -63,6 +63,10 @@ export function applyLink(editor, session, input, label) {
     tr.setStoredMarks(marks)
   } else if (remove) {
     tr.removeMark(from, to, type)
+  } else if (mark && doc.textBetween(from, to).trim() === mark.attrs.href) {
+    // A link that shows its own address keeps doing so, rather than naming the old one.
+    const marks = type.create({ ...mark.attrs, href }).addToSet(doc.resolve(from).nodeAfter.marks)
+    tr.replaceWith(from, to, editor.schema.text(href, marks))
   } else {
     tr.addMark(from, to, type.create({ ...mark?.attrs, href }))
   }
