@@ -127,7 +127,7 @@ public struct TaskListMutator {
     ) async -> VikunjaTask {
         do {
             try await relationRepository.addRelation(kind: kind, otherTaskID: relation.id, toTask: updated.id)
-            toastPresenter.show("Relation added", style: .success)
+            toastPresenter.show(String(localized: "Relation added", bundle: .module), style: .success)
             return updated
         } catch {
             toastPresenter.show(errorMessage(error), style: .error)
@@ -142,7 +142,7 @@ public struct TaskListMutator {
         do {
             try await repository.delete(id: task.id)
             if showsFeedback {
-                toastPresenter.show("Task deleted", style: .success)
+                toastPresenter.show(String(localized: "Task deleted", bundle: .module), style: .success)
             }
             return true
         } catch {
@@ -166,7 +166,7 @@ public struct TaskListMutator {
         do {
             let moved = try await repository.update(updated)
             toastPresenter.show(
-                "Task moved to \(destination.title)",
+                String(localized: "Task moved to \(destination.title)", bundle: .module),
                 style: .success,
                 action: .taskDetail(moved, destination),
             )
