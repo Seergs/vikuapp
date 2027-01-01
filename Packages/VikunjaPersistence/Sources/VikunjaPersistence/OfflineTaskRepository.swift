@@ -10,8 +10,8 @@ import VikunjaCore
 /// queued edit against.
 public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateRepositoryProtocol,
     TaskSearchRepositoryProtocol {
-    private let localStore: LocalStore
-    private let accountID: UUID
+    let localStore: LocalStore
+    let accountID: UUID
     private let syncRequester: SyncRequesting
 
     public init(localStore: LocalStore, accountID: UUID, syncRequester: SyncRequesting) {
@@ -122,6 +122,7 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
             }
             let projectChanged = row.projectLocalID != projectLocalID
             if projectChanged {
+                row.identifier = nil
                 try MutationQueueRecord.filter(Column("targetLocalID") == row.localID)
                     .filter([MutationOperation.moveBucket.rawValue, MutationOperation.setTaskPosition.rawValue]
                         .contains(Column("operation")))
@@ -620,6 +621,7 @@ public actor OfflineTaskRepository: TaskRepositoryProtocol, TaskBulkUpdateReposi
             otherRelations: relationsByKind.filter { ![.subtask, .blocked, .blocking].contains($0.key) },
             reminders: context.remindersByTaskLocalID[row.localID] ?? [],
             updated: row.serverUpdatedAt,
+            identifier: row.identifier,
         )
     }
 

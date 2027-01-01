@@ -131,6 +131,9 @@ public struct OfflineTaskConflictResolver: TaskConflictResolving {
         updated.isDone = fields.isDone
         updated.dueDate = fields.dueDate
         updated.priority = fields.priority
+        if updated.projectLocalID != fields.projectLocalID {
+            updated.identifier = nil
+        }
         updated.projectLocalID = fields.projectLocalID
         try updated.save(db)
         if updated.isDone != row.isDone || updated.projectLocalID != row.projectLocalID {

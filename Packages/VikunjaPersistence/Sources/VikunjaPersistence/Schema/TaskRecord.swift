@@ -36,6 +36,10 @@ struct TaskRecord: Codable, Equatable, Sendable {
     /// a label attach/detach still only in the mutation queue (not yet
     /// drained) is resolved separately from there, not from this column.
     var labelRemoteIDs: String = ""
+    /// `VikunjaTask.identifier` as the server last reported it. It carries the
+    /// project's prefix, so moving the task locally clears it until the
+    /// server assigns the new one.
+    var identifier: String?
 }
 
 extension TaskRecord: FetchableRecord, PersistableRecord {
