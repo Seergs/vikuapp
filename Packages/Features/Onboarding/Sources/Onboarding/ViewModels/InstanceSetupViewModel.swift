@@ -119,6 +119,10 @@ public final class InstanceSetupViewModel {
         core.returnedFromOAuth
     }
 
+    var browserCompletionFailure: ConnectionErrorMessage.BrowserCompletion? {
+        core.browserCompletionFailure
+    }
+
     var rejectedPassword: Bool {
         core.rejectedPassword
     }

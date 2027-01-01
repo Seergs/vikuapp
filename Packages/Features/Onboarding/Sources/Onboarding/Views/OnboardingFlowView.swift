@@ -135,6 +135,7 @@ public struct OnboardingFlowView: View {
             OnboardingSignInView(
                 host: signIn.host,
                 serverInfo: signIn.info,
+                isAddingConnection: appRouter != nil,
                 viewModel: signIn.viewModel,
                 onSignedIn: { showConfirmation(for: signIn) },
                 onVerificationNeeded: { push(.verification) },

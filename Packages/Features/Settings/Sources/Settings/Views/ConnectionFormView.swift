@@ -383,7 +383,10 @@ public struct ConnectionFormView: View {
             }
 
             if reauthenticationStartedFromBanner, let error = viewModel.reauthenticationError {
-                VikuAuthFeedbackCard(title: error)
+                VikuAuthFeedbackCard(
+                    title: viewModel.browserCompletionFailure?.title ?? error,
+                    detail: viewModel.browserCompletionFailure?.detail,
+                )
             }
         }
     }
@@ -566,7 +569,11 @@ public struct ConnectionFormView: View {
                     alternativeSignInButton
                 }
                 if !reauthenticationStartedFromBanner, let error = viewModel.reauthenticationError {
-                    StatusBanner(style: .danger, message: error)
+                    if let failure = viewModel.browserCompletionFailure {
+                        VikuAuthFeedbackCard(title: failure.title, detail: failure.detail)
+                    } else {
+                        StatusBanner(style: .danger, message: error)
+                    }
                 }
             }
             .padding(VikuSpacing.md)

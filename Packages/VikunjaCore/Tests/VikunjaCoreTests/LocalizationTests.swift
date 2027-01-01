@@ -2,20 +2,8 @@ import Foundation
 import Testing
 @testable import VikunjaCore
 
-/// Verifies the module's `Localizable.xcstrings` has a translated Spanish
-/// entry for every key `VikunjaError+DisplayMessage.swift` references.
-///
-/// This reads the catalog's JSON directly rather than resolving
-/// `String(localized:bundle:)` at runtime: only Xcode's build system
-/// compiles a `.xcstrings` file into the `.strings` Foundation actually
-/// looks up at runtime (its "Compile String Catalogs" build phase). Plain
-/// `swift build`/`swift test` from the command line just copies the raw
-/// `.xcstrings` JSON into the resource bundle uncompiled, so any
-/// `String(localized:)`/`Text(_:bundle:)` call silently falls back to the
-/// source-language string under `swift test` regardless of whether the
-/// catalog is correct. Command-line tests can therefore only check the
-/// catalog's *content*; verifying it actually renders in Spanish requires
-/// building/running through Xcode.
+/// Checks Spanish feedback in the compiled bundle or in the raw catalog
+/// when the toolchain copies string catalogs without compiling them.
 struct LocalizationTests {
     /// Resolves `VikunjaCore`'s own resource bundle rather than this
     /// target's `Bundle.module` — this file compiles into `VikunjaCoreTests`,
@@ -53,6 +41,13 @@ struct LocalizationTests {
     }
 
     private static func es(_ key: String) -> String? {
+        if let resources = vikunjaCoreBundle.resourceURL,
+           let spanish = Bundle(url: resources.appendingPathComponent("es.lproj")) {
+            let missing = "__missing_spanish_translation__"
+            let value = spanish.localizedString(forKey: key, value: missing, table: nil)
+            return value == missing ? nil : value
+        }
+
         guard let entry = loadCatalog()[key] as? [String: Any],
               let localizations = entry["localizations"] as? [String: Any],
               let spanish = localizations["es"] as? [String: Any],
@@ -108,6 +103,66 @@ struct LocalizationTests {
             "No se pudo conectar con ese servidor. Revisa la dirección y tu conexión.",
         ),
         ("That address didn't respond like a Vikunja instance.", "Esa dirección no respondió como una instancia de Vikunja."),
+        (
+            "Couldn't finish connecting after sign-in. %@",
+            "No pudimos terminar de conectar después de iniciar sesión. %@",
+        ),
+        (
+            "You're offline. Reconnect to the internet and try again.",
+            "No tienes conexión. Vuelve a conectarte a internet e inténtalo de nuevo.",
+        ),
+        (
+            "The server rejected the sign-in request. Try signing in again.",
+            "El servidor rechazó la solicitud de inicio de sesión. Intenta iniciar sesión de nuevo.",
+        ),
+        (
+            "The server denied access. Ask your Vikunja administrator to check your permissions, then try again.",
+            "El servidor denegó el acceso. Pide a quien administra Vikunja que revise tus permisos y vuelve a intentarlo.",
+        ),
+        (
+            "Vikunja returned an error (HTTP %lld). Try again. If it keeps happening, contact your server administrator.",
+            "Vikunja devolvió un error (HTTP %lld). Inténtalo de nuevo. Si el problema continúa, contacta con quien administra el servidor.",
+        ),
+        (
+            "Vikunja sent an unexpected response. Try again. If it keeps happening, contact your server administrator.",
+            "Vikunja envió una respuesta inesperada. Inténtalo de nuevo. Si el problema continúa, contacta con quien administra el servidor.",
+        ),
+        (
+            "Couldn't connect to Vikunja. Try again.",
+            "No pudimos conectar con Vikunja. Inténtalo de nuevo.",
+        ),
+        (
+            "Couldn't open the sign-in page. Try again.",
+            "No pudimos abrir la página de inicio de sesión. Inténtalo de nuevo.",
+        ),
+        (
+            "Sign-in didn't finish. Ask your administrator to check the sign-in provider settings, then try again.",
+            "No se completó el inicio de sesión. Pide a quien administra el servidor que revise la configuración del proveedor de identidad y vuelve a intentarlo.",
+        ),
+        (
+            "This token is invalid or has expired. Create a new one in Vikunja.",
+            "Este token no es válido o ha expirado. Crea uno nuevo en Vikunja.",
+        ),
+        (
+            "The sign-in code is invalid or has expired. Sign in again.",
+            "El código de inicio de sesión no es válido o ha expirado. Inicia sesión de nuevo.",
+        ),
+        (
+            "Incorrect username or password. If you forgot your password, reset it on your Vikunja website.",
+            "El usuario o la contraseña son incorrectos. Si olvidaste tu contraseña, restablécela en tu sitio web de Vikunja.",
+        ),
+        (
+            "Couldn't finish connecting.",
+            "No pudimos terminar de conectar.",
+        ),
+        (
+            "The server returned HTTP %lld. Try again.",
+            "El servidor devolvió HTTP %lld. Inténtalo de nuevo.",
+        ),
+        (
+            "Access denied. Ask your Vikunja administrator to check your permissions.",
+            "Acceso denegado. Pide a quien administra Vikunja que revise tus permisos.",
+        ),
         ("That server rejected the request.", "Ese servidor rechazó la solicitud."),
         ("The server responded with an error (%lld).", "El servidor respondió con un error (%lld)."),
         ("This app needs Vikunja %@ or newer.", "Esta app necesita Vikunja %@ o una versión más reciente."),

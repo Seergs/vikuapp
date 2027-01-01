@@ -17,6 +17,7 @@ struct ConnectionFormViewModelTests {
         teardownNotifications: @escaping (InstanceAccount) async -> Void = { _ in },
         toastPresenter: FakeToastPresenter = FakeToastPresenter(),
         oidcAuthenticator: FakeOIDCAuthenticating = FakeOIDCAuthenticating(),
+        oauthAuthorizer: FakeOAuthAuthorizer = FakeOAuthAuthorizer(),
         userRepository: FakeUserRepository? = nil,
         displayNameCache: FakeAccountDisplayNameCaching? = nil,
         serverVersionCache: FakeServerVersionCaching? = nil,
@@ -33,7 +34,7 @@ struct ConnectionFormViewModelTests {
             oidcAuthenticator: oidcAuthenticator,
             oidcRedirectURI: URL(string: "viku://oidc-callback")!,
             oauthClient: OAuthClientConfiguration(
-                authorizer: FakeOAuthAuthorizer(),
+                authorizer: oauthAuthorizer,
                 clientID: "viku-ios",
                 redirectURI: URL(string: "vikunja-viku://oauth-callback")!,
             ),
@@ -139,6 +140,72 @@ struct ConnectionFormViewModelTests {
         #expect(stored.authMethod == .oauth)
         #expect(!stored.needsReauthentication)
         #expect(recovered.map(\.id) == [account.id])
+    }
+
+    @Test
+    func `failed renewal and browser cancellation keep the original session and skip recovery`() async throws {
+        let store = FakeAccountStore()
+        let account = try InstanceAccount(
+            displayName: "Home", baseURL: #require(URL(string: "https://tasks.example.com")),
+            authMethod: .oauth, needsReauthentication: true, userID: 1,
+        )
+        try await store.addAccount(account, token: "saved-session")
+        let factory = makeOAuthFactory()
+        let authorizer = FakeOAuthAuthorizer()
+        factory.authService.oauthResult = .failure(.server(message: #"{"message":"private detail"}"#, statusCode: 500))
+        var recovered: [InstanceAccount] = []
+        let viewModel = makeViewModel(
+            mode: .edit(account), store: store, factory: factory, oauthAuthorizer: authorizer,
+            onCredentialsStored: { recovered.append($0) },
+        )
+
+        await viewModel.beginReauthentication {}
+        #expect(await viewModel.preferredReauthentication() == nil)
+        viewModel.finishBrowserReauthentication()
+
+        #expect(viewModel.reauthenticationError ==
+            "Couldn't finish connecting after sign-in. Vikunja returned an error (HTTP 500). "
+            + "Try again. If it keeps happening, contact your server administrator.")
+        #expect(viewModel.browserCompletionFailure?.title == "Couldn't finish connecting.")
+        #expect(viewModel.browserCompletionFailure?.detail == "The server returned HTTP 500. Try again.")
+        #expect(viewModel.urlText == account.baseURL.absoluteString)
+
+        authorizer.error = .canceled
+        await viewModel.beginReauthentication {}
+        #expect(await viewModel.preferredReauthentication() == nil)
+        viewModel.finishBrowserReauthentication()
+
+        #expect(viewModel.reauthenticationError == nil)
+        #expect(viewModel.completedSignIn == nil)
+        #expect(store.accounts == [account])
+        #expect(try await store.token(forAccountID: account.id) == "saved-session")
+        #expect(try await store.activeAccount() == account)
+        #expect(recovered.isEmpty)
+    }
+
+    @Test
+    func `add connection keeps entered credentials after a forbidden password sign-in`() async {
+        let store = FakeAccountStore()
+        let factory = FakeInstanceClientFactory()
+        factory.authService.loginResult = .failure(
+            .server(message: #"{"message":"Sign-in is forbidden"}"#, statusCode: 403),
+        )
+        let viewModel = makeViewModel(mode: .create, store: store, factory: factory)
+        viewModel.displayName = "Home"
+        viewModel.urlText = "tasks.example.com"
+        viewModel.credentialMode = .password
+        viewModel.username = "taylor"
+        viewModel.password = "entered-password"
+
+        await viewModel.save()
+
+        #expect(viewModel.validationState == .failure(
+            "The server denied access. Ask your Vikunja administrator to check your permissions, then try again.",
+        ))
+        #expect(viewModel.urlText == "tasks.example.com")
+        #expect(viewModel.username == "taylor")
+        #expect(viewModel.password == "entered-password")
+        #expect(store.accounts.isEmpty)
     }
 
     @Test
@@ -1041,7 +1108,7 @@ struct ConnectionFormViewModelTests {
         await viewModel.signInWithOIDC(Self.oidcProvider)
         viewModel.finishSavePresentation()
 
-        #expect(viewModel.validationState == .failure("That server rejected the request."))
+        #expect(viewModel.validationState == .failure("The server rejected the sign-in request. Try signing in again."))
         #expect(viewModel.savedAccount == nil)
     }
 

@@ -1686,11 +1686,12 @@ coordinator for whichever address is typed. A form redesign only renders those
 properties and calls `signInWithOAuth()`.
 
 `ConnectionEditorCore.returnedFromOAuth` marks the point where the person is
-back from the instance's page with a valid code. Forms use it to show that the
-connection is being finished, and to tell a failure after signing in from one
-before it. Vikunja has no consent step: its page issues the code as soon as
-the person is signed in and never reports a refusal, so the app can only see
-that the browser session was dismissed (`OAuthAuthError.canceled`).
+back from the instance's page with a valid code. Connection forms use the shared
+`ConnectionErrorMessage` to explain failures based on their typed cause and
+whether the browser returned a code. HTTP failures can show their status without
+displaying response bodies. A dismissed browser returns the form to idle.
+Credential replacement and sync recovery begin only after successful
+authentication and identity verification.
 
 ## Fixed connection identity
 

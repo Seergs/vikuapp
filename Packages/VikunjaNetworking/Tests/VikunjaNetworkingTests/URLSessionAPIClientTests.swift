@@ -1940,22 +1940,24 @@ struct URLSessionAPIClientTests {
         #expect(requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer \(expected.accessToken)")
     }
 
-    @Test
-    func `login with oauth surfaces a rejected code as A server error`() async throws {
+    @Test(arguments: [false, true])
+    func `login with oauth identifies a rejected sign-in code`(v2: Bool) async throws {
         let (session, _) = MockURLProtocol.makeSession(
             statusCode: 400,
             body: #"{"code":17004,"message":"The authorization code is invalid or has already been used."}"#,
         )
         let baseURL = try #require(URL(string: "https://vikunja.example.com"))
         let apiClient = URLSessionAPIClient(baseURL: baseURL, session: session)
-        let service = VikunjaAuthService(client: apiClient, baseURL: baseURL)
+        let service: AuthServiceProtocol = v2
+            ? VikunjaAuthServiceV2(client: apiClient, baseURL: baseURL)
+            : VikunjaAuthService(client: apiClient, baseURL: baseURL)
         let request = try service.makeOAuthAuthorizationRequest(
             frontendURL: baseURL,
             clientID: "viku-ios",
             redirectURI: #require(URL(string: "vikunja-viku://oauth-callback")),
         )
 
-        await #expect(throws: VikunjaError.self) {
+        await #expect(throws: OAuthAuthError.rejectedAuthorizationCode) {
             _ = try await service.loginWithOAuth(code: "used-code", request: request)
         }
     }
@@ -2283,9 +2285,9 @@ struct URLSessionAPIClientTests {
         let service: AuthServiceProtocol = v2
             ? VikunjaAuthServiceV2(client: client, baseURL: baseURL)
             : VikunjaAuthService(client: client, baseURL: baseURL)
-        await #expect(throws: VikunjaError.server(
-            message: ConnectionIdentityError.userReadRequired.localizedDescription, statusCode: 403,
-        )) { _ = try await service.loginWithAPIToken("restricted-token") }
+        await #expect(throws: ConnectionIdentityError.userReadRequired) {
+            _ = try await service.loginWithAPIToken("restricted-token")
+        }
     }
 
     @Test

@@ -41,22 +41,29 @@ struct OIDCAuthCoordinatorTests {
         #expect(request.codeChallengeMethod == nil)
     }
 
-    @Test
-    func `recognizes appauth's user canceled error`() {
-        let error = NSError(domain: OIDGeneralErrorDomain, code: OIDErrorCode.userCanceledAuthorizationFlow.rawValue)
-
-        #expect(OIDCAuthCoordinator.isUserCanceled(error) == true)
+    @Test(arguments: [
+        (OIDErrorCode.userCanceledAuthorizationFlow, OIDCAuthError.canceled),
+        (.programCanceledAuthorizationFlow, .canceled),
+        (.browserOpenError, .presentationUnavailable),
+    ])
+    func `classifies browser presentation and cancellation errors`(
+        code: OIDErrorCode, expected: OIDCAuthError,
+    ) {
+        let error = NSError(domain: OIDGeneralErrorDomain, code: code.rawValue)
+        #expect(OIDCAuthCoordinator.authError(for: error) as? OIDCAuthError == expected)
     }
 
     @Test
-    func `does not treat other appauth errors as canceled`() {
-        let error = NSError(domain: OIDGeneralErrorDomain, code: OIDErrorCode.networkError.rawValue)
-
-        #expect(OIDCAuthCoordinator.isUserCanceled(error) == false)
+    func `preserves a transport failure reported by AppAuth`() {
+        let error = NSError(
+            domain: OIDGeneralErrorDomain, code: OIDErrorCode.networkError.rawValue,
+            userInfo: [NSUnderlyingErrorKey: URLError(.timedOut)],
+        )
+        #expect((OIDCAuthCoordinator.authError(for: error) as? URLError)?.code == .timedOut)
     }
 
     @Test
-    func `does not treat A nil error as canceled`() {
-        #expect(OIDCAuthCoordinator.isUserCanceled(nil) == false)
+    func `reports a missing code when AppAuth supplies no error`() {
+        #expect(OIDCAuthCoordinator.authError(for: nil) as? OIDCAuthError == .missingAuthorizationCode)
     }
 }

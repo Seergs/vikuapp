@@ -32,7 +32,7 @@ public final class VikunjaAuthServiceV2: AuthServiceProtocol {
     }
 
     public func loginWithAPIToken(_ token: String) async throws -> AuthSession {
-        let user = try await AuthenticatedUserReader.fetch(client: client, token: token, v2: true)
+        let user = try await AuthenticatedUserReader.fetch(client: client, token: token, v2: true, isAPIToken: true)
         return AuthSession(token: token, user: user)
     }
 

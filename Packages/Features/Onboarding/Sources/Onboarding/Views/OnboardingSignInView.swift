@@ -6,6 +6,7 @@ import VikuUI
 struct OnboardingSignInView: View {
     let host: String
     let serverInfo: VikunjaServerInfo
+    let isAddingConnection: Bool
     @Bindable var viewModel: InstanceSetupViewModel
     let onSignedIn: () -> Void
     let onVerificationNeeded: () -> Void
@@ -20,7 +21,7 @@ struct OnboardingSignInView: View {
     @State private var showsPassword = false
     @State private var revealsToken = false
     @State private var showsError = false
-    @State private var loading = LoadingPresentation(revealDelay: .zero)
+    @State private var loading = LoadingPresentation()
     @State private var submission: Submission?
     @State private var didFinish = false
     @State private var showsCredentialError = false
@@ -76,11 +77,6 @@ struct OnboardingSignInView: View {
                 advanceIfReady()
             }
         }
-        .onChange(of: isFinishingConnection) { _, finishing in
-            guard finishing else { return }
-            loading = LoadingPresentation(revealDelay: .zero)
-            loading.setLoading(true)
-        }
         .onAppear {
             viewModel.cancelTOTPChallenge()
             didFinish = false
@@ -104,9 +100,9 @@ struct OnboardingSignInView: View {
 
                 if let signInFailure {
                     OnboardingAuthErrorCard(
-                        title: signInFailure,
-                        detail: signInFailureDetail,
-                        severity: couldNotFinishConnection ? .warning : .error,
+                        title: browserCompletionFailure?.title ?? signInFailure,
+                        detail: browserCompletionFailure?.detail,
+                        severity: usesInstancePage && viewModel.returnedFromOAuth ? .warning : .error,
                     )
                     .id("onboarding.signInError")
                 }
@@ -169,47 +165,18 @@ struct OnboardingSignInView: View {
         viewModel.offersOAuth && !showsToken
     }
 
-    /// The person is back from the instance's page and the connection is
-    /// being finished.
-    private var isFinishingConnection: Bool {
-        submission == .oauth && viewModel.returnedFromOAuth
-    }
-
-    private var couldNotFinishConnection: Bool {
-        usesInstancePage && viewModel.returnedFromOAuth
-    }
-
     private var signInFailure: String? {
         guard !isBusy, showsError, case let .failure(message) = viewModel.validationState else { return nil }
-        if couldNotFinishConnection {
-            return String(localized: "We couldn’t finish connecting.", bundle: .module)
-        }
-        if showsRejectedAPIToken {
-            return String(localized: "This token is invalid or has expired.", bundle: .module)
-        }
         return message
     }
 
-    private var showsRejectedAPIToken: Bool {
-        showsToken && showsCredentialError && viewModel.rejectedAPIToken
-    }
-
-    private var signInFailureDetail: String? {
-        if couldNotFinishConnection {
-            return String(
-                localized: "You signed in fine, but \(host) didn’t respond at the end. Try again.",
-                bundle: .module,
-            )
-        }
-        if showsRejectedAPIToken {
-            return String(localized: "Create a new one in Vikunja.", bundle: .module)
-        }
-        guard showsCredentialError, !showsToken, viewModel.rejectedPassword else { return nil }
-        return String(localized: "If you forgot your password, reset it on your Vikunja website.", bundle: .module)
+    private var browserCompletionFailure: ConnectionErrorMessage.BrowserCompletion? {
+        isAddingConnection ? nil : viewModel.browserCompletionFailure
     }
 
     private var credentialFieldsHaveError: Bool {
         showsCredentialError && signInFailure != nil
+            && (showsToken ? viewModel.rejectedAPIToken : viewModel.rejectedPassword)
     }
 
     private var isBusy: Bool {
@@ -317,13 +284,13 @@ struct OnboardingSignInView: View {
     }
 
     private var instancePageActions: some View {
-        let isFinishing = viewModel.returnedFromOAuth && (loading.isVisible || didFinish)
+        let isFinishing = viewModel.returnedFromOAuth && loading.isVisible
         return VStack(spacing: VikuSpacing.xs) {
             OnboardingPrimaryButton(
                 title: isFinishing
                     ? Text("Finishing up…", bundle: .module)
                     : Text("Continue in Vikunja", bundle: .module),
-                isLoading: loading.isVisible || isFinishing,
+                isLoading: loading.isVisible,
             ) {
                 submit(.oauth)
             }
@@ -396,7 +363,7 @@ struct OnboardingSignInView: View {
         showsCredentialError = action == .credentials
         // Most of the time the instance's page covers this screen right away,
         // so the button only shows progress if opening it is slow.
-        loading = LoadingPresentation(revealDelay: action == .oauth ? .seconds(1) : .zero)
+        loading = LoadingPresentation()
         loading.setLoading(true)
         submission = action
     }

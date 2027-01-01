@@ -49,6 +49,32 @@ struct InstanceSetupViewModelTests {
     }
 
     @Test
+    func `a server error after browser sign-in keeps the chosen instance available for retry`() async throws {
+        let accountStore = FakeAccountStore()
+        let clientFactory = FakeInstanceClientFactory()
+        clientFactory.supportsOAuth = true
+        clientFactory.authService.oauthResult = .failure(
+            .server(message: #"{"message":"private detail"}"#, statusCode: 500),
+        )
+        let viewModel = makeViewModel(accountStore: accountStore, clientFactory: clientFactory)
+        let url = try #require(URL(string: "https://tasks.example.com"))
+        try viewModel.use(.init(info: clientFactory.result.get(), supportsOAuth: true), at: url)
+
+        await viewModel.signInWithOAuth()
+
+        #expect(viewModel.returnedFromOAuth)
+        #expect(viewModel.validationState == .failure(
+            "Couldn't finish connecting after sign-in. Vikunja returned an error (HTTP 500). "
+                + "Try again. If it keeps happening, contact your server administrator.",
+        ))
+        #expect(viewModel.browserCompletionFailure?.title == "Couldn't finish connecting.")
+        #expect(viewModel.browserCompletionFailure?.detail == "The server returned HTTP 500. Try again.")
+        #expect(viewModel.urlText == url.absoluteString)
+        #expect(viewModel.canSignInWithOAuth)
+        #expect(accountStore.accounts.isEmpty)
+    }
+
+    @Test
     func `a found server without its own sign-in page keeps the password form`() throws {
         let viewModel = makeViewModel()
         let info = VikunjaServerInfo(
@@ -196,18 +222,22 @@ struct InstanceSetupViewModelTests {
         clientFactory.authService.apiTokenError = .unauthorized
         await viewModel.saveConnection()
         #expect(viewModel.rejectedAPIToken)
-        #expect(viewModel.validationState == .failure("That server rejected the request."))
+        #expect(viewModel.validationState == .failure(
+            "This token is invalid or has expired. Create a new one in Vikunja.",
+        ))
 
         clientFactory.result = .failure(.unauthorized)
         await viewModel.saveConnection()
         #expect(!viewModel.rejectedAPIToken)
-        #expect(viewModel.validationState == .failure("That server rejected the request."))
+        #expect(viewModel.validationState == .failure("The server rejected the sign-in request. Try signing in again."))
 
         clientFactory.result = serverInfo
         clientFactory.authService.apiTokenError = .server(message: "Missing read permissions.", statusCode: 403)
         await viewModel.saveConnection()
         #expect(!viewModel.rejectedAPIToken)
-        #expect(viewModel.validationState == .failure("Missing read permissions."))
+        #expect(viewModel.validationState == .failure(
+            "The server denied access. Ask your Vikunja administrator to check your permissions, then try again.",
+        ))
         #expect(viewModel.savedAccount == nil)
     }
 
@@ -356,7 +386,9 @@ struct InstanceSetupViewModelTests {
 
         await viewModel.saveConnection()
 
-        #expect(viewModel.validationState == .failure("Incorrect username or password."))
+        #expect(viewModel.validationState == .failure(
+            "Incorrect username or password. If you forgot your password, reset it on your Vikunja website.",
+        ))
         #expect(viewModel.savedAccount == nil)
     }
 
@@ -403,7 +435,7 @@ struct InstanceSetupViewModelTests {
 
         await viewModel.signInWithOIDC(Self.oidcProvider)
 
-        #expect(viewModel.validationState == .failure("That server rejected the request."))
+        #expect(viewModel.validationState == .failure("The server rejected the sign-in request. Try signing in again."))
         #expect(viewModel.savedAccount == nil)
     }
 

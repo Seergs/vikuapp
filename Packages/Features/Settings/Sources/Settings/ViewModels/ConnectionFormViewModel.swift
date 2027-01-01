@@ -77,6 +77,11 @@ public final class ConnectionFormViewModel {
     private(set) var serverVersion: String?
     private(set) var maskedAPIToken: String?
     private(set) var reauthenticationError: String?
+    var browserCompletionFailure: ConnectionErrorMessage.BrowserCompletion? {
+        guard reauthenticationError != nil else { return nil }
+        return core.browserCompletionFailure
+    }
+
     var accountAvatar: CGImage? {
         avatarLoader.image
     }
@@ -436,7 +441,7 @@ public final class ConnectionFormViewModel {
         } catch is CancellationError {
             return nil
         } catch {
-            reauthenticationError = (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
+            reauthenticationError = ConnectionErrorMessage.resolve(error)
             return nil
         }
     }
@@ -468,7 +473,7 @@ public final class ConnectionFormViewModel {
         } catch is CancellationError {
             return nil
         } catch {
-            reauthenticationError = (error as? VikunjaError)?.displayMessage ?? error.localizedDescription
+            reauthenticationError = ConnectionErrorMessage.resolve(error)
             return nil
         }
     }

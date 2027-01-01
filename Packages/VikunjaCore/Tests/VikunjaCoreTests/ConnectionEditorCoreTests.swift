@@ -387,7 +387,9 @@ struct ConnectionEditorCoreTests {
 
         await core.signInWithOAuth()
 
-        #expect(core.phase == .failure(VikunjaError.offline.displayMessage))
+        #expect(core.phase == .failure(
+            "Couldn't finish connecting after sign-in. You're offline. Reconnect to the internet and try again.",
+        ))
         #expect(core.returnedFromOAuth)
         #expect(store.accounts.isEmpty)
 
@@ -463,7 +465,9 @@ struct ConnectionEditorCoreTests {
 
         await core.signInWithOAuth()
 
-        #expect(core.phase == .failure(ConnectionIdentityError.userChanged.localizedDescription))
+        #expect(core.phase == .failure(
+            "Couldn't finish connecting after sign-in. " + ConnectionIdentityError.userChanged.localizedDescription,
+        ))
         #expect(store.accounts == [account])
         #expect(store.tokens[account.id] == "original")
     }
@@ -524,7 +528,9 @@ struct ConnectionEditorCoreTests {
         } else {
             await core.save()
         }
-        #expect(core.phase == .failure(ConnectionIdentityError.userChanged.localizedDescription))
+        let message = ConnectionIdentityError.userChanged.localizedDescription
+        let expectedMessage = method == .oidc ? "Couldn't finish connecting after sign-in. " + message : message
+        #expect(core.phase == .failure(expectedMessage))
         #expect(store.accounts == [account])
         #expect(store.tokens[account.id] == "original")
         #expect(!notified)
@@ -614,8 +620,21 @@ struct ConnectionEditorCoreTests {
         #expect(store.accounts == [account])
     }
 
-    @Test(arguments: [VikunjaError.offline, .server(message: "User-read permission required", statusCode: 403)])
-    func `a failed candidate user lookup never creates an unverified connection`(error: VikunjaError) async {
+    @Test(arguments: [
+        (VikunjaError.offline, "You're offline. Reconnect to the internet and try again."),
+        (.timeout, "The request timed out. Check your connection and try again."),
+        (
+            .server(message: #"{"message":"private error"}"#, statusCode: 403),
+            "The server denied access. Ask your Vikunja administrator to check your permissions, then try again.",
+        ),
+        (
+            .server(message: #"{"message":"private error"}"#, statusCode: 500),
+            "Vikunja returned an error (HTTP 500). Try again. If it keeps happening, contact your server administrator.",
+        ),
+    ])
+    func `a failed candidate user lookup keeps inputs and shows actionable feedback`(
+        error: VikunjaError, message: String,
+    ) async {
         let store = FakeAccountStore()
         let factory = FakeInstanceClientFactory()
         factory.authService.apiError = error
@@ -624,7 +643,9 @@ struct ConnectionEditorCoreTests {
         core.urlText = "https://tasks.example.com"
         core.apiToken = "candidate"
         await core.save()
-        #expect(core.phase == .failure(error.displayMessage))
+        #expect(core.phase == .failure(message))
+        #expect(core.urlText == "https://tasks.example.com")
+        #expect(core.apiToken == "candidate")
         #expect(core.savedAccount == nil)
         #expect(store.accounts.isEmpty)
         #expect(store.tokens.isEmpty)

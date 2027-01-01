@@ -41,7 +41,16 @@ public final class ConnectionEditorCore {
     /// warning while it's on.
     public var allowInsecureConnection: Bool = false
 
-    public private(set) var phase: ConnectionEditorPhase = .idle
+    public private(set) var phase: ConnectionEditorPhase = .idle {
+        didSet {
+            if case .failure = phase {
+                return
+            }
+            browserCompletionFailure = nil
+        }
+    }
+
+    public private(set) var browserCompletionFailure: ConnectionErrorMessage.BrowserCompletion?
     /// The account `save()`/`signInWithOIDC(_:)` most recently persisted —
     /// distinct from `phase == .success`, which `testConnection()` also
     /// reports on a successful probe. Drives post-save navigation.
@@ -226,10 +235,8 @@ public final class ConnectionEditorCore {
             phase = .success
         } catch is CancellationError {
             phase = .idle
-        } catch let error as VikunjaError {
-            phase = .failure(Self.message(for: error))
         } catch {
-            phase = .failure(error.localizedDescription)
+            phase = .failure(ConnectionErrorMessage.resolve(error))
         }
     }
 
@@ -239,11 +246,15 @@ public final class ConnectionEditorCore {
     /// fill in first.
     public func signInWithOIDC(_ provider: OIDCProvider) async {
         guard canSignInWithOIDC else { return }
+        var returnedFromBrowser = false
         phase = .validating
         do {
             let baseURL = try validatedBaseURL()
             let snapshot = try await sessionSnapshot()
+            try Task.checkCancellation()
             let code = try await oidcAuthenticator.authenticate(provider: provider, redirectURI: oidcRedirectURI)
+            try Task.checkCancellation()
+            returnedFromBrowser = true
             let session = try await clientFactory.makeAuthService(baseURL: baseURL).loginWithOIDC(
                 provider: provider,
                 code: code,
@@ -258,14 +269,10 @@ public final class ConnectionEditorCore {
             // The user dismissed the browser session — back to idle, no error
             // banner for what isn't really a failure.
             phase = .idle
-        } catch let error as OIDCAuthError {
-            phase = .failure(Self.message(for: error))
         } catch is CancellationError {
             phase = .idle
-        } catch let error as VikunjaError {
-            phase = .failure(Self.message(for: error))
         } catch {
-            phase = .failure(error.localizedDescription)
+            failBrowserSignIn(error, returnedFromBrowser: returnedFromBrowser)
         }
     }
 
@@ -295,15 +302,18 @@ public final class ConnectionEditorCore {
         } catch OAuthAuthError.canceled {
             // Dismissing the sign-in page isn't a failure.
             phase = .idle
-        } catch let error as OAuthAuthError {
-            phase = .failure(Self.message(for: error))
         } catch is CancellationError {
             phase = .idle
-        } catch let error as VikunjaError {
-            phase = .failure(Self.message(for: error))
         } catch {
-            phase = .failure(error.localizedDescription)
+            failBrowserSignIn(error, returnedFromBrowser: returnedFromOAuth)
         }
+    }
+
+    private func failBrowserSignIn(_ error: Error, returnedFromBrowser: Bool) {
+        if returnedFromBrowser {
+            browserCompletionFailure = ConnectionErrorMessage.browserCompletion(error)
+        }
+        phase = .failure(ConnectionErrorMessage.resolve(error, finishingBrowserSignIn: returnedFromBrowser))
     }
 
     /// Probes the typed address and persists the connection with the
@@ -334,7 +344,11 @@ public final class ConnectionEditorCore {
                     session = try await clientFactory.makeAuthService(baseURL: baseURL).loginWithAPIToken(trimmedToken)
                 } catch VikunjaError.unauthorized {
                     rejectedAPIToken = true
-                    throw VikunjaError.unauthorized
+                    phase = .failure(String(
+                        localized: "This token is invalid or has expired. Create a new one in Vikunja.",
+                        bundle: .module,
+                    ))
+                    return
                 }
                 let account = try await storeAccount(
                     baseURL: baseURL, authMethod: .apiToken, session: session, snapshot: snapshot,
@@ -348,10 +362,8 @@ public final class ConnectionEditorCore {
             }
         } catch is CancellationError {
             phase = .idle
-        } catch let error as VikunjaError {
-            phase = .failure(Self.message(for: error))
         } catch {
-            phase = .failure(error.localizedDescription)
+            phase = .failure(ConnectionErrorMessage.resolve(error))
         }
     }
 
@@ -384,6 +396,7 @@ public final class ConnectionEditorCore {
         savedAccount = nil
         savedUser = nil
         didReplaceCredentials = false
+        returnedFromOAuth = false
         phase = .idle
     }
 
@@ -414,10 +427,8 @@ public final class ConnectionEditorCore {
                 await finish(account, user: session.user)
             } catch is CancellationError {
                 phase = .idle
-            } catch let error as VikunjaError {
-                phase = .failure(Self.message(for: error))
             } catch {
-                phase = .failure(error.localizedDescription)
+                phase = .failure(ConnectionErrorMessage.resolve(error))
             }
         case .awaitingTOTP:
             rejectedTOTP = submittedCode
@@ -425,9 +436,14 @@ public final class ConnectionEditorCore {
             phase = .idle
         case .failure(.unauthorized):
             rejectedPassword = true
-            phase = .failure(String(localized: "Incorrect username or password.", bundle: .module))
+            phase = .failure(String(
+                localized: """
+                Incorrect username or password. If you forgot your password, reset it on your Vikunja website.
+                """,
+                bundle: .module,
+            ))
         case let .failure(error):
-            phase = .failure(Self.message(for: error))
+            phase = .failure(ConnectionErrorMessage.resolve(error))
         case .idle, .authenticating:
             phase = .idle
         }
@@ -560,37 +576,5 @@ public final class ConnectionEditorCore {
 
     private var trimmedTOTP: String {
         totpPasscode.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func message(for error: OIDCAuthError) -> String {
-        switch error {
-        case .canceled:
-            "" // Handled by the caller before this is ever reached.
-        case .noPresentingViewController, .presentationUnavailable, .unsupportedPlatform:
-            "Couldn't open the sign-in page. Try again."
-        case .missingAuthorizationCode:
-            "Sign-in didn't complete. Make sure this app's redirect URI is allowed on your identity"
-                + " provider, then try again."
-        }
-    }
-
-    private static func message(for error: OAuthAuthError) -> String {
-        switch error {
-        case .canceled:
-            "" // Handled by the caller before this is ever reached.
-        case .presentationUnavailable:
-            String(localized: "Couldn't open your instance's sign-in page. Try again.", bundle: .module)
-        case .unsupportedServer:
-            String(
-                localized: "This instance doesn't offer signing in through its own page. Use an API token instead.",
-                bundle: .module,
-            )
-        case .stateMismatch, .missingAuthorizationCode:
-            String(localized: "Sign-in didn't finish. Try again.", bundle: .module)
-        }
-    }
-
-    private static func message(for error: VikunjaError) -> String {
-        error.displayMessage
     }
 }

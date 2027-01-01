@@ -51,8 +51,6 @@ struct LocalizationTests {
         ("You authorize Viku and come back here", "Autorizas a Viku y regresas aquí"),
         ("Viku never sees your password.", "Viku nunca ve tu contraseña."),
         ("Finishing up…", "Terminando de conectar…"),
-        ("We couldn’t finish connecting.", "No pudimos terminar de conectar."),
-        ("You signed in fine, but %@ didn’t respond at the end. Try again.", "Iniciaste sesión bien, pero %@ no respondió al final. Inténtalo de nuevo."),
         ("Connection protocol", "Protocolo de conexión"),
         ("Username or email", "Usuario o correo"),
         ("Log in", "Iniciar sesión"),
