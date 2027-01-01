@@ -7,6 +7,7 @@ struct TiptapConfiguration: Equatable {
     let placeholder: String
     let isEditable: Bool
     let bottomOcclusion: CGFloat
+    let brand: Color.Resolved
     let theme: [String: String]
 
     init(
@@ -23,6 +24,7 @@ struct TiptapConfiguration: Equatable {
         self.placeholder = placeholder ?? ""
         self.language = Bundle.module.preferredLocalizations.first ?? "en"
         self.editorLabel = String(localized: "Rich text editor", bundle: .module)
+        self.brand = palette.brand.resolve(in: environment)
 
         func cssColor(_ color: Color) -> String {
             let resolved = color.resolve(in: environment)

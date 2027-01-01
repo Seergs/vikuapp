@@ -91,6 +91,7 @@ struct TiptapWebView {
             settings.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "editorCopyCode")
             #if os(iOS)
             let webView = EditorWebView(frame: .zero, configuration: settings)
+            webView.tintColor = UIColor(cgColor: configuration.brand.cgColor)
             webView.observeKeyboard()
             webView.isOpaque = false
             webView.backgroundColor = .clear
@@ -112,6 +113,11 @@ struct TiptapWebView {
             loadImagePreview = view.loadImagePreview
             document = view.document
             animatesDocumentReplacement = view.animatesDocumentReplacement
+            #if os(iOS)
+            if configuration.brand != view.configuration.brand {
+                webView.tintColor = UIColor(cgColor: view.configuration.brand.cgColor)
+            }
+            #endif
             let themeChanged = configuration != view.configuration
             let becameEditable = !configuration.isEditable && view.configuration.isEditable
             configuration = view.configuration

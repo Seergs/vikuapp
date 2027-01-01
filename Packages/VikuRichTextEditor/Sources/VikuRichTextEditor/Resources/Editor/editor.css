@@ -20,6 +20,7 @@ body {
   overflow-wrap: anywhere;
 }
 .tiptap { flex: 1; min-inline-size: 0; outline: none; }
+.tiptap ::selection,
 .tiptap .format-selection {
   background-color: color-mix(in srgb, var(--brand) 30%, transparent);
 }
