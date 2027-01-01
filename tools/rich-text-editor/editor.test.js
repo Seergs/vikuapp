@@ -14,6 +14,7 @@ globalThis.cancelAnimationFrame = dom.window.cancelAnimationFrame.bind(dom.windo
 // ProseMirror only needs an event object for its normal paste pipeline here.
 globalThis.ClipboardEvent = dom.window.ClipboardEvent ?? dom.window.Event
 const { createEditor, imageInsertion, mountEditor } = await import('./src/editor.js')
+const { linkContext } = await import('./src/link.js')
 
 function editorFor(content) {
   const element = document.createElement('div')
@@ -1378,6 +1379,57 @@ test('links at a caret use literal display text and support editing and removal'
   } finally {
     editor.destroy()
     bridge.editor = null
+  }
+})
+
+test('typing at the edge of a link adds plain text and typing inside extends it', () => {
+  const link = '<a href="https://example.test">docs</a>'
+  const other = '<a href="https://example.org">more</a>'
+  for (const { name, html, at, text, linked, plain } of [
+    { name: 'end', html: `<p>${link}</p>`, at: 5, text: ', then', linked: ['docs'], plain: 'docs, then' },
+    { name: 'start of paragraph', html: `<p>${link}</p>`, at: 1, text: 'See ', linked: ['docs'], plain: 'See docs' },
+    { name: 'after text', html: `<p>See ${link}</p>`, at: 5, text: 'the ', linked: ['docs'], plain: 'See the docs' },
+    { name: 'inside', html: `<p>${link}</p>`, at: 3, text: 'XX', linked: ['doXXcs'], plain: 'doXXcs' },
+    { name: 'between links', html: `<p>${link}${other}</p>`, at: 5, text: ' ', linked: ['docs', 'more'], plain: 'docs more' },
+  ]) {
+    const editor = editorFor(html)
+    try {
+      editor.commands.setTextSelection(at)
+      for (const character of text) editor.view.dispatch(editor.state.tr.insertText(character))
+      const output = parse(editor.getHTML())
+      assert.deepEqual([...output.querySelectorAll('a')].map(a => a.textContent), linked, name)
+      assert.equal(output.body.textContent, plain, name)
+    } finally {
+      editor.destroy()
+    }
+  }
+})
+
+test('text after a link keeps other formatting, and the link stays editable from its edges', () => {
+  const editor = editorFor('<p><strong><a href="https://example.test">docs</a></strong></p>')
+  try {
+    for (const edge of [1, 5]) {
+      editor.commands.setTextSelection(edge)
+      assert.equal(linkContext(editor.state).mark?.attrs.href, 'https://example.test')
+    }
+    editor.view.dispatch(editor.state.tr.insertText('!'))
+    const output = parse(editor.getHTML())
+    assert.equal(output.querySelector('a').textContent, 'docs')
+    assert.equal([...output.querySelectorAll('strong')].map(node => node.textContent).join(''), 'docs!')
+  } finally {
+    editor.destroy()
+  }
+})
+
+test('a typed web address still becomes a link that ends at the space', () => {
+  const editor = editorFor('<p></p>')
+  try {
+    for (const character of 'example.com then') editor.view.dispatch(editor.state.tr.insertText(character))
+    const output = parse(editor.getHTML())
+    assert.equal(output.querySelector('a').textContent, 'example.com')
+    assert.equal(output.body.textContent, 'example.com then')
+  } finally {
+    editor.destroy()
   }
 })
 

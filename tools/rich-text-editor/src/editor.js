@@ -12,7 +12,7 @@ import { Color, TextStyle } from '@tiptap/extension-text-style'
 import { AttachmentImage } from './attachment-image.js'
 import { CopyableCodeBlock } from './code-block.js'
 import { canonicalLanguage } from './code-highlighter.js'
-import { applyLink, linkContext } from './link.js'
+import { applyLink, BoundedLink, linkContext } from './link.js'
 import { EditorTable, installTableControls, moveTableAxis } from './table.js'
 import { listItemType, outdent, toggleList } from './list.js'
 import {
@@ -73,8 +73,9 @@ export function createEditor(element, content, onUpdate = () => {}, imagePreview
       StarterKit.configure({
         blockquote: false,
         codeBlock: false,
-        link: { openOnClick: false, protocols: additionalLinkProtocols },
+        link: false,
       }),
+      BoundedLink.configure({ openOnClick: false, protocols: additionalLinkProtocols }),
       ReplyBlockquote,
       CopyableCodeBlock.configure({ codeControls }),
       FormatPanelSelection,
