@@ -4,6 +4,9 @@ import VikuDesignSystem
 import VikunjaCore
 @testable import VikuRichTextEditor
 import WebKit
+#if os(iOS)
+import UIKit
+#endif
 
 /// `.serialized`: every web view runs its own web content process. Loading them all at once
 /// starves a CI runner, and WebKit then delivers resize and focus events seconds late.
@@ -1276,7 +1279,12 @@ struct BundledEditorTests {
         const initialText = selectedText();
         const initialHTML = editor.getHTML();
         const highlight = editor.view.dom.querySelector('.format-selection');
-        const painted = highlight && getComputedStyle(highlight).backgroundColor !== 'rgba(0, 0, 0, 0)';
+        const reference = document.createElement('span');
+        reference.style.backgroundColor = 'color-mix(in srgb, var(--brand) 30%, transparent)';
+        document.body.append(reference);
+        const selectionColor = getComputedStyle(reference).backgroundColor;
+        reference.remove();
+        const painted = highlight && getComputedStyle(highlight).backgroundColor === selectionColor;
 
         bridge.execute('strike', 'format-selection');
         const updatedText = selectedText();
@@ -1295,9 +1303,29 @@ struct BundledEditorTests {
         ];
         const details = {checks, initialText, initialHTML, updatedText, updatedHTML};
         return checks.every(Boolean) ? 'verified' : JSON.stringify(details);
-        """, arguments: Self.configuration.arguments)
+        """, arguments: TiptapConfiguration(
+            palette: .terminal, environment: EnvironmentValues(), bodySize: 17, headingSize: 22,
+        ).arguments)
         #expect(result == "verified")
     }
+
+    #if os(iOS)
+    @Test
+    func `native selection tint follows the active palette`() {
+        let document = RichTextEditor.Document(html: "<p>Text to select</p>")
+        let events = EditorEvents()
+        let initial = Self.editor(document, events: events, palette: .standard)
+        let coordinator = initial.makeCoordinator()
+        let webView = coordinator.makeWebView()
+        defer { coordinator.detach(webView) }
+        let environment = EnvironmentValues()
+        #expect(webView.tintColor == UIColor(cgColor: VikuPalette.standard.brand.resolve(in: environment).cgColor))
+
+        let updated = Self.editor(document, events: events, palette: .terminal)
+        coordinator.update(webView, with: updated)
+        #expect(webView.tintColor == UIColor(cgColor: VikuPalette.terminal.brand.resolve(in: environment).cgColor))
+    }
+    #endif
 
     @Test
     func `format panel keeps a visible caret at the insertion point without focusing the editor`() async throws {
@@ -1366,10 +1394,11 @@ struct BundledEditorTests {
         loadImagePreview: RichTextEditor.ImagePreviewLoader? = nil,
         isEditable: Bool = true,
         hapticPresenter: HapticFeedbackPresenting = NoopHapticFeedback(),
+        palette: VikuPalette = .standard,
     ) -> TiptapWebView {
         TiptapWebView(
             configuration: TiptapConfiguration(
-                palette: .standard, environment: EnvironmentValues(), bodySize: 17, headingSize: 22,
+                palette: palette, environment: EnvironmentValues(), bodySize: 17, headingSize: 22,
                 isEditable: isEditable,
             ),
             command: command, finalizationRequest: finalizationRequest,
