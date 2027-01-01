@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feat/new-description-editor
+      - feat/undo-trash-integration
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
