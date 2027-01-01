@@ -1,0 +1,50 @@
+{
+  "$schema": "http://127.0.0.1:3477/api/v2/schemas/PaginatedTrashedProject.json",
+  "items": [
+    {
+      "id": 2,
+      "title": "Home",
+      "description": "",
+      "identifier": "",
+      "hex_color": "",
+      "parent_project_id": 0,
+      "owner": {
+        "id": 1,
+        "name": "",
+        "username": "tester",
+        "created": "2026-12-31T23:52:50Z",
+        "updated": "2026-12-31T23:52:50Z"
+      },
+      "is_archived": false,
+      "background_information": null,
+      "background_blur_hash": "",
+      "is_favorite": false,
+      "position": 131072,
+      "views": null,
+      "max_permission": null,
+      "is_shared": false,
+      "created": "2026-12-31T23:52:50Z",
+      "updated": "2026-12-31T23:52:50Z",
+      "deleted_at": "2026-12-31T23:52:50Z",
+      "deleted_by": {
+        "id": 1,
+        "name": "",
+        "username": "tester",
+        "created": "2026-12-31T23:52:50Z",
+        "updated": "2026-12-31T23:52:50Z"
+      },
+      "trashed_sub_projects": [
+        {
+          "id": 3,
+          "title": "Garden",
+          "parent_project_id": 2,
+          "depth": 1
+        }
+      ]
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "per_page": 50,
+  "total_pages": 1
+}
