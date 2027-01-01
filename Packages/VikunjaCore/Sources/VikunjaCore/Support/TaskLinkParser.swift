@@ -1,6 +1,6 @@
 import Foundation
 
-/// Recognizes links to a task in an instance's web app, such as
+/// Recognizes and writes links to a task in an instance's web app, such as
 /// `https://tasks.example.com/tasks/123`. Follows the web app's own rules, so
 /// both show the same links as tasks.
 public struct TaskLinkParser: Equatable, Sendable {
@@ -24,6 +24,18 @@ public struct TaskLinkParser: Equatable, Sendable {
     /// Whether `href` has the shape of a task link on any server.
     public static func looksLikeTaskLink(_ href: String) -> Bool {
         components(of: href).flatMap(taskPath) != nil
+    }
+
+    /// The address of a task in the web app at `baseURL`, which `taskID(in:)`
+    /// recognizes. `nil` when `baseURL` isn't a web address.
+    public static func link(toTaskID id: Int, on baseURL: URL) -> String? {
+        guard id > 0, var link = components(of: baseURL.absoluteString), link.host?.isEmpty == false else { return nil }
+        link.user = nil
+        link.password = nil
+        link.query = nil
+        link.fragment = nil
+        link.path = directory(link.path) + "tasks/\(id)"
+        return link.string
     }
 
     private static func components(of href: String) -> URLComponents? {
