@@ -705,6 +705,16 @@
         }
       }
     },
+    "View Mode" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo de vista"
+          }
+        }
+      }
+    },
     "priority.none" : {
       "extractionState" : "manual",
       "localizations" : {

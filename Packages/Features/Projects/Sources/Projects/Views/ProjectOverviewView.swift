@@ -141,7 +141,7 @@ struct ProjectOverviewView: View {
                 // conditional. Accepted as a platform limitation rather than
                 // chased further.
                 ToolbarItem(placement: .primaryAction) {
-                    DisplayModeSwitcher(selection: modeSelection)
+                    DisplayModePicker(selection: modeSelection)
                 }
                 .hidingSharedGlassBackground
             }
@@ -955,7 +955,7 @@ private struct SavedFilterQueryLine: View {
 /// The combined "..." overflow menu's contents: sort field, sort direction,
 /// then the project edit action — everything that used to be a separate
 /// sort-icon menu plus a standalone pencil button, freed up so the toolbar
-/// has room for `DisplayModeSwitcher`.
+/// has room for `DisplayModePicker`.
 private struct ProjectOverviewMenuContent: View {
     @Binding var sortField: TaskSort.Field
     @Binding var sortDirection: TaskSort.Direction
@@ -1057,16 +1057,9 @@ private struct ProjectOverviewMenuContent: View {
 }
 
 private extension ToolbarContent {
-    /// iOS 26 wraps every `ToolbarItem`'s content in a shared Liquid Glass
-    /// background the system draws automatically. That's the right look for
-    /// a plain icon or label, but `DisplayModeSwitcher` paints its own opaque
-    /// capsule in theme colors — the system's glass then composites over/
-    /// behind it and dilutes those colors toward a neutral glass tint. Only
-    /// visible on real-device compositing (the Simulator renders Liquid
-    /// Glass flatter) and only for this item: this toolbar's other items
-    /// (the nav title, the "..." menu icon) have no custom background of
-    /// their own to compete with the glass. Hiding the shared background
-    /// here lets this capsule render as drawn instead.
+    /// iOS 26 puts a shared Liquid Glass capsule behind every `ToolbarItem`.
+    /// `DisplayModePicker` is a segmented control that already draws its own
+    /// track, so the shared capsule would show up as a second background.
     @ToolbarContentBuilder
     var hidingSharedGlassBackground: some ToolbarContent {
         if #available(iOS 26, macOS 26, *) {
@@ -1077,91 +1070,25 @@ private extension ToolbarContent {
     }
 }
 
-/// A capsule-shaped List/Kanban switch: the selected side shows its icon and
-/// title on a raised background, the other collapses to just its icon —
-/// mirrors the product mockup's `ViewSwitcher` rather than a native
-/// `.pickerStyle(.segmented)`, which always renders every segment the same
-/// way and can't collapse the unselected one.
-private struct DisplayModeSwitcher: View {
+/// The native List/Kanban switch. Segments are icon-only so the control fits
+/// beside the "..." menu without taking height from the board; the titles are
+/// still what VoiceOver reads.
+private struct DisplayModePicker: View {
     @Binding var selection: ProjectDisplayMode
-    @Namespace private var namespace
-    @Environment(\.vikuPalette) private var palette
-
-    private struct Option {
-        let mode: ProjectDisplayMode
-        let title: String
-        let systemImage: String
-    }
-
-    private static let options: [Option] = [
-        Option(mode: .list, title: String(localized: "List", bundle: .module), systemImage: "list.bullet"),
-        Option(mode: .kanban, title: String(localized: "Kanban", bundle: .module), systemImage: "rectangle.split.3x1"),
-    ]
 
     var body: some View {
-        HStack(spacing: VikuSpacing.xxs) {
-            ForEach(Self.options, id: \.mode) { option in
-                segment(for: option)
-            }
-        }
-        .padding(VikuSpacing.xxs)
-        .background(palette.fieldBackground, in: Capsule())
-        // A toolbar item otherwise proposes a width tight enough to clip
-        // this view's `Text` down to its first letter — forces SwiftUI to
-        // lay it out, and the toolbar to size it, at its natural width.
-        .fixedSize()
-        // Scoped to this view's own layout (the sliding pill, the
-        // icon-only/icon+label collapse) rather than wrapping the
-        // `selection` write itself in `withAnimation` - that would also
-        // animate `ProjectOverviewView`'s List/KanbanBoardView swap one
-        // level up, which is what produced the nav-title flicker: SwiftUI
-        // tried to cross-fade two structurally unrelated view hierarchies
-        // under one bar.
-        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: selection)
-    }
-
-    private func segment(for option: Option) -> some View {
-        let isSelected = selection == option.mode
-        return Button {
-            selection = option.mode
+        Picker(selection: $selection) {
+            Image(systemName: "list.bullet")
+                .accessibilityLabel(Text("List", bundle: .module))
+                .tag(ProjectDisplayMode.list)
+            Image(systemName: "rectangle.split.3x1")
+                .accessibilityLabel(Text("Kanban", bundle: .module))
+                .tag(ProjectDisplayMode.kanban)
         } label: {
-            HStack(spacing: VikuSpacing.xs) {
-                Image(systemName: option.systemImage)
-                    .font(.system(size: 13, weight: .semibold))
-                // Always present (never inserted/removed) so SwiftUI
-                // interpolates its width and opacity as one continuous
-                // animation instead of popping it in/out, which is what read
-                // as laggy — an insert/remove transition doesn't blend with
-                // the sibling icon's position shifting at the same time.
-                Text(verbatim: option.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .frame(maxWidth: isSelected ? nil : 0, alignment: .leading)
-                    .opacity(isSelected ? 1 : 0)
-                    .clipped()
-            }
-            // `palette.textPrimary` rather than `Color.primary`: this view
-            // sits inside a `ToolbarItem`, and `Color.primary`'s hierarchical
-            // style gets an automatic vibrancy blend against iOS 26's Liquid
-            // Glass toolbar background, washing it out on real-device
-            // compositing for the custom dark themes (Solarized, Cyberpunk,
-            // Terminal, Vaporwave) — invisible in the Simulator, which
-            // renders Liquid Glass flatter. See `VikuPalette.textPrimary`.
-            .foregroundStyle(isSelected ? palette.textPrimary : palette.textTertiary)
-            .padding(.horizontal, isSelected ? VikuSpacing.sm + VikuSpacing.xxs : VikuSpacing.sm)
-            .padding(.vertical, VikuSpacing.xs + VikuSpacing.xxs)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(palette.cardBackground)
-                        .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
-                        .matchedGeometryEffect(id: "selection", in: namespace)
-                }
-            }
+            Text("View Mode", bundle: .module)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: option.title))
+        .pickerStyle(.segmented)
+        .fixedSize()
     }
 }
 
