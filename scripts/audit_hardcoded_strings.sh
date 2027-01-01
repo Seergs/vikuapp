@@ -1,21 +1,14 @@
 #!/usr/bin/env bash
 #
-# Audits feature packages, shared UI packages, and the Viku app target
-# for raw string literals that aren't going through a String Catalog yet (see
-# docs/LOCALIZATION_PLAN.md). Counts Text(", Button(", Label(", and
-# .navigationTitle(" call sites, per module.
+# Audits every local package and the Viku app target for user-facing string
+# literals that aren't going through a String Catalog yet (see
+# docs/LOCALIZATION_PLAN.md), and prints a count per module.
 #
-# A call site is considered "already migrated" and excluded if it:
-#   - passes `bundle: .module` AND whose literal is a key in that package's
-#     own `Localizable.xcstrings` (the String Catalog resolution the SPM
-#     package gotcha requires, see LOCALIZATION_PLAN.md's Phase 0 writeup).
-#     A key that only exists in a sibling module's catalog is still reported:
-#     it renders in English at runtime (see check_package_literals.py)
-#   - uses `Text(verbatim:)` (deliberately unlocalized caller-supplied text,
-#     see ARCHITECTURE.md §8)
-#   - for the `Viku` app target only (no `bundle: .module` there — `Bundle.main`
-#     is already correct): the literal's text is a key in
-#     `Viku/Localizable.xcstrings`, checked via `check_catalog_membership.py`.
+# check_package_literals.py decides what counts: it documents the calls it
+# looks at (SwiftUI titles, `String(localized:)`, toasts) and when each one is
+# considered localized. Packages need `bundle: .module`; the app target
+# doesn't, since `Bundle.main` is already correct there. `Text(verbatim:)` is
+# never reported (deliberately unlocalized text, see ARCHITECTURE.md §8).
 #
 # Usage:
 #   scripts/audit_hardcoded_strings.sh            # print counts per module
@@ -60,10 +53,13 @@ modules=(
     "Packages/VikuUI"
     "Packages/VikuRichTextEditor"
     "Packages/VikuWidgetKit"
+    "Packages/VikunjaCore"
+    "Packages/VikunjaPersistence"
+    "Packages/VikunjaNetworking"
+    "Packages/VikuAuth"
+    "Packages/VikuNavigation"
     "Viku"
 )
-
-pattern='\b(Text|Button|Label)\("|\.navigationTitle\("'
 
 total=0
 printf '%-28s %s\n' "Module" "Raw literals"
@@ -81,16 +77,14 @@ for module in "${modules[@]}"; do
         continue
     fi
 
+    # No `|| true`: a crash in the checker must fail the audit, not read as
+    # "no matches". Offending literals don't affect its exit status.
     if [[ "$module" == "Viku" ]]; then
-        matches="$(grep -rEn "$pattern" "$src_dir" --include='*.swift' \
-            | grep -v 'Text(verbatim:' \
-            | python3 "$repo_root/scripts/check_catalog_membership.py" "$repo_root/Viku/Localizable.xcstrings" \
-            || true)"
+        matches="$(python3 "$repo_root/scripts/check_package_literals.py" --main-bundle \
+            "$src_dir" "$src_dir/Localizable.xcstrings")"
     else
-        # A package call is localized only if it passes `bundle: .module` AND
-        # its key is in the package's own catalog (see check_package_literals.py).
         catalog="$(find "$src_dir" -name Localizable.xcstrings -print -quit)"
-        matches="$(python3 "$repo_root/scripts/check_package_literals.py" "$src_dir" "$catalog" || true)"
+        matches="$(python3 "$repo_root/scripts/check_package_literals.py" "$src_dir" "$catalog")"
     fi
 
     count=0

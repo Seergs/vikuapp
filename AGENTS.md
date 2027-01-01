@@ -151,8 +151,11 @@ behind each one.
   Caller-supplied or already-resolved text (dynamic data, a value handed in
   from another module) renders with `Text(verbatim:)` instead, never through
   the catalog. `scripts/audit_hardcoded_strings.sh --ci` enforces this as a
-  `lint`-job CI check: a new `Text(`/`Button(`/`Label(`/`.navigationTitle(`
-  literal without `bundle: .module` or `Text(verbatim:)` fails the build.
+  `lint`-job CI check: a literal passed to a SwiftUI title (`Text(`, `Button(`,
+  `Toggle(`, `.navigationTitle(`...) or `String(localized:)` without
+  `bundle: .module`, or whose key is missing from the module's catalog, fails the
+  build. So does any literal passed to a toast's `.show(`, which takes a plain
+  `String`: wrap it in `String(localized:bundle:)`.
 - **ViewModels take their dependency as a protocol via constructor injection**
   (e.g. `init(repository: TaskRepositoryProtocol)`), never a concrete networking
   class. A screen that needs several takes one protocol parameter each (e.g.
