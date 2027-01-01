@@ -99,10 +99,10 @@ public struct DuplicateTaskSheetView: View {
     private var copyOptions: some View {
         VStack(alignment: .leading, spacing: VikuSpacing.sm) {
             if viewModel.hasLabelsToCopy {
-                Toggle("Copy labels", isOn: $viewModel.copyLabels)
+                Toggle(String(localized: "Copy labels", bundle: .module), isOn: $viewModel.copyLabels)
             }
             if viewModel.hasRelationsToCopy {
-                Toggle("Copy relations", isOn: $viewModel.copyRelations)
+                Toggle(String(localized: "Copy relations", bundle: .module), isOn: $viewModel.copyRelations)
             }
         }
         .font(VikuFont.subheadline)
