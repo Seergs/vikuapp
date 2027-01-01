@@ -15,6 +15,7 @@ import SwiftUI
 public struct RichTextView: View {
     private let blocks: [RichTextBlock]
     private let baseFont: Font
+    private let taskLinks: [String: RichTextTaskLink]
     private let onTaskToggle: ((Int) -> Void)?
     private let onTextTap: (() -> Void)?
     private let taskTogglingEnabled: Bool
@@ -32,27 +33,33 @@ public struct RichTextView: View {
         )
     }
 
+    /// - Parameter taskLinks: the tasks to show in place of their URLs, by
+    ///   link target. Links without an entry show as they are.
     public init(
         blocks: [RichTextBlock], baseFont: Font = VikuFont.callout,
+        taskLinks: [String: RichTextTaskLink] = [:],
         taskTogglingEnabled: Bool = true,
         onTaskToggle: ((Int) -> Void)? = nil,
         onTextTap: (() -> Void)? = nil,
     ) {
         self.blocks = blocks
         self.baseFont = baseFont
+        self.taskLinks = taskLinks
         self.onTaskToggle = onTaskToggle
         self.onTextTap = onTextTap
         self.taskTogglingEnabled = taskTogglingEnabled
     }
 
     /// Whether this content includes text to tap. Without any, such as an
-    /// image that opens its own preview, callers need another way to edit.
+    /// image or a task link that opens on its own, callers need another way to
+    /// edit.
     public var hasTextTapTarget: Bool {
-        blocks.contains(where: \.hasTextTapTarget)
+        blocks.contains { $0.hasTextTapTarget(taskLinks: taskLinks) }
     }
 
     public var body: some View {
         RichTextBlocksView(blocks: blocks, baseFont: baseFont)
+            .environment(\.richTextTaskLinks, taskLinks)
             .environment(\.richTextTaskToggle, onTaskToggle)
             .environment(\.richTextTaskTogglingEnabled, taskTogglingEnabled)
             .modifier(RichTextEditGesture(onTextTap: onTextTap))
@@ -60,18 +67,20 @@ public struct RichTextView: View {
 }
 
 private extension RichTextBlock {
-    var hasTextTapTarget: Bool {
+    func hasTextTapTarget(taskLinks: [String: RichTextTaskLink]) -> Bool {
         switch self {
-        case .paragraph, .heading, .codeBlock:
+        case let .paragraph(runs):
+            runs.loneTaskLink(in: taskLinks) == nil
+        case .heading, .codeBlock:
             true
         case let .bulletList(items), let .orderedList(_, items):
-            items.contains { $0.content.contains(where: \.hasTextTapTarget) }
+            items.contains { $0.content.contains { $0.hasTextTapTarget(taskLinks: taskLinks) } }
         case let .taskList(items):
-            items.contains { $0.content.contains(where: \.hasTextTapTarget) }
+            items.contains { $0.content.contains { $0.hasTextTapTarget(taskLinks: taskLinks) } }
         case let .blockquote(blocks):
-            blocks.contains(where: \.hasTextTapTarget)
+            blocks.contains { $0.hasTextTapTarget(taskLinks: taskLinks) }
         case let .table(table):
-            table.rows.joined().contains { $0.content.contains(where: \.hasTextTapTarget) }
+            table.rows.joined().contains { $0.content.contains { $0.hasTextTapTarget(taskLinks: taskLinks) } }
         case .thematicBreak, .image:
             false
         }
@@ -79,6 +88,7 @@ private extension RichTextBlock {
 }
 
 private extension EnvironmentValues {
+    @Entry var richTextTaskLinks: [String: RichTextTaskLink] = [:]
     @Entry var richTextTaskToggle: ((Int) -> Void)?
     @Entry var richTextTaskTogglingEnabled = true
     /// How many bullet lists enclose the current content, so nested bullets
@@ -125,20 +135,16 @@ private struct RichTextBlockView: View {
     let baseFont: Font
 
     @Environment(\.vikuPalette) private var palette
+    @Environment(\.richTextTaskLinks) private var taskLinks
 
     var body: some View {
         switch block {
         case let .paragraph(runs):
-            Text(
-                RichTextInline.attributedString(
-                    runs,
-                    baseFont: baseFont,
-                    inlineCodeBackground: palette.fieldBackground,
-                    strikethroughText: palette.textTertiary,
-                ),
-            )
-            .font(baseFont)
-            .fixedSize(horizontal: false, vertical: true)
+            if let link = runs.loneTaskLink(in: taskLinks) {
+                RichTextTaskLinkPill(href: link.href, task: link.task, baseFont: baseFont)
+            } else {
+                paragraph(runs)
+            }
 
         case let .heading(level, runs):
             Text(
@@ -147,6 +153,7 @@ private struct RichTextBlockView: View {
                     baseFont: headingFont(level),
                     inlineCodeBackground: palette.fieldBackground,
                     strikethroughText: palette.textTertiary,
+                    taskLinks: taskLinks,
                 ),
             )
             .font(headingFont(level))
@@ -182,6 +189,20 @@ private struct RichTextBlockView: View {
         case let .table(table):
             RichTextTableView(table: table, baseFont: baseFont)
         }
+    }
+
+    private func paragraph(_ runs: [RichTextRun]) -> some View {
+        Text(
+            RichTextInline.attributedString(
+                runs,
+                baseFont: baseFont,
+                inlineCodeBackground: palette.fieldBackground,
+                strikethroughText: palette.textTertiary,
+                taskLinks: taskLinks,
+            ),
+        )
+        .font(baseFont)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func headingFont(_ level: Int) -> Font {
@@ -461,9 +482,14 @@ enum RichTextInline {
         baseFont: Font,
         inlineCodeBackground: Color,
         strikethroughText: Color,
+        taskLinks: [String: RichTextTaskLink] = [:],
     ) -> AttributedString {
         var result = AttributedString()
         for run in runs {
+            if let href = run.link, let task = run.taskLink(in: taskLinks) {
+                result.append(attributed(task, href: href, run: run, strikethroughText: strikethroughText))
+                continue
+            }
             result.append(attributed(
                 run,
                 baseFont: baseFont,
@@ -471,6 +497,37 @@ enum RichTextInline {
                 strikethroughText: strikethroughText,
             ))
         }
+        return result
+    }
+
+    /// A task link inside a sentence: its identifier and title in place of the
+    /// URL. A capsule can't wrap with the text around it.
+    private static func attributed(
+        _ task: RichTextTaskLink,
+        href: String,
+        run: RichTextRun,
+        strikethroughText: Color,
+    ) -> AttributedString {
+        var title = AttributedString(task.title)
+        if task.isDone {
+            title.strikethroughStyle = .single
+        }
+        var piece = AttributedString(task.identifier.map { $0 + "\u{00A0}" } ?? "")
+        piece.append(title)
+        if task.isDone {
+            // Strikethrough alone isn't announced by VoiceOver.
+            piece.append(AttributedString("\u{00A0}✓"))
+            piece.foregroundColor = strikethroughText
+        }
+        if run.styles.contains(.bold) {
+            piece.inlinePresentationIntent = .stronglyEmphasized
+        }
+        piece.link = URL(string: href.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        // The URL's run can carry the space that separates it from the text.
+        var result = AttributedString(run.text.prefix(while: \.isWhitespace))
+        result.append(piece)
+        result.append(AttributedString(String(run.text.reversed().prefix(while: \.isWhitespace).reversed())))
         return result
     }
 

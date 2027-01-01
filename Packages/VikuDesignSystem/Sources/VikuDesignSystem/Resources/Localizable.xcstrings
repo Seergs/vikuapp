@@ -441,6 +441,16 @@
           }
         }
       }
+    },
+    "Done" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completada"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
