@@ -132,12 +132,8 @@ public actor URLSessionAPIClient: APIClient {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
-        } catch let urlError as URLError where urlError.code == .notConnectedToInternet {
-            throw VikunjaError.offline
-        } catch let urlError as URLError where urlError.code == .timedOut {
-            throw VikunjaError.timeout
         } catch {
-            throw VikunjaError.network(error.localizedDescription)
+            throw Self.requestError(error)
         }
 
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -150,7 +146,7 @@ public actor URLSessionAPIClient: APIClient {
             statusCode: httpResponse.statusCode,
         )
 
-        try Self.checkPasswordLogin(path: endpoint.path, status: httpResponse.statusCode, data: data)
+        try Self.checkAuthentication(path: endpoint.path, status: httpResponse.statusCode, data: data)
 
         switch httpResponse.statusCode {
         case 200 ... 299:
@@ -173,8 +169,21 @@ public actor URLSessionAPIClient: APIClient {
         }
     }
 
-    /// Throws the specific reason when the server rejected a password sign-in.
-    private static func checkPasswordLogin(path: String, status: Int, data: Data) throws {
+    private static func requestError(_ error: Error) -> Error {
+        switch (error as? URLError)?.code {
+        case .cancelled where Task.isCancelled: CancellationError()
+        case .notConnectedToInternet: VikunjaError.offline
+        case .timedOut: VikunjaError.timeout
+        default: VikunjaError.network(error.localizedDescription)
+        }
+    }
+
+    /// Preserves structured login failures before formatting the response body for diagnostics.
+    private static func checkAuthentication(path: String, status: Int, data: Data) throws {
+        if status == 400, ["/api/v1/oauth/token", "/api/v2/oauth/token"].contains(path),
+           errorCode(from: data) == 17004 {
+            throw OAuthAuthError.rejectedAuthorizationCode
+        }
         guard ["/api/v1/login", "/api/v2/login"].contains(path), status == 403 || status == 412 else { return }
         switch errorCode(from: data) {
         case 1011: throw VikunjaError.unauthorized

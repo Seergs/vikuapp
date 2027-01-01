@@ -1,6 +1,146 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Couldn't finish connecting." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No pudimos terminar de conectar."
+          }
+        }
+      }
+    },
+    "The server returned HTTP %lld. Try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor devolvió HTTP %lld. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Access denied. Ask your Vikunja administrator to check your permissions." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acceso denegado. Pide a quien administra Vikunja que revise tus permisos."
+          }
+        }
+      }
+    },
+    "Couldn't finish connecting after sign-in. %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No pudimos terminar de conectar después de iniciar sesión. %@"
+          }
+        }
+      }
+    },
+    "You're offline. Reconnect to the internet and try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tienes conexión. Vuelve a conectarte a internet e inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "The server rejected the sign-in request. Try signing in again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor rechazó la solicitud de inicio de sesión. Intenta iniciar sesión de nuevo."
+          }
+        }
+      }
+    },
+    "The server denied access. Ask your Vikunja administrator to check your permissions, then try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor denegó el acceso. Pide a quien administra Vikunja que revise tus permisos y vuelve a intentarlo."
+          }
+        }
+      }
+    },
+    "Vikunja returned an error (HTTP %lld). Try again. If it keeps happening, contact your server administrator." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vikunja devolvió un error (HTTP %lld). Inténtalo de nuevo. Si el problema continúa, contacta con quien administra el servidor."
+          }
+        }
+      }
+    },
+    "Vikunja sent an unexpected response. Try again. If it keeps happening, contact your server administrator." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vikunja envió una respuesta inesperada. Inténtalo de nuevo. Si el problema continúa, contacta con quien administra el servidor."
+          }
+        }
+      }
+    },
+    "Couldn't connect to Vikunja. Try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No pudimos conectar con Vikunja. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Couldn't open the sign-in page. Try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No pudimos abrir la página de inicio de sesión. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "Sign-in didn't finish. Ask your administrator to check the sign-in provider settings, then try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se completó el inicio de sesión. Pide a quien administra el servidor que revise la configuración del proveedor de identidad y vuelve a intentarlo."
+          }
+        }
+      }
+    },
+    "This token is invalid or has expired. Create a new one in Vikunja." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este token no es válido o ha expirado. Crea uno nuevo en Vikunja."
+          }
+        }
+      }
+    },
+    "The sign-in code is invalid or has expired. Sign in again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código de inicio de sesión no es válido o ha expirado. Inicia sesión de nuevo."
+          }
+        }
+      }
+    },
     "This account is disabled. Contact your Vikunja server administrator." : {
       "localizations" : {
         "es" : {
@@ -343,12 +483,12 @@
         }
       }
     },
-    "Incorrect username or password." : {
+    "Incorrect username or password. If you forgot your password, reset it on your Vikunja website." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usuario o contraseña incorrectos."
+            "value" : "El usuario o la contraseña son incorrectos. Si olvidaste tu contraseña, restablécela en tu sitio web de Vikunja."
           }
         }
       }

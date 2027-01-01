@@ -36,4 +36,6 @@ public enum OAuthAuthError: Error, Sendable, Equatable {
     /// The callback carried no authorization code, or went somewhere other
     /// than the redirect URI this attempt asked for.
     case missingAuthorizationCode
+    /// Vikunja rejected the code during the token exchange.
+    case rejectedAuthorizationCode
 }

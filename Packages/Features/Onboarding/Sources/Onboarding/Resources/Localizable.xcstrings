@@ -161,26 +161,6 @@
         }
       }
     },
-    "We couldn’t finish connecting." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No pudimos terminar de conectar."
-          }
-        }
-      }
-    },
-    "You signed in fine, but %@ didn’t respond at the end. Try again." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Iniciaste sesión bien, pero %@ no respondió al final. Inténtalo de nuevo."
-          }
-        }
-      }
-    },
     "Copy a six-digit code and try again." : {
       "localizations" : {
         "es" : {
@@ -207,26 +187,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No es la opción recomendada"
-          }
-        }
-      }
-    },
-    "Create a new one in Vikunja." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crea uno nuevo en Vikunja."
-          }
-        }
-      }
-    },
-    "This token is invalid or has expired." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este token no es válido o ya venció."
           }
         }
       }
@@ -357,16 +317,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Verificación en dos pasos"
-          }
-        }
-      }
-    },
-    "If you forgot your password, reset it on your Vikunja website.": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Si no recuerdas tu contraseña, restablécela desde la web de Vikunja."
           }
         }
       }

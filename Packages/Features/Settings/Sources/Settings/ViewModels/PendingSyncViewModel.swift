@@ -12,7 +12,7 @@ public final class PendingSyncViewModel {
     public private(set) var operations: [PendingSyncOperation] = []
     public private(set) var loadState: ScreenLoadState<Void> = .idle
     private(set) var presentation = PendingSyncPresentation()
-    let loadingIndicator = PendingSyncLoadingIndicator()
+    let loadingIndicator: PendingSyncLoadingIndicator
     let reloadIndicator = PendingSyncLoadingIndicator()
     let syncIndicator = PendingSyncLoadingIndicator()
 
@@ -28,7 +28,7 @@ public final class PendingSyncViewModel {
     public private(set) var recoveryBuckets: [KanbanCreationBucket] = []
     var recoveryOperation: PendingSyncOperation?
 
-    public init(
+    public convenience init(
         provider: PendingSyncOperationsProviding,
         accountID: UUID,
         toastPresenter: ToastPresenting,
@@ -36,6 +36,23 @@ public final class PendingSyncViewModel {
         accountReloader: AccountReloading? = nil,
         syncTrigger: SyncTriggering? = nil,
     ) {
+        self.init(
+            provider: provider, accountID: accountID, toastPresenter: toastPresenter,
+            creationRecovery: creationRecovery, accountReloader: accountReloader, syncTrigger: syncTrigger,
+            loadingIndicator: PendingSyncLoadingIndicator(),
+        )
+    }
+
+    init(
+        provider: PendingSyncOperationsProviding,
+        accountID: UUID,
+        toastPresenter: ToastPresenting,
+        creationRecovery: KanbanCreationRecovering? = nil,
+        accountReloader: AccountReloading? = nil,
+        syncTrigger: SyncTriggering? = nil,
+        loadingIndicator: PendingSyncLoadingIndicator,
+    ) {
+        self.loadingIndicator = loadingIndicator
         self.provider = provider
         self.accountID = accountID
         self.toastPresenter = toastPresenter

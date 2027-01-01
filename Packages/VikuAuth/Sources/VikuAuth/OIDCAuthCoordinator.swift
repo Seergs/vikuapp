@@ -37,10 +37,8 @@ public final class OIDCAuthCoordinator: OIDCAuthenticating {
                 self?.currentSession = nil
                 if let code = response?.authorizationCode {
                     continuation.resume(returning: code)
-                } else if Self.isUserCanceled(error) {
-                    continuation.resume(throwing: OIDCAuthError.canceled)
                 } else {
-                    continuation.resume(throwing: error ?? OIDCAuthError.missingAuthorizationCode)
+                    continuation.resume(throwing: Self.authError(for: error))
                 }
             }
         }
@@ -69,13 +67,23 @@ public final class OIDCAuthCoordinator: OIDCAuthenticating {
     }
     #endif
 
-    /// Whether `error` is AppAuth's own "user tapped Cancel in the browser
-    /// session" signal, as opposed to a real failure (network, malformed
-    /// response, the provider itself rejecting the request).
-    nonisolated static func isUserCanceled(_ error: Error?) -> Bool {
-        guard let error = error as? NSError else { return false }
-        return error.domain == OIDGeneralErrorDomain
-            && error.code == OIDErrorCode.userCanceledAuthorizationFlow.rawValue
+    nonisolated static func authError(for error: Error?) -> Error {
+        guard let error else { return OIDCAuthError.missingAuthorizationCode }
+        let nsError = error as NSError
+        guard nsError.domain == OIDGeneralErrorDomain else { return error }
+        switch OIDErrorCode(rawValue: nsError.code) {
+        case .userCanceledAuthorizationFlow, .programCanceledAuthorizationFlow:
+            return OIDCAuthError.canceled
+        case .browserOpenError:
+            return OIDCAuthError.presentationUnavailable
+        case .networkError:
+            if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? URLError {
+                return underlying
+            }
+            return VikunjaError.network("")
+        default:
+            return error
+        }
     }
 
     /// Pulled out of `authenticate` so it's testable without UIKit —

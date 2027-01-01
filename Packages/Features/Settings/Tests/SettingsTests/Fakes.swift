@@ -166,10 +166,14 @@ final class FakeOIDCAuthenticating: OIDCAuthenticating, @unchecked Sendable {
     }
 }
 
-/// Answers every sign-in page with a callback carrying a code and the
-/// `FakeAuthService` request's state.
+/// Answers with a code and the request's state unless a browser error is set.
 final class FakeOAuthAuthorizer: OAuthAuthorizing, @unchecked Sendable {
+    var error: OAuthAuthError?
+
     func authorize(url _: URL, callbackScheme: String) async throws -> URL {
+        if let error {
+            throw error
+        }
         guard let callback = URL(string: "\(callbackScheme)://oauth-callback?code=the-code&state=state") else {
             throw OAuthAuthError.missingAuthorizationCode
         }
