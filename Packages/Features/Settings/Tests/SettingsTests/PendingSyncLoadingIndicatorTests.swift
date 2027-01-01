@@ -229,11 +229,14 @@ struct PendingSyncLoadingIndicatorTests {
     @Test(arguments: [false, true])
     func `the ViewModel publishes empty data or an error without waiting for presentation`(_ failed: Bool) async {
         let provider = ControlledLoadingQueue()
+        let clock = IndicatorTestClock()
         let model = PendingSyncViewModel(
             provider: provider, accountID: UUID(), toastPresenter: FakeToastPresenter(),
+            loadingIndicator: clock.makeIndicator(),
         )
         let observation = Task { await model.observe() }
         await provider.waitUntilAttached()
+        await clock.waitForSleeps(1)
         #expect(model.loadState.isLoading)
         if failed {
             provider.fail()
@@ -244,6 +247,7 @@ struct PendingSyncLoadingIndicatorTests {
         #expect(failed ? model.loadState.failureMessage != nil : model.loadState.isLoaded)
         #expect(model.operations.isEmpty)
         #expect(!model.loadingIndicator.isVisible)
+        clock.advance(by: .seconds(1))
     }
 
     @Test
