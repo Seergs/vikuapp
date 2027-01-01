@@ -25,6 +25,21 @@ struct TaskDTOTests {
         #expect(task.labels.first?.title == "home")
     }
 
+    @Test(arguments: [
+        ("VIKU-367", "VIKU-367"),
+        ("#12", "#12"),
+        ("-12", "#12"),
+        ("", nil),
+        (nil, nil),
+    ] as [(String?, String?)])
+    func `maps the identifier people know the task by`(reported: String?, expected: String?) throws {
+        var dto = try loadTaskDTO()
+        dto.identifier = reported
+        dto.index = 12
+
+        #expect(TaskMapper.toDomain(dto).identifier == expected)
+    }
+
     @Test
     func `maps reminders to domain model`() throws {
         let dto = try loadTaskDTO()
