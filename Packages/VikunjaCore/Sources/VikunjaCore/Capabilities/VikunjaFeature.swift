@@ -17,4 +17,8 @@ public enum VikunjaFeature: Hashable, Sendable {
     /// `.apiV2`, derived from `VikunjaServerInfo.version`, since `/info`
     /// doesn't report it.
     case oauthServer
+    /// Whether deleted tasks and projects go to a trash they can be restored
+    /// from, available from server version 2.8.0 onward. Like `.apiV2`,
+    /// derived from `VikunjaServerInfo.version`.
+    case trash
 }
