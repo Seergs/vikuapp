@@ -328,6 +328,7 @@ public struct TaskDetailView: View {
                     checkImageUpload: viewModel.checkDescriptionImageUpload,
                     uploadImage: viewModel.uploadDescriptionImage,
                     hapticPresenter: viewModel.hapticPresenter,
+                    taskLinkPicker: viewModel.makeTaskLinkPickerViewModel(),
                     onSave: { draft, originalHTML in
                         try await viewModel.saveDescriptionEdit(draft, replacing: originalHTML, for: session.taskID)
                     },

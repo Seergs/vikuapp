@@ -14,6 +14,8 @@ struct EditDescriptionSheet: View {
     let checkImageUpload: () async throws -> Void
     let uploadImage: (PickedFile) async throws -> String
     let hapticPresenter: HapticFeedbackPresenting
+    /// `nil` offers no task search for links.
+    @State var taskLinkPicker: TaskLinkPickerViewModel?
     let onSave: (TaskDescriptionDraft, String?) async throws -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -390,6 +392,16 @@ struct EditDescriptionSheet: View {
         return { try await inlineImageLoader.imageData(for: $0, variant: .display) }
     }
 
+    private var linkPicker: RichTextEditor.LinkPicker? {
+        taskLinkPicker.map { viewModel in
+            RichTextEditor.LinkPicker(
+                title: String(localized: "Search Tasks", bundle: .module), systemImage: "magnifyingglass",
+            ) {
+                TaskLinkPicker(viewModel: viewModel)
+            }
+        }
+    }
+
     private var editorContent: some View {
         let isReplacing = session.phase == .replacingDescription
         let isReady = session.phase == .ready && !loading.isVisible
@@ -406,6 +418,7 @@ struct EditDescriptionSheet: View {
                     imageInsertion: imageInsertion,
                     finalizationRequest: finalization?.id,
                     imageMenu: AnyView(AttachmentSourceActions(onSelect: chooseImage)),
+                    linkPicker: linkPicker,
                     hapticPresenter: hapticPresenter,
                     onEvent: receiveEditorEvent,
                 )
