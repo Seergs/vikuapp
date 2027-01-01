@@ -23,7 +23,7 @@ public struct DueDatePickerSheet: View {
         NavigationStack {
             ScrollView {
                 VStack {
-                    DatePicker("Due date", selection: $date)
+                    DatePicker(String(localized: "Due Date", bundle: .module), selection: $date)
                         .datePickerStyle(.graphical)
                         .labelsHidden()
                         .accessibilityIdentifier("dueDate.calendar")
