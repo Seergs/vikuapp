@@ -7,6 +7,10 @@ import Foundation
 public protocol InstanceClientFactoryProtocol: Sendable {
     func makeCapabilityProvider(baseURL: URL) -> CapabilityProvider
 
+    /// - Parameter versionMemory: where the server's version is remembered, so
+    ///   `.trash` can still be answered offline.
+    func makeCapabilityProvider(baseURL: URL, versionMemory: ServerVersionMemory) -> CapabilityProvider
+
     /// Builds a service for logging in against `baseURL` — no `tokenProvider`,
     /// since login itself is what produces the credential.
     func makeAuthService(baseURL: URL) -> AuthServiceProtocol
@@ -76,6 +80,10 @@ public protocol InstanceClientFactoryProtocol: Sendable {
 }
 
 public extension InstanceClientFactoryProtocol {
+    func makeCapabilityProvider(baseURL: URL, versionMemory _: ServerVersionMemory) -> CapabilityProvider {
+        makeCapabilityProvider(baseURL: baseURL)
+    }
+
     func makeUserAvatarRepository(
         baseURL _: URL,
         tokenProvider _: @escaping @Sendable () async throws -> String?,

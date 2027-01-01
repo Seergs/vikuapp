@@ -12,6 +12,10 @@ public struct VikunjaInstanceClientFactory: InstanceClientFactoryProtocol {
         VikunjaCapabilityProvider(client: URLSessionAPIClient(baseURL: baseURL))
     }
 
+    public func makeCapabilityProvider(baseURL: URL, versionMemory: ServerVersionMemory) -> CapabilityProvider {
+        VikunjaCapabilityProvider(client: URLSessionAPIClient(baseURL: baseURL), versionMemory: versionMemory)
+    }
+
     public func makeAuthService(baseURL: URL) -> AuthServiceProtocol {
         let client = URLSessionAPIClient(baseURL: baseURL)
         return VikunjaAuthServiceSwitch(
