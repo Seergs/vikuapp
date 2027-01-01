@@ -115,6 +115,9 @@ final class AppContainer {
     /// shown instantly on the Connections screen before each account's own
     /// probe resolves. See `ServerVersionStore`.
     let serverVersionStore: ServerVersionCaching
+    /// On-device cache of each account's web address, for recognizing task
+    /// links. See `FrontendURLStore`.
+    private let frontendURLStore: FrontendURLStore
     /// On-device storage of the project or saved filter pinned as the Home
     /// tab's content, backing Settings' "Home Screen" row. Unlike
     /// `defaultProjectStore`, this one has no server-side value to
@@ -256,6 +259,7 @@ final class AppContainer {
         self.homeSelectionStore = HomeSelectionStore(defaults: defaults)
         self.appIconBadgeCenter = AppIconBadgeCenter(defaults: defaults, sharedPreference: appIconBadgePreference)
         self.serverVersionStore = ServerVersionStore(defaults: defaults)
+        self.frontendURLStore = FrontendURLStore(defaults: defaults)
         self.taskSortStore = TaskSortCenter(defaults: defaults)
         self.todayFavoritesPreference = TodayFavoritesSettings(defaults: defaults)
         self.whatsNewSeenVersionStore = WhatsNewSeenVersionStore(defaults: defaults)
@@ -652,6 +656,11 @@ final class AppContainer {
             commentConflictResolver: commentConflictResolver(for: account),
             descriptionDraftRepository: repository,
             instanceURL: account.baseURL,
+            linkedTaskRepository: repository,
+            frontendURLProvider: AccountFrontendURL(
+                store: frontendURLStore, accountID: account.id,
+                capabilityProvider: clientFactory.makeCapabilityProvider(baseURL: account.baseURL),
+            ),
         )
     }
 
@@ -1108,7 +1117,7 @@ final class AppContainer {
     private func offlineTaskRepository(
         for account: InstanceAccount,
     ) -> any TaskRepositoryProtocol & TaskBulkUpdateRepositoryProtocol & TaskSearchRepositoryProtocol
-        & TaskDescriptionDraftRepositoryProtocol {
+        & TaskDescriptionDraftRepositoryProtocol & LinkedTaskRepositoryProtocol {
         OfflineTaskRepository(localStore: localStore, accountID: account.id, syncRequester: accountSync(for: account))
     }
 

@@ -170,7 +170,13 @@ public final class TaskDetailViewModel {
     let commentConflictResolver: TaskCommentConflictResolving?
     /// Conflicted edits of this task's comments, by comment.
     var commentConflicts: [EntityID: TaskCommentConflictReference] = [:]
-    private let instanceURL: URL?
+    let instanceURL: URL?
+    let linkedTaskRepository: LinkedTaskRepositoryProtocol?
+    let frontendURLProvider: FrontendURLProviding?
+    /// The tasks linked from the description and comments, by link target.
+    var linkedTasks: [String: LinkedTask] = [:]
+    /// Keeps a slower, earlier read from replacing a newer one.
+    @ObservationIgnored var taskLinksReadToken = 0
     private let descriptionDraftRepository: TaskDescriptionDraftRepositoryProtocol?
 
     /// Bumped at the start of every operation that will eventually write
@@ -240,6 +246,8 @@ public final class TaskDetailViewModel {
         commentConflictResolver: TaskCommentConflictResolving? = nil,
         descriptionDraftRepository: TaskDescriptionDraftRepositoryProtocol? = nil,
         instanceURL: URL? = nil,
+        linkedTaskRepository: LinkedTaskRepositoryProtocol? = nil,
+        frontendURLProvider: FrontendURLProviding? = nil,
     ) {
         self.synchronization = LocalScreenSync(
             trigger: syncTrigger, localData: localData, toastPresenter: toastPresenter,
@@ -264,6 +272,8 @@ public final class TaskDetailViewModel {
         self.commentConflictResolver = commentConflictResolver
         self.descriptionDraftRepository = descriptionDraftRepository
         self.instanceURL = instanceURL
+        self.linkedTaskRepository = linkedTaskRepository
+        self.frontendURLProvider = frontendURLProvider
     }
 
     public func load() async {
@@ -1270,6 +1280,7 @@ public final class TaskDetailViewModel {
         await synchronization.observe {
             await load()
             await loadComments()
+            await refreshTaskLinks()
             // Offline shows no retry button, so the next local change (such
             // as the sync that runs on reconnect) refreshes the list instead.
             if attachmentsAreOffline, !isRefreshingAttachments {

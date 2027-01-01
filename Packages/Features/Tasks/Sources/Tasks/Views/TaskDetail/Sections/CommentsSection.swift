@@ -101,6 +101,7 @@ struct CommentsSection: View {
                     comment: item.comment,
                     isOwn: viewModel.isOwnComment(item.comment),
                     conflict: conflict?.conflict,
+                    taskLinks: viewModel.taskLinks,
                     onReviewConflict: { conflict.map(onReviewConflict) },
                     onCopy: copy,
                     onEdit: { beginEditing(item.comment) },
@@ -178,6 +179,7 @@ private struct CommentRow: View {
     let comment: TaskComment
     let isOwn: Bool
     let conflict: TaskCommentConflict?
+    let taskLinks: [String: RichTextTaskLink]
     let onReviewConflict: () -> Void
     let onCopy: (String) -> Void
     let onEdit: () -> Void
@@ -210,7 +212,7 @@ private struct CommentRow: View {
 
             VStack(alignment: .leading, spacing: VikuSpacing.xxs) {
                 CommentHeader(comment: comment, isOwn: isOwn)
-                RichTextView(blocks: blocks, baseFont: VikuFont.subheadline)
+                RichTextView(blocks: blocks, baseFont: VikuFont.subheadline, taskLinks: taskLinks)
                     .foregroundStyle(palette.textSecondary)
                 if let conflict {
                     CommentConflictNotice(conflict: conflict, onReview: onReviewConflict)
