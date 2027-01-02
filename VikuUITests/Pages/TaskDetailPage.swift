@@ -23,9 +23,9 @@ struct TaskDetailPage {
         let priorityRow = app.buttons["taskDetail.priority"]
         XCTAssertTrue(priorityRow.waitForExistence(timeout: 5), file: file, line: line)
         XCTAssertEqual(priorityRow.value as? String, priority, file: file, line: line)
-        let label = app.staticTexts["taskDetail.label.remote.1"]
-        XCTAssertTrue(label.waitForExistence(timeout: 5), file: file, line: line)
-        XCTAssertEqual(label.label, "UI Test Navigation", file: file, line: line)
+        let labels = app.buttons["taskDetail.labels"]
+        XCTAssertTrue(labels.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertEqual(labels.value as? String, "UI Test Navigation", file: file, line: line)
     }
 
     /// Edits the title in place and commits it with the toolbar checkmark.

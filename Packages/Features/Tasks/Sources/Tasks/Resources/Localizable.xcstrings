@@ -493,22 +493,6 @@
         }
       }
     },
-    "Manage": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manage"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gestionar"
-          }
-        }
-      }
-    },
     "This task has conflicting changes": {
       "localizations": {
         "en": {
@@ -1071,16 +1055,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Estás sin conexión. Puede haber comentarios que aún no hayas descargado."
-          }
-        }
-      }
-    },
-    "Add": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Agregar"
           }
         }
       }

@@ -79,7 +79,6 @@ struct LocalizationTests {
         ("Add labels…", "Agregar etiquetas…"),
         ("Subtasks", "Subtareas"),
         ("Relations", "Relaciones"),
-        ("Add", "Agregar"),
         ("No relations with other tasks.", "Sin relaciones con otras tareas."),
         ("Show less", "Mostrar menos"),
         ("Show %lld more", "Mostrar %lld más"),

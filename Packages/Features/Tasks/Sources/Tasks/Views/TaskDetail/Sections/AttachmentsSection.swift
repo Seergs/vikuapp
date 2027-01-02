@@ -5,13 +5,11 @@ import VikunjaCore
 import VikuUI
 
 /// The Attachments section: the task's uploaded files, an upload-in-progress
-/// row, or a load error. The header's "+ Add" button opens the
-/// source picker when another attachment isn't being added.
+/// row, or a load error. New attachments are added from the screen's "…" menu.
 struct AttachmentsSection: View {
     @Bindable var viewModel: TaskDetailViewModel
     let onOpen: (TaskAttachment) -> Void
     let onDelete: (TaskAttachment) -> Void
-    let onAdd: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.vikuPalette) private var palette
@@ -59,12 +57,6 @@ struct AttachmentsSection: View {
         SectionBlock(
             title: String(localized: "Attachments", bundle: .module),
             count: isWaiting || viewModel.attachments.isEmpty ? nil : "\(viewModel.attachments.count)",
-            trailing: AnyView(
-                SectionHeaderButton(title: String(localized: "Add", bundle: .module), action: onAdd)
-                    .disabled(viewModel.isAddingAttachment)
-                    .accessibilityLabel(Text("Add Attachment", bundle: .module))
-                    .accessibilityIdentifier("taskDetail.addAttachment"),
-            ),
         ) {
             if isWaiting {
                 if presentation.showsSpinner || viewModel.isRetryingAttachments {

@@ -10,7 +10,6 @@ import VikuUI
 /// as a checklist, not a relation list.
 struct RelationsSection: View {
     @Bindable var viewModel: TaskDetailViewModel
-    let onAdd: () -> Void
     let onOpenRelation: (TaskRelation) -> Void
 
     var body: some View {
@@ -18,13 +17,7 @@ struct RelationsSection: View {
         let groups = relationGroups(for: task)
 
         if !groups.isEmpty {
-            SectionBlock(
-                title: String(localized: "Relations", bundle: .module),
-                trailing: AnyView(SectionHeaderButton(
-                    title: String(localized: "Add", bundle: .module),
-                    action: onAdd,
-                )),
-            ) {
+            SectionBlock(title: String(localized: "Relations", bundle: .module)) {
                 VStack(alignment: .leading, spacing: VikuSpacing.md) {
                     ForEach(groups, id: \.kind) { group in
                         RelationGroupView(

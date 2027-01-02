@@ -525,11 +525,14 @@ public struct TaskDetailView: View {
             .tint(actionTint(isSet: !task.labels.isEmpty))
             .accessibilityIdentifier("taskDetail.addLabels")
 
-            Button {
-                reminderSheet = .create
-            } label: {
-                Label(String(localized: "Add Reminder", bundle: .module), systemImage: "bell")
-                    .labelStyle(.iconOnly)
+            Button(action: openReminders) {
+                Label(
+                    task.reminders.isEmpty
+                        ? String(localized: "Add Reminder", bundle: .module)
+                        : String(localized: "Reminders", bundle: .module),
+                    systemImage: "bell",
+                )
+                .labelStyle(.iconOnly)
             }
             .disabled(viewModel.isUpdatingReminders)
             .tint(actionTint(isSet: !task.reminders.isEmpty))
@@ -677,7 +680,6 @@ public struct TaskDetailView: View {
         SubtasksSection(
             subtasks: task.subtasks,
             color: swatchColor(project),
-            onAdd: addSubtask,
             onTap: openRelation,
             onToggleDone: { relation in Task { await viewModel.toggleDone(for: relation, kind: .subtask) } },
             onRemove: { relation in Task { await viewModel.removeRelation(relation, kind: .subtask) } },
@@ -685,7 +687,6 @@ public struct TaskDetailView: View {
 
         RelationsSection(
             viewModel: viewModel,
-            onAdd: addRelation,
             onOpenRelation: openRelation,
         )
 
@@ -693,7 +694,6 @@ public struct TaskDetailView: View {
             viewModel: viewModel,
             onOpen: openAttachment,
             onDelete: { attachmentPendingDeletion = $0 },
-            onAdd: openAttachmentSources,
         )
 
         CommentsSection(
