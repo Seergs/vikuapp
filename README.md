@@ -21,13 +21,16 @@ Viku focuses on quick interactions rather than the full Vikunja web experience.
 
 | Quick add | Calendar | Kanban |
 |---|---|---|
-| ![Quick add](docs/screenshots/quickadd.jpg) | ![Calendar](docs/screenshots/calendar.jpg) | ![Kanban](docs/screenshots/kanban.jpg) |
+| <img width="600" alt="Quick add" src="https://github.com/user-attachments/assets/7e20c7d6-6c4e-4731-82ad-50879737dfba" /> | ![Calendar](docs/screenshots/calendar.jpg) | ![Kanban](docs/screenshots/kanban.jpg) |
 
 | Home widgets | Calendar widget |
 |---|---|
 | ![Home widgets](docs/screenshots/widgets-1.jpg) | ![Calendar widget](docs/screenshots/widgets-2.jpg) |
 
 ## Themes
+
+<details>
+<summary>Show theme screenshots</summary>
 
 | Light | Dark | Warm |
 |---|---|---|
@@ -40,6 +43,8 @@ Viku focuses on quick interactions rather than the full Vikunja web experience.
 | Terminal | Cyberpunk | Vaporwave |
 |---|---|---|
 | ![Terminal](docs/screenshots/themes/terminal.jpg) | ![Cyberpunk](docs/screenshots/themes/cyberpunk.jpg) | ![Vaporwave](docs/screenshots/themes/vaporwave.jpg) |
+
+</details>
 
 ## Getting Started
 
