@@ -51,6 +51,26 @@ struct TaskLinkParserTests {
         #expect(parser.taskID(in: "https://tasks.example.com/tasks/8") == 8)
     }
 
+    @Test(arguments: [
+        ("https://tasks.example.com", "https://tasks.example.com/tasks/7"),
+        ("https://tasks.example.com/", "https://tasks.example.com/tasks/7"),
+        ("https://example.com/vikunja", "https://example.com/vikunja/tasks/7"),
+        ("http://192.168.1.4:3456/", "http://192.168.1.4:3456/tasks/7"),
+        ("https://me:secret@tasks.example.com/?a=1#b", "https://tasks.example.com/tasks/7"),
+    ])
+    func `writes links it can read back`(base: String, expected: String) throws {
+        let baseURL = try #require(URL(string: base))
+        let link = try #require(TaskLinkParser.link(toTaskID: 7, on: baseURL))
+        #expect(link == expected)
+        #expect(parser(base).taskID(in: link) == 7)
+    }
+
+    @Test(arguments: ["tasks.example.com", "mailto:me@example.com", "https://"])
+    func `writes no link without a web address`(base: String) throws {
+        let baseURL = try #require(URL(string: base))
+        #expect(TaskLinkParser.link(toTaskID: 7, on: baseURL) == nil)
+    }
+
     @Test
     func `tells a task link on an unknown server from other links`() {
         #expect(TaskLinkParser.looksLikeTaskLink("https://unknown.example.com/tasks/7"))
