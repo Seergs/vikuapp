@@ -21,7 +21,7 @@ Viku focuses on quick interactions rather than the full Vikunja web experience.
 
 | Quick add | Calendar | Kanban |
 |---|---|---|
-| ![Quick add](docs/screenshots/quickadd.jpg) | ![Calendar](docs/screenshots/calendar.jpg) | ![Kanban](docs/screenshots/kanban.jpg) |
+| <img width="600" alt="Quick add" src="https://github.com/user-attachments/assets/7e20c7d6-6c4e-4731-82ad-50879737dfba" /> | ![Calendar](docs/screenshots/calendar.jpg) | ![Kanban](docs/screenshots/kanban.jpg) |
 
 | Home widgets | Calendar widget |
 |---|---|
