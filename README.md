@@ -15,9 +15,6 @@ Viku focuses on quick interactions rather than the full Vikunja web experience.
 
 ## Screenshots
 
-<details>
-<summary>Show screenshots</summary>
-
 | Home | Projects | Task |
 |---|---|---|
 | ![Home](docs/screenshots/home.jpg) | <img width="600" alt="Projects" src="https://github.com/user-attachments/assets/1eec4a13-1cc6-4f1a-9594-777433d8a5a5" /> | ![Task](docs/screenshots/task.jpg) |
@@ -30,9 +27,10 @@ Viku focuses on quick interactions rather than the full Vikunja web experience.
 |---|---|
 | ![Home widgets](docs/screenshots/widgets-1.jpg) | ![Calendar widget](docs/screenshots/widgets-2.jpg) |
 
-</details>
-
 ## Themes
+
+<details>
+<summary>Show theme screenshots</summary>
 
 | Light | Dark | Warm |
 |---|---|---|
@@ -45,6 +43,8 @@ Viku focuses on quick interactions rather than the full Vikunja web experience.
 | Terminal | Cyberpunk | Vaporwave |
 |---|---|---|
 | ![Terminal](docs/screenshots/themes/terminal.jpg) | ![Cyberpunk](docs/screenshots/themes/cyberpunk.jpg) | ![Vaporwave](docs/screenshots/themes/vaporwave.jpg) |
+
+</details>
 
 ## Getting Started
 
