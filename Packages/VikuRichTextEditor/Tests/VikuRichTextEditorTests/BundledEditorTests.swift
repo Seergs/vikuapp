@@ -248,6 +248,32 @@ struct BundledEditorTests {
         #expect(result == "verified")
     }
 
+    @Test(arguments: [(edge: 1, expected: "x docs"), (edge: 5, expected: "docs x")])
+    func `text typed through WebKit at a link edge stays outside the link`(edge: Int, expected: String) async throws {
+        let host = WebViewTestHost()
+        try await host.load(#require(TiptapAssets.indexURL))
+        var arguments = Self.configuration.arguments
+        arguments["edge"] = edge
+        arguments["typed"] = edge == 1 ? ["x", " "] : [" ", "x"]
+        let result = try await host.run("""
+        const bridge = window.editorBridge;
+        bridge.configure(configuration);
+        bridge.loadDocument('<p><a href="https://example.test">docs</a></p>', 'link-edge');
+        const editor = bridge.editor;
+        editor.view.focus();
+        editor.commands.setTextSelection(edge);
+        for (const character of typed) {
+            document.execCommand('insertText', false, character);
+            // ProseMirror reads DOM changes from a mutation observer.
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        const output = new DOMParser().parseFromString(editor.getHTML(), 'text/html').body;
+        const links = [...output.querySelectorAll('a')].map(link => link.textContent);
+        return JSON.stringify([links, output.textContent.replaceAll('\\u00a0', ' ')]);
+        """, arguments: arguments)
+        #expect(result == #"[["docs"],"\#(expected)"]"#)
+    }
+
     @Test
     func `bundled editor inserts images after code blocks and resumes the caret after a picker`() async throws {
         let host = WebViewTestHost()

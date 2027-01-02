@@ -1,6 +1,11 @@
 import { getMarkRange } from '@tiptap/core'
+import Link from '@tiptap/extension-link'
 import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
+
+// Typing at either edge of a link adds plain text. Tiptap extends links there
+// while autolink is on, which leaves no way out of a link without a new line.
+export const BoundedLink = Link.extend({ inclusive: () => false })
 
 export function linkContext(state) {
   const { doc, selection } = state
