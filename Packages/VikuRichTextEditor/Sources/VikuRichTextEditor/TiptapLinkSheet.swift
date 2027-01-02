@@ -18,9 +18,25 @@ enum TiptapLinkResult: String {
     case unavailable
 }
 
+/// Inserts a link to the address chosen in a `RichTextEditor.LinkPicker`.
+public struct InsertRichTextLinkAction {
+    let insert: @MainActor (String) -> Void
+
+    @MainActor
+    public func callAsFunction(_ url: String) {
+        insert(url)
+    }
+}
+
+public extension EnvironmentValues {
+    /// Set inside a `RichTextEditor.LinkPicker`'s content.
+    @Entry var insertRichTextLink: InsertRichTextLinkAction?
+}
+
 struct TiptapLinkSheet: View {
     let context: TiptapLinkContext
     @Binding var result: TiptapLinkResult?
+    let picker: RichTextEditor.LinkPicker?
     let isSubmitting: Bool
     let onCancel: () -> Void
     let onSubmit: (String?, String) -> Void
@@ -29,6 +45,8 @@ struct TiptapLinkSheet: View {
     @FocusState private var urlFocused: Bool
     @State private var url = ""
     @State private var label = ""
+    @State private var hasAppeared = false
+    @State private var showsPicker = false
 
     private var hasLink: Bool {
         context.href != nil
@@ -74,6 +92,29 @@ struct TiptapLinkSheet: View {
                     }
                 }
 
+                if let picker {
+                    Section {
+                        Button {
+                            showsPicker = true
+                        } label: {
+                            SwiftUI.Label {
+                                HStack {
+                                    Text(verbatim: picker.title)
+                                    Spacer()
+                                    Image(systemName: "chevron.forward")
+                                        .font(VikuFont.footnote.weight(.semibold))
+                                        .foregroundStyle(palette.textTertiary)
+                                        .accessibilityHidden(true)
+                                }
+                            } icon: {
+                                Image(systemName: picker.systemImage)
+                            }
+                        }
+                        .disabled(isSubmitting || result == .unavailable)
+                        .accessibilityIdentifier("descriptionEditor.linkPicker")
+                    }
+                }
+
                 if hasLink {
                     Button(role: .destructive) {
                         onSubmit(nil, "")
@@ -107,7 +148,15 @@ struct TiptapLinkSheet: View {
                     .disabled(!canSubmit)
                 }
             }
+            .navigationDestination(isPresented: $showsPicker) {
+                picker?.content
+                    .environment(\.insertRichTextLink, InsertRichTextLinkAction(insert: insertPicked))
+                    .disabled(isSubmitting)
+            }
             .onAppear {
+                // Also runs when coming back from the picker, which keeps what was typed.
+                guard !hasAppeared else { return }
+                hasAppeared = true
                 url = context.href ?? ""
                 urlFocused = true
             }
@@ -116,7 +165,19 @@ struct TiptapLinkSheet: View {
                     result = nil
                 }
             }
+            .onChange(of: result) {
+                // A failure is explained next to the address.
+                if result == .invalidURL || result == .unavailable {
+                    showsPicker = false
+                }
+            }
         }
         .interactiveDismissDisabled(isSubmitting)
+    }
+
+    private func insertPicked(_ address: String) {
+        guard !isSubmitting else { return }
+        url = address
+        onSubmit(address, label)
     }
 }

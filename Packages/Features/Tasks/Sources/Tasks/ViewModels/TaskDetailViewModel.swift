@@ -138,12 +138,12 @@ public final class TaskDetailViewModel {
         #endif
     }
 
-    private let repository: TaskRepositoryProtocol
+    let repository: TaskRepositoryProtocol
     private let labelRepository: LabelRepositoryProtocol
     private let relationRepository: TaskRelationRepositoryProtocol
     private let commentRepository: TaskCommentRepositoryProtocol
     private let attachmentRepository: TaskAttachmentRepositoryProtocol
-    private let projectRepository: ProjectRepositoryProtocol
+    let projectRepository: ProjectRepositoryProtocol
     private let toastPresenter: ToastPresenting
     let hapticPresenter: HapticFeedbackPresenting
     /// Backs `reminderDeliveryWarning`. Optional, alongside `accountID`, so
